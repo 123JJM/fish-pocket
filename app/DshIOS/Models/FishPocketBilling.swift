@@ -196,6 +196,9 @@ struct FishPocketChatRate: Equatable {
     /// What a million tokens cost in credits, the way model prices are quoted; nil from a service
     /// too old to say.
     let perMillion: CreditsPerMillion?
+    /// The price as a whole percentage of the model maker's own list price; nil when the service
+    /// knows no list price, ours is not below it, or the service is too old to say.
+    let percentOfOfficial: Int?
 
     /// Credits for a million tokens of uncached input and of output, at the full price (the
     /// service rounds them up).
@@ -228,6 +231,7 @@ struct FishPocketChatRate: Equatable {
         inputTokensPerCredit = input
         outputTokensPerCredit = output
         perMillion = CreditsPerMillion(json["creditsPerMillion"])
+        percentOfOfficial = json["percentOfOfficial"].int.flatMap { (1..<100).contains($0) ? $0 : nil }
     }
 
     /// The models in a `/v1/products` reply, in its order.

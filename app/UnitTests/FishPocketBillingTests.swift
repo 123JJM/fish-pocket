@@ -85,7 +85,7 @@ enum FishPocketBillingTests {
         // The chat models, with what one credit buys of each.
         let rates = FishPocketChatRate.all(in: json("""
         {"rates":[{"model":"model-a","name":"Model A","inputTokensPerCredit":1250,"outputTokensPerCredit":312,
-                   "creditsPerMillion":{"input":976,"output":3904}},
+                   "creditsPerMillion":{"input":976,"output":3904},"percentOfOfficial":49},
                   {"model":"model-b","name":" ","inputTokensPerCredit":500,"outputTokensPerCredit":100},
                   {"model":"model-c","inputTokensPerCredit":0,"outputTokensPerCredit":100},
                   {"name":"No id","inputTokensPerCredit":10,"outputTokensPerCredit":10}]}
@@ -98,6 +98,8 @@ enum FishPocketBillingTests {
         expect(rates.first?.perMillion?.input, 976, "credits per million input tokens")
         expect(rates.first?.perMillion?.output, 3904, "credits per million output tokens")
         expect(rates.last?.perMillion == nil, true, "no per-million figures from an older service")
+        expect(rates.first?.percentOfOfficial, 49, "share of the official price")
+        expect(rates.last?.percentOfOfficial == nil, true, "no share without a list price")
         expect(FishPocketChatRate.CreditsPerMillion.text(19.52), "19.52", "small figures keep two decimals")
         expect(FishPocketChatRate.CreditsPerMillion.text(976.01), "977", "large figures round up to whole credits")
         expect(FishPocketChatRate.all(in: json(#"{"products":[]}"#)).isEmpty, true, "no rates")
