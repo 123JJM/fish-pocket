@@ -185,7 +185,7 @@ struct FishPocketPlanOffer: Equatable {
 }
 
 /// A chat model the account pays for with credits, as `GET /v1/products` lists it under `rates`:
-/// its name and what one credit buys of it. The service lists the models this app's edition is
+/// its name, what one credit buys of it and what a million tokens of it cost. The service lists the models this app's edition is
 /// offered (by the bundle every call names), so a model it adds shows here without an update.
 struct FishPocketChatRate: Equatable {
     let model: String
@@ -193,6 +193,31 @@ struct FishPocketChatRate: Equatable {
     let name: String
     let inputTokensPerCredit: Int
     let outputTokensPerCredit: Int
+    /// What a million tokens cost in credits, the way model prices are quoted; nil from a service
+    /// too old to say.
+    let perMillion: CreditsPerMillion?
+
+    /// Credits for a million tokens of uncached input and of output, at the full price (the
+    /// service rounds them up).
+    struct CreditsPerMillion: Equatable {
+        let input: Double
+        let output: Double
+
+        init?(_ json: JSON) {
+            guard let input = json["input"].double, input > 0,
+                  let output = json["output"].double, output > 0 else { return nil }
+            self.input = input
+            self.output = output
+        }
+
+        /// A figure as shown: whole credits from 100 up (never under what is billed), else up
+        /// to two decimals.
+        static func text(_ credits: Double) -> String {
+            credits >= 100
+                ? credits.rounded(.up).formatted(.number.precision(.fractionLength(0)))
+                : credits.formatted(.number.precision(.fractionLength(0...2)))
+        }
+    }
 
     init?(_ json: JSON) {
         guard let model = json["model"].string, !model.isEmpty,
@@ -202,6 +227,7 @@ struct FishPocketChatRate: Equatable {
         name = json["name"].string.flatMap { $0.trimmingCharacters(in: .whitespaces).isEmpty ? nil : $0 } ?? model
         inputTokensPerCredit = input
         outputTokensPerCredit = output
+        perMillion = CreditsPerMillion(json["creditsPerMillion"])
     }
 
     /// The models in a `/v1/products` reply, in its order.

@@ -691,6 +691,19 @@ final class FishPocketAccount {
 
     // MARK: Credit packs
 
+    /// When `chatRates` was last read.
+    @ObservationIgnored private var ratesRead: Date?
+
+    /// The chat models' rates alone, for the model list: read once the list opens, again after a
+    /// few minutes, without the App Store's products. Kept as they were when the read fails.
+    func loadRates() async {
+        guard let http, signedIn else { return }
+        if let ratesRead, Date().timeIntervalSince(ratesRead) < 300, !chatRates.isEmpty { return }
+        guard let reply = try? await http.send("GET", "v1/products") else { return }
+        let rates = FishPocketChatRate.all(in: reply)
+        if !rates.isEmpty { chatRates = rates; ratesRead = Date() }
+    }
+
     func loadPacks() async {
         guard let http else { return }
         do {
@@ -698,7 +711,7 @@ final class FishPocketAccount {
             // them under (Fish Pocket Global's are its own), by the bundle every call names (FishPocketAPI.clientBundle).
             let reply = try await http.send("GET", "v1/products")
             let rates = FishPocketChatRate.all(in: reply)
-            if !rates.isEmpty { chatRates = rates }
+            if !rates.isEmpty { chatRates = rates; ratesRead = Date() }
             let offers = reply["products"].array.compactMap { item -> (String, Int)? in
                 guard let id = item["appleProductId"].string, let credits = item["credits"].int else { return nil }
                 return (id, credits)
