@@ -72,7 +72,7 @@ enum WhatsNew {
         Release(version: "1.2.4", features: [
             Feature(symbol: "pawprint",
                     title: "桌宠小黑猫",
-                    detail: "会话和 Bot 聊天里多了只小黑猫，AI 干活时它也在敲键盘。猫咪外观和键盘可以让 AI 帮你做，也能装工坊里的作品。在探索 → 桌宠里设置（iOS 17 的 iPad 上在侧边栏）"),
+                    detail: "会话和 Bot 聊天里多了只小黑猫，AI 干活时它也在敲键盘。猫咪外观和键盘可以让 AI 帮你做，也能装工坊里的作品。在探索 → 桌宠里设置"),
             Feature(symbol: "checkmark.square",
                     title: "新的「活动」页",
                     detail: "等你处理的事、闹钟、自动化、打开的浏览器和后台任务都列在这里，多了也一眼看得完"),
@@ -156,7 +156,7 @@ enum WhatsNew {
                     detail: "智能体正在干活时直接发消息，它做完手头这一步就会看到并调整，不用等它跑完。插话和排队的消息显示在对话里，送到之前可以取消。"),
             Feature(symbol: "square.2.layers.3d",
                     title: "Siri 和快捷指令",
-                    detail: "对 Siri 说「用 Fish Pocket 打开大肥鱼」，就能直接进入和这个 Bot 的聊天；也能在「快捷指令」里设成自动化，到点打开某个 Bot 或 Mini App。怎么设置见探索 → 快捷指令（iOS 17 的 iPad 上在侧边栏）。"),
+                    detail: "对 Siri 说「用 Fish Pocket 打开大肥鱼」，就能直接进入和这个 Bot 的聊天；也能在「快捷指令」里设成自动化，到点打开某个 Bot 或 Mini App。怎么设置见探索 → 快捷指令。"),
             Feature(symbol: "doc.text.magnifyingglass",
                     title: "文件点开就能看",
                     detail: "对话里的文件点一下就能预览：Word、Excel、PPT 直接显示内容，Markdown 排好版显示，文本带行号。"),
