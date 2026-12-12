@@ -2,9 +2,15 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import './style.css';
 import { locale, t, weekStart } from './i18n.js';
 import { play, sound } from './sound.js';
+import { flash } from './flash.js';
 import { useSaved } from './saved.js';
 
 const KEY = 'habits.v1';
+
+/// The phone's side of the app, where Fish Pocket offers it: nothing happens elsewhere.
+const fp = window.fishpocket;
+const can = (method) => !!(fp && fp.canUse && fp.canUse(method));
+const tap = (style) => { if (can('vibrate.short')) fp.vibrate.short(style).catch(() => {}); };
 const COLORS = ['#34C759', '#3FA9F5', '#7A5AF8', '#FF9F0A', '#FF6B4A', '#FF4F8B', '#14B8A6', '#A2845E'];
 const EMOJI = ['💧', '📖', '🏃', '🌙', '🧘', '🥗', '🚶', '🦷', '💪', '🎹', '✍️', '🍎', '☀️', '🧹', '💊', '📵', '🌱', '🎨', '🧠', '🚴', '🏊', '🙏', '💰', '🐶'];
 const PRESETS = [
@@ -133,6 +139,7 @@ function Tracker({ data, setData }) {
   const [toast, setToast] = useState(null);
   const [party, setParty] = useState(0);
   const [pops, setPops] = useState({});
+  const [reviewing, setReviewing] = useState(false);
   const lastToday = useRef(today);
 
   // A new day: whoever was looking at today goes on looking at today.
@@ -177,13 +184,17 @@ function Tracker({ data, setData }) {
     }
     const next = count + 1;
     setCount(key, habit, next);
-    if (next < habit.target) return play('step', next / habit.target);
+    if (next < habit.target) {
+      tap('light');
+      return play('step', next / habit.target);
+    }
 
     // Done: work out from the log as it will be what that means.
     const log = { ...data.log, [key]: { ...data.log[key], [habit.id]: next } };
     const finished = due.filter((item) => doneOn(item, log, key)).length;
     const streak = key === today ? streakOf({ ...habit, created: key < habit.created ? key : habit.created }, log, today) : 0;
     setPops((current) => ({ ...current, [habit.id]: (current[habit.id] || 0) + 1 }));
+    tap(finished === due.length || MILESTONES.includes(streak) ? 'heavy' : 'medium');
     if (finished === due.length && due.some((item) => item.id === habit.id)) {
       play('all');
       setParty((n) => n + 1);
@@ -257,6 +268,14 @@ function Tracker({ data, setData }) {
       )}
 
       <SoundSwitch />
+      {data.habits.length > 0 && can('agent.run') && (
+        <button className="review" onClick={() => setReviewing(true)} aria-label={t.review}>
+          <svg viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M12 3.5l1.9 5.1 5.1 1.9-5.1 1.9L12 17.5l-1.9-5.1L5 10.5l5.1-1.9z" fill="currentColor" />
+            <path d="M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z" fill="currentColor" />
+          </svg>
+        </button>
+      )}
       <button className="add" onClick={() => setEditing({ color: nextColor })}>
         <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" stroke="currentColor" strokeWidth="2.6" strokeLinecap="round" fill="none" /></svg>
         {t.add}
@@ -280,6 +299,7 @@ function Tracker({ data, setData }) {
         <Detail habit={shown} log={data.log} today={today} onEdit={() => setEditing(shown)} onClose={() => setDetail(null)} />
       )}
       {editing && <Editor habit={editing} onSave={save} onRemove={remove} onClose={() => setEditing(null)} />}
+      {reviewing && <Review data={data} today={today} onClose={() => setReviewing(false)} />}
     </main>
   );
 }
@@ -429,6 +449,63 @@ function Confetti({ colors }) {
 }
 
 /// Sound on or off, beside the add button.
+/// The last seven days in words, for the agent: each habit, and for each day it was due how far it got.
+function weekText(data, today) {
+  const days = Array.from({ length: 7 }, (_, n) => shift(today, n - 6));
+  return data.habits.map((habit) => {
+    const marks = days
+      .filter((key) => isDue(habit, key) && key >= habit.created)
+      .map((key) => `${shortDay.format(parse(key))} ${countOn(data.log, key, habit.id)}/${habit.target}`);
+    return `${habit.emoji} ${habit.name} · ${t.targetUnit(habit.target)}: ${marks.join(', ') || '—'}`;
+  }).join('\n');
+}
+
+/// 这周怎么样: the agent looks at the week and says a few words. Its answer comes in as it is written.
+function Review({ data, today, onClose }) {
+  const [text, setText] = useState('');
+  const [state, setState] = useState('waiting');
+  const [session, setSession] = useState(null);
+  useEffect(() => {
+    let live = true;
+    flash()
+      .then((model) => fp.agent.run(t.reviewPrompt(weekText(data, today)), { ...model, onProgress: (partial) => live && setText(partial) }))
+      .then((answer) => {
+        if (!live) return;
+        setText(answer.reply);
+        setSession(answer.session);
+        setState('done');
+      }, (error) => {
+        if (!live) return;
+        console.error(error);
+        setState('failed');
+      });
+    return () => { live = false; };
+  }, []);
+  return (
+    <Sheet onClose={onClose}>
+      {({ close }) => (
+        <div className="review-sheet">
+          <header className="sheet-bar">
+            <button type="button" className="link" onClick={close}>{t.close}</button>
+            <span className="sheet-title">{t.review}</span>
+            <span />
+          </header>
+          {state === 'failed' ? (
+            <p className="review-text muted">{t.reviewFailed}</p>
+          ) : text ? (
+            <p className="review-text">{text}</p>
+          ) : (
+            <p className="review-text muted waiting">{t.reviewWaiting}</p>
+          )}
+          {session && (
+            <button className="review-more" onClick={() => fp.agent.open(session).catch(() => {})}>{t.reviewMore}</button>
+          )}
+        </div>
+      )}
+    </Sheet>
+  );
+}
+
 function SoundSwitch() {
   const [on, setOn] = useState(sound.on);
   const flip = () => {

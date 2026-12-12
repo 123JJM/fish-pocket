@@ -274,7 +274,7 @@ final class SessionModel {
                         if failure.code == "ACCOUNT_QUOTA" { Task { await app.account.refreshDetails() } }
                     }
                     // The card offers binding while the account reads as unbound (PhoneRequiredNotice).
-                    if failure.isPhoneRequired || failure.isRealNameRequired, app.fishPocket.signedIn { Task { await app.fishPocket.refresh() } }
+                    if failure.isPhoneRequired, app.fishPocket.signedIn { Task { await app.fishPocket.refresh() } }
                     // A key that stopped working is the conversation's card to explain; none at all is the first step.
                     if failure.credentialProblem == .missing {
                         app.requestCredentials(modelCatalog?.selection(self)?.provider == FishPocketAPI.provider ? .fishPocket : .start)
@@ -296,7 +296,10 @@ final class SessionModel {
                 }
             }
             switch event["type"].string {
-            case "turn/end", "session/title", "tool/result", "user/message", "turn/start":
+            // `model/selection` also comes from the engine: the chat preset starts a blank Session with
+            // thinking off once it is picked (engine/plugins/ios-host/chat-preset.mjs).
+            case "turn/end", "session/title", "tool/result", "user/message", "turn/start",
+                 "model/selection", "agent-preset/selected":
                 refreshProjections()
             default:
                 break

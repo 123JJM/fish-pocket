@@ -239,10 +239,16 @@ private final class CardPresentation<Item: Identifiable, Card: View>: NSObject, 
     }
 
     /// The top of the presentation layer the anchor is on: the window's root, or the sheet or
-    /// full-screen page it sits in.
+    /// full-screen page it sits in. That page need not hold the one under it: a Mini App opened
+    /// from a sheet (Mini Apps in the iPadOS 17 sidebar) is presented by the sheet but stands
+    /// beside it in the window, so a layer without the anchor is passed over, not the end.
     private func layer() -> UIViewController? {
         guard let anchor, let window = anchor.viewIfLoaded?.window, var layer = window.rootViewController else { return nil }
-        while let next = layer.presentedViewController, anchor.view.isDescendant(of: next.view) { layer = next }
+        var next = layer
+        while let presented = next.presentedViewController {
+            next = presented
+            if anchor.view.isDescendant(of: presented.view) { layer = presented }
+        }
         return layer
     }
 
@@ -305,5 +311,7 @@ private struct CardRoot<Card: View>: View {
             .environment(\.browserPreviewRoom, environment.browserPreviewRoom)
             .environment(\.systemLists, environment.systemLists)
             .environment(\.openURL, environment.openURL)
+            // The tint is not carried over with the rest: the app's own, as everywhere else.
+            .inkTint()
     }
 }

@@ -24,7 +24,7 @@ enum MiniAppSDK {
         var description: String { "\(major).\(minor)" }
     }
 
-    enum Kind: String { case data, agent, native }
+    enum Kind: String { case data, agent, native, background }
 
     struct Method {
         let name: String
@@ -32,6 +32,8 @@ enum MiniAppSDK {
         let kind: Kind
         /// What the app must declare in `app.json` (`permissions`) to call it; nil when nothing.
         let permission: String?
+        /// It also works in the app's background script (MiniAppBackground.swift).
+        let inBackground: Bool
     }
 
     struct Catalog {
@@ -50,7 +52,8 @@ enum MiniAppSDK {
         var methods: [String: Method] = [:]
         for (name, entry) in json["methods"].object {
             methods[name] = Method(name: name, since: entry["since"].string.flatMap(Version.init) ?? version,
-                                   kind: entry["kind"].string.flatMap(Kind.init) ?? .data, permission: entry["permission"].string)
+                                   kind: entry["kind"].string.flatMap(Kind.init) ?? .data, permission: entry["permission"].string,
+                                   inBackground: entry["inBackground"].bool ?? false)
         }
         return Catalog(version: version, methods: methods, permissions: json["permissions"].array.compactMap(\.string))
     }()
@@ -73,29 +76,36 @@ enum MiniAppSDK {
         scannerAvailable = DataScannerViewController.isSupported
     }
 
+    /// Where the SDK runs: the page the user opened, the agent's browser, or the app's background
+    /// script.
+    enum Place { case page, preview, background }
+
     /// What the page learns before its own scripts run: the version, and which methods it can call
     /// here (`fishpocket.canUse`). The agent's browser has data only: the agent and the phone's
-    /// capabilities are the user's to use, from the app they opened.
-    static func boot(for app: MiniApp?, preview: Bool) -> String {
+    /// capabilities are the user's to use, from the app they opened. A background script has what
+    /// sdk.json marks `inBackground`.
+    static func boot(for app: MiniApp?, context place: Place) -> String {
         let declared = Set(app?.permissions.keys.map { $0 } ?? [])
         var methods: [String: JSON] = [:]
         for method in catalog.methods.values {
-            let available: Bool
+            var available: Bool
             switch method.kind {
             case .data: available = true
-            case .agent: available = !preview
+            case .agent, .background: available = place != .preview
             case .native:
-                if preview { available = false }
+                if place == .preview { available = false }
                 else if let permission = method.permission { available = declared.contains(permission) }
                 else if method.name == "camera.scanCode" { available = scannerAvailable }
                 else { available = true }
             }
+            if let permission = method.permission, !declared.contains(permission) { available = false }
+            if place == .background, !method.inBackground { available = false }
             methods[method.name] = ["available": .bool(available)]
         }
         let boot: JSON = [
             "version": .string(version.description),
             "methods": .object(methods),
-            "geolocation": .bool(!preview),
+            "geolocation": .bool(place == .page),
         ]
         return String(decoding: (try? JSONEncoder().encode(boot)) ?? Data("{}".utf8), as: UTF8.self)
     }
@@ -128,10 +138,12 @@ struct MiniAppSDKError: Error {
 final class MiniAppBridge: NSObject, WKScriptMessageHandlerWithReply {
     static let name = "fishpocket"
 
-    /// The app the user opened, or the agent's browser (any app, on a copy of its data).
+    /// The app the user opened, the agent's browser (any app, on a copy of its data), or the app's
+    /// background script (MiniAppBackground.swift).
     enum Context {
         case user(MiniApp)
         case preview
+        case background(MiniApp)
     }
 
     let context: Context
@@ -139,6 +151,8 @@ final class MiniAppBridge: NSObject, WKScriptMessageHandlerWithReply {
     weak var webView: WKWebView?
     /// The open page's data folder, followed for changes made elsewhere (the user's app only).
     @MainActor private var watcher: MiniAppDataWatcher?
+    /// The Music app's player, for an app that declares `music` (`music.onChange`).
+    @MainActor private var musicWatcher: MiniAppMusicWatcher?
 
     init(_ context: Context) {
         self.context = context
@@ -152,11 +166,19 @@ final class MiniAppBridge: NSObject, WKScriptMessageHandlerWithReply {
             self?.page?.report(String(localized: "数据文件 .data/\(key).json 不是有效的 JSON，页面仍用原来的数据。"))
         })
         watcher?.start()
+        if app.permissions[MiniAppPermission.music.rawValue] != nil {
+            musicWatcher = MiniAppMusicWatcher(app: app) { [weak self] state in
+                self?.emit("music.change", "{\"state\":\(MiniAppServer.jsString(state))}")
+            }
+            musicWatcher?.start()
+        }
     }
 
     @MainActor func stopWatching() {
         watcher?.stop()
         watcher = nil
+        musicWatcher?.stop()
+        musicWatcher = nil
     }
 
     /// An event to the page's listeners (`fishpocket.storage.onChange`, an agent's progress).
@@ -182,18 +204,21 @@ final class MiniAppBridge: NSObject, WKScriptMessageHandlerWithReply {
                 return
             }
             let args = (body["args"] as? String).flatMap { try? JSON.parse(Data($0.utf8)) } ?? .null
-            Task { @MainActor in
-                do {
-                    switch try await self.handle(method, args, appId: appId) {
-                    case .value(let value): replyHandler(Self.encode(value: value), nil)
-                    case .raw(let json): replyHandler(Self.encode(raw: json), nil)
-                    }
-                } catch let error as MiniAppSDKError {
-                    replyHandler(Self.encode(error: error), nil)
-                } catch {
-                    replyHandler(Self.encode(error: MiniAppSDKError("failed", error.localizedDescription)), nil)
-                }
+            Task { @MainActor in replyHandler(await self.answer(method, args, appId: appId), nil) }
+        }
+    }
+
+    /// One call, answered as the JSON text the SDK reads: `{value}` or `{error: {code, message}}`.
+    @MainActor func answer(_ method: String, _ args: JSON, appId: String) async -> String {
+        do {
+            switch try await handle(method, args, appId: appId) {
+            case .value(let value): return Self.encode(value: value)
+            case .raw(let json): return Self.encode(raw: json)
             }
+        } catch let error as MiniAppSDKError {
+            return Self.encode(error: error)
+        } catch {
+            return Self.encode(error: MiniAppSDKError("failed", error.localizedDescription))
         }
     }
 
@@ -220,18 +245,27 @@ final class MiniAppBridge: NSObject, WKScriptMessageHandlerWithReply {
         guard let entry = MiniAppSDK.catalog.methods[method] else {
             throw MiniAppSDKError("unsupported", "fishpocket.\(method) is not in this version of Fish Pocket (SDK \(MiniAppSDK.version)).")
         }
+        if case .background = context, !entry.inBackground {
+            throw MiniAppSDKError("unavailable", "fishpocket.\(method) does not work in a background script: it needs the page.")
+        }
         switch entry.kind {
         case .data:
             return try storage(method, args, appId: appId)
-        case .agent, .native:
-            guard case .user(let app) = context else {
+        case .agent, .native, .background:
+            let app: MiniApp
+            switch context {
+            case .user(let opened), .background(let opened): app = opened
+            case .preview:
                 throw MiniAppSDKError("unavailable", "fishpocket.\(method) works only when the user opens the app, not in the agent's browser.")
             }
             if let permission = entry.permission, app.permissions[permission] == nil {
                 throw MiniAppSDKError("not-declared", "Declare \"\(permission)\" under \"permissions\" in app.json to use fishpocket.\(method).")
             }
-            if entry.kind == .agent { return .value(try await agent(method, args, app: app)) }
-            return .value(try await MiniAppNative.call(method, args, app: app, page: page))
+            switch entry.kind {
+            case .agent: return .value(try await agent(method, args, app: app))
+            case .background: return .value(try await background(method, app: app))
+            default: return .value(try await MiniAppNative.call(method, args, app: app, page: page))
+            }
         }
     }
 
@@ -240,7 +274,7 @@ final class MiniAppBridge: NSObject, WKScriptMessageHandlerWithReply {
     @MainActor private func storage(_ method: String, _ args: JSON, appId: String) throws -> Reply {
         let data: MiniAppData
         switch context {
-        case .user: data = MiniAppData.of(appId)
+        case .user, .background: data = MiniAppData.of(appId)
         case .preview: data = MiniAppData.preview(appId)
         }
         if method == "storage.keys" { return .value(.array(data.keys().map(JSON.string))) }
@@ -266,7 +300,39 @@ final class MiniAppBridge: NSObject, WKScriptMessageHandlerWithReply {
         }
     }
 
+    // MARK: background
+
+    /// `start` from the page, after the user allows it on the card; `stop` and `status` from the
+    /// page or the script itself.
+    @MainActor private func background(_ method: String, app: MiniApp) async throws -> JSON {
+        let background = MiniAppBackground.shared
+        switch method {
+        case "background.start":
+            try await MiniAppNative.authorize(.background, app: app, page: page)
+            try background.start(app)
+        case "background.stop":
+            background.stop(app.id)
+        case "background.status":
+            break
+        default:
+            throw MiniAppSDKError("unsupported", "fishpocket.\(method) is not in this version of Fish Pocket.")
+        }
+        return background.status(app.id)
+    }
+
     // MARK: agent
+
+    /// `onProgress` for `agent.run` and `agent.reply`: the answer so far, as `agent.progress` events
+    /// tagged with the page's request.
+    @MainActor private func progress(_ args: JSON) -> ((String, String) -> Void)? {
+        guard args["progress"].bool == true else { return nil }
+        let request = args["request"].string ?? ""
+        return { [weak self] session, text in
+            let payload: JSON = ["request": .string(request), "session": .string(session), "text": .string(text)]
+            let json = String(decoding: (try? JSONEncoder().encode(payload)) ?? Data("{}".utf8), as: UTF8.self)
+            self?.emit("agent.progress", json)
+        }
+    }
 
     @MainActor private func agent(_ method: String, _ args: JSON, app: MiniApp) async throws -> JSON {
         let agent = MiniAppAgent.shared
@@ -276,19 +342,28 @@ final class MiniAppBridge: NSObject, WKScriptMessageHandlerWithReply {
                 throw MiniAppSDKError("invalid-argument", "A prompt must be a non-empty string.")
             }
             let session = args["session"].string
+            let sent = args["images"].array
+            guard sent.count <= 4 else { throw MiniAppSDKError("invalid-argument", "At most 4 images.") }
+            let images = try await Task.detached(priority: .userInitiated) {
+                try sent.enumerated().map { index, image in
+                    guard let data = image["data"].string else { throw MiniAppSDKError("invalid-argument", "Image \(index + 1) has no data.") }
+                    return try MiniAppAgent.imageBlock(base64: data, index: index)
+                }
+            }.value
+            let choice = MiniAppAgent.ModelPick(model: args["model"].string, effort: args["effort"].string)
             if method == "agent.start" {
-                return ["session": .string(try await agent.start(prompt, from: app, session: session))]
+                return ["session": .string(try await agent.start(prompt, from: app, session: session, images: images, choice: choice))]
             }
-            let request = args["request"].string ?? ""
-            let progress: ((String, String) -> Void)? = args["progress"].bool == true ? { [weak self] session, text in
-                let payload: JSON = ["request": .string(request), "session": .string(session), "text": .string(text)]
-                let json = String(decoding: (try? JSONEncoder().encode(payload)) ?? Data("{}".utf8), as: UTF8.self)
-                self?.emit("agent.progress", json)
-            } : nil
-            let result = try await agent.run(prompt, from: app, session: session, progress: progress)
+            let result = try await agent.run(prompt, from: app, session: session, images: images, choice: choice, progress: progress(args))
+            return ["session": .string(result.session), "reply": .string(result.reply)]
+        case "agent.reply":
+            guard let session = args["session"].string, !session.isEmpty else { throw MiniAppSDKError("invalid-argument", "reply needs a session id.") }
+            let result = try await agent.reply(in: session, of: app, progress: progress(args))
             return ["session": .string(result.session), "reply": .string(result.reply)]
         case "agent.sessions":
             return try await agent.sessionList(of: app.id)
+        case "agent.models":
+            return try await agent.models()
         case "agent.open":
             guard let session = args["session"].string else { throw MiniAppSDKError("invalid-argument", "open needs a session id.") }
             try agent.open(session, of: app.id)

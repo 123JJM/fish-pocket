@@ -1,3 +1,4 @@
+import MusicKit
 import SwiftUI
 import WebKit
 
@@ -6,10 +7,17 @@ import WebKit
 @MainActor
 enum MiniAppPresenter {
     private static weak var current: UIViewController?
+    /// The app's model, for the page presented over everything (`MainView` sets it).
+    static weak var model: AppModel?
 
     static func open(_ id: String) {
         guard let app = MiniAppStore.shared.app(id) else {
             Haptics.warning()
+            return
+        }
+        // Pinned to the tab bar: its tab comes forward (`MainView`), with the page as it was left.
+        if MiniAppPin.shared.bringForward(id) {
+            close()
             return
         }
         func present(tries: Int = 10) {
@@ -18,7 +26,7 @@ enum MiniAppPresenter {
                 if tries > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { present(tries: tries - 1) } }
                 return
             }
-            let controller = UIHostingController(rootView: MiniAppScreen(app: app, close: { close() }))
+            let controller = UIHostingController(rootView: MiniAppScreen(app: app, close: { close() }).environment(model))
             controller.modalPresentationStyle = .fullScreen
             current = controller
             top.present(controller, animated: true)
@@ -49,23 +57,42 @@ enum MiniAppPresenter {
     }
 
     static func editDraft(_ app: MiniApp) -> String {
+        // An example is copied first and the copy changed: a later version may replace or withdraw it.
+        if MiniAppExamples.ids.contains(app.id) {
+            return String(localized: "「\(app.name)」是 App 自带的示例 Mini App（\(app.enginePath)），可能随版本更新或下架。先把它的整个文件夹复制到 ~/apps/ 下一个新的文件夹（.data 里存的数据也一起复制），名字和示例区分开，作为我自己的 Mini App；之后只改这一份，示例本身不动。要改的是：")
+        }
         // The path is followed by a space: a `/` token at the end of the draft opens the command menu.
-        String(localized: "修改 \(app.enginePath) 里的 Mini App「\(app.name)」：")
+        return String(localized: "修改 \(app.enginePath) 里的 Mini App「\(app.name)」：")
     }
 
     static func fixDraft(_ app: MiniApp, error: String) -> String {
-        String(localized: "\(app.enginePath) 里的 Mini App「\(app.name)」运行时出错了：\n\n\(error)\n\n帮我修好。")
+        if MiniAppExamples.ids.contains(app.id) {
+            return String(localized: "App 自带的示例 Mini App「\(app.name)」（\(app.enginePath)）运行时出错了：\n\n\(error)\n\n示例可能随版本更新或下架。先把它的整个文件夹复制到 ~/apps/ 下一个新的文件夹（.data 里存的数据也一起复制），名字和示例区分开，作为我自己的 Mini App，在这一份上修好，示例本身不动。")
+        }
+        return String(localized: "\(app.enginePath) 里的 Mini App「\(app.name)」运行时出错了：\n\n\(error)\n\n帮我修好。")
+    }
+
+    /// From the note over an example: a copy of the user's own, to keep and change.
+    static func copyDraft(_ app: MiniApp) -> String {
+        String(localized: "把 App 自带的示例 Mini App「\(app.name)」（\(app.enginePath)）的整个文件夹复制到 ~/apps/ 下一个新的文件夹（.data 里存的数据也一起复制），名字和示例区分开，作为我自己的 Mini App。示例可能随版本更新或下架，以后要改就改我这一份，示例本身不动。")
     }
 }
 
 struct MiniAppScreen: View {
     let app: MiniApp
-    let close: () -> Void
+    /// Full screen; nil in the tab the app is pinned to (`MiniAppPin`), which has no close button.
+    let close: (() -> Void)?
     @State private var page = MiniAppPage()
     /// The published copy is in place (made now the first time, or after the agent changed it).
     @State private var ready = false
     @State private var addingToHome = false
     @State private var showing: Sheet?
+    /// What Mini Apps are, agreed to before the first one runs (`MiniAppNotice`).
+    @State private var notice = MiniAppNotice.shared
+    /// The drawer over the tab bar, where there is one (`TabDrawerButton`).
+    @Environment(\.tabDrawer) private var drawer
+    /// The note over an example, closed until the app is opened again.
+    @State private var exampleNoteClosed = false
 
     private enum Sheet: String, Identifiable {
         case sessions, permissions
@@ -82,6 +109,7 @@ struct MiniAppScreen: View {
         NavigationStack {
             Group {
                 if tooNew { updateNeeded }
+                else if !notice.accepted { MiniAppNoticeView(app: app, decline: close) }
                 // Minor mode's day used up: the page is not run at all (no sound under the cover).
                 else if ready, !locked { MiniAppWebView(page: page, app: app) } else { Color(uiColor: .systemBackground) }
             }
@@ -94,16 +122,24 @@ struct MiniAppScreen: View {
                 // Down to the screen's edge: the page's own background fills the home indicator's strip.
                 // From iOS 26 up under the bar too: the page scrolls beneath the system's see-through
                 // bar and softens there, as the app's own pages do. Before, the bar stays solid.
-                .ignoresSafeArea(.container, edges: Self.underBar ? .vertical : .bottom)
+                // The notice keeps clear of the bars; only the page itself goes under them.
+                .ignoresSafeArea(.container, edges: notice.accepted ? edges : [])
                 .background(page.backdrop ?? Color(uiColor: .systemBackground))
+                // Over an example: it may change or go in a later version (`ExampleNote`).
+                .safeAreaInset(edge: .top, spacing: 0) {
+                    if exampleNoteShown {
+                        ExampleNote(app: app) { withAnimation { exampleNoteClosed = true } }
+                            .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+                }
                 // The app's icon until its page is in: the web view's own start is a blank screen.
                 .overlay {
-                    if !page.loaded {
+                    if notice.accepted, !page.loaded {
                         ZStack {
                             Color(uiColor: .systemBackground)
                             MiniAppIcon(app, size: 76)
                         }
-                        .ignoresSafeArea(.container, edges: Self.underBar ? .vertical : .bottom)
+                        .ignoresSafeArea(.container, edges: edges)
                         .transition(.opacity)
                     }
                 }
@@ -114,19 +150,31 @@ struct MiniAppScreen: View {
                 .navigationTitle(app.name)
                 .toolbarTitleDisplayMode(.inline)
                 .toolbar {
+                    // Full screen only: in its own tab the app is pinned already, and the ··· menu takes it off.
+                    if close != nil, notice.accepted {
+                        ToolbarItem(placement: .topBarLeading) { MiniAppPinToggle(app: app) }
+                    }
+                    // In its own tab the drawer's button instead, as on every tab's first page.
+                    if close == nil, let drawer {
+                        ToolbarItem(placement: .topBarLeading) { DrawerButton { drawer.open() } }
+                    }
                     ToolbarItemGroup(placement: .topBarTrailing) {
-                        Menu {
+                        // Before the notice is agreed to, only the way out.
+                        if notice.accepted { Menu {
                             Button("重新载入", systemImage: "arrow.clockwise") { page.reload() }
                             Button("让 Agent 修改", systemImage: "wand.and.stars") { MiniAppPresenter.askAgent(MiniAppPresenter.editDraft(app)) }
                             Button("miniapp.sessions", systemImage: "bubble.left.and.bubble.right") { showing = .sessions }
                             Button("miniapp.permissions", systemImage: "hand.raised") { showing = .permissions }
                             Button("添加到主屏幕", systemImage: "plus.square.on.square") { addingToHome = true }
+                            MiniAppPinButton(app: app)
                         } label: {
                             Image(systemName: "ellipsis")
                         }
-                        .accessibilityLabel("更多")
-                        Button(action: close) { Image(systemName: "xmark") }
-                            .accessibilityLabel("关闭")
+                        .accessibilityLabel("更多") }
+                        if let close {
+                            Button(action: close) { Image(systemName: "xmark") }
+                                .accessibilityLabel("关闭")
+                        }
                     }
                 }
         }
@@ -155,6 +203,14 @@ struct MiniAppScreen: View {
         .cardSheet(item: Bindable(page).ask) { ask in
             MiniAppPermissionCard(ask: ask) { page.ask = nil }
         }
+        .musicSubscriptionOffer(isPresented: Bindable(page).musicOffer, options: MusicOffer.options) { error in
+            if let error { page.report(error.localizedDescription) }
+        }
+        .onChange(of: page.musicOffer) { _, shown in
+            if !shown { page.musicOfferDismissed() }
+        }
+        // Full screen it is hosted outside the app's ink: iOS 17 and 18 drew its bar in the system's blue.
+        .inkTint()
     }
 
     /// In place of the app: it needs a newer Fish Pocket.
@@ -174,6 +230,20 @@ struct MiniAppScreen: View {
 
     private static var underBar: Bool {
         if #available(iOS 26.0, *) { true } else { false }
+    }
+
+    /// An example's note is up: the page starts below it, not under the bar (the web view keeps
+    /// clear of the system's bar only, and would run under the note).
+    private var exampleNoteShown: Bool {
+        notice.accepted && !tooNew && !exampleNoteClosed && MiniAppExamples.ids.contains(app.id)
+    }
+
+    /// Full screen, down to the screen's bottom edge (the page's background fills the home
+    /// indicator's strip). In a tab it stops at the tab bar, where a page's own bottom bar would be
+    /// hidden under it; the page's background still shows through the bar.
+    private var edges: Edge.Set {
+        let bottom: Edge.Set = close == nil ? [] : .bottom
+        return Self.underBar && !exampleNoteShown ? bottom.union(.top) : bottom
     }
 
     private func errorBanner(_ error: String) -> some View {
@@ -206,6 +276,73 @@ struct MiniAppScreen: View {
     }
 }
 
+/// 固定到 Tab 栏 or 从 Tab 栏移除, in the app's menus. Pinning another app takes the place of the one pinned.
+struct MiniAppPinButton: View {
+    let app: MiniApp
+    /// Not there over the startup screen (a widget opened the app before the rest).
+    @Environment(AppModel.self) private var model: AppModel?
+    @State private var pin = MiniAppPin.shared
+
+    var body: some View {
+        if pin.isPinned(app.id) {
+            Button("从 Tab 栏移除", systemImage: "pin.slash") { pin.unpin() }
+        } else {
+            Button {
+                pin.pin(app, asking: model)
+                Haptics.success()
+            } label: {
+                Label("固定到 Tab 栏", systemImage: "pin")
+                if let other = pin.app {
+                    Text("替换「\(other.name)」")
+                }
+            }
+        }
+    }
+}
+
+/// The pin at the top left of the full-screen page: one tap pins the app to the tab bar, and it
+/// shows filled; another tap takes it off. Another app
+/// pinned already is replaced only once the person says so.
+struct MiniAppPinToggle: View {
+    let app: MiniApp
+    /// Not there over the startup screen (a widget opened the app before the rest).
+    @Environment(AppModel.self) private var model: AppModel?
+    @State private var pin = MiniAppPin.shared
+    @State private var replacing: MiniApp?
+
+    var body: some View {
+        let pinned = pin.isPinned(app.id)
+        Button {
+            if pinned {
+                pin.unpin()
+            } else if let other = pin.app {
+                replacing = other
+            } else {
+                pinIt()
+            }
+        } label: {
+            // Tilted, as a pin is usually drawn: upright, the glyph stands taller than the ··· and ✕ beside it.
+            Image(systemName: pinned ? "pin.fill" : "pin")
+                .contentTransition(.symbolEffect(.replace))
+                .rotationEffect(.degrees(45))
+        }
+        .accessibilityLabel(pinned ? Text("从 Tab 栏移除") : Text("固定到 Tab 栏"))
+        .confirmationDialog(Text("Tab 栏只能固定一个 Mini App"),
+                            isPresented: Binding(get: { replacing != nil }, set: { if !$0 { replacing = nil } }),
+                            titleVisibility: .visible, presenting: replacing) { _ in
+            Button("换成「\(app.name)」") { pinIt() }
+            Button("取消", role: .cancel) {}
+        } message: { other in
+            Text("现在固定的是「\(other.name)」。")
+        }
+    }
+
+    private func pinIt() {
+        pin.pin(app, asking: model)
+        Haptics.success()
+    }
+}
+
 /// What the page reported, and a way to reload it.
 @MainActor @Observable
 final class MiniAppPage {
@@ -220,6 +357,9 @@ final class MiniAppPage {
     private(set) var errors: [String] = []
     /// A capability the app wants, on the card until the user answers.
     var ask: MiniAppPermissionAsk?
+    /// Apple Music's subscription offer (`fishpocket.music.subscribe`), up until closed.
+    var musicOffer = false
+    @ObservationIgnored var musicOfferClosed: (() -> Void)?
     @ObservationIgnored weak var webView: WKWebView?
 
     func report(_ message: String) {
@@ -241,6 +381,41 @@ final class MiniAppPage {
     }
 
     @ObservationIgnored private let screenHolder = "miniapp-\(UUID().uuidString)"
+}
+
+/// Over an example the app came with: a later version may replace or withdraw it, so nothing that
+/// matters should live only in it. Closed, it is back the next time the app opens.
+private struct ExampleNote: View {
+    let app: MiniApp
+    let close: () -> Void
+
+    var body: some View {
+        HStack(alignment: .top, spacing: 10) {
+            Image(systemName: "info.circle").font(.footnote).foregroundStyle(Palette.secondary)
+            VStack(alignment: .leading, spacing: 6) {
+                Text("这是示例 Mini App，可能随版本更新或下架，不适合长期使用，重要的内容别只存在这里。")
+                    .font(.footnote)
+                    .foregroundStyle(Palette.ink)
+                    .fixedSize(horizontal: false, vertical: true)
+                Button {
+                    MiniAppPresenter.askAgent(MiniAppPresenter.copyDraft(app))
+                } label: {
+                    Text("让 Agent 复制一份给我").font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink).underline()
+                }
+                .buttonStyle(.plain)
+            }
+            Spacer(minLength: 0)
+            Button(action: close) {
+                Image(systemName: "xmark").font(.footnote.weight(.semibold)).foregroundStyle(Palette.secondary).hitTarget()
+            }
+            .accessibilityLabel("关闭")
+        }
+        .padding(12)
+        .background(.regularMaterial, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+        .padding(.horizontal, 12)
+        .padding(.top, 4)
+        .padding(.bottom, 8)
+    }
 }
 
 /// The app's page in a web view of its own: its own storage, nothing of the user's sign-ins,
@@ -430,6 +605,9 @@ private final class PageWebView: WKWebView, UIScrollViewDelegate {
     override init(frame: CGRect, configuration: WKWebViewConfiguration) {
         super.init(frame: frame, configuration: configuration)
         scrollView.delegate = self
+        // What scrolls under the bar softens, as on the app's own pages (`tabEdgesSoftened`).
+        // Left to the system, the bar was a frosted band ending in a line.
+        if #available(iOS 26.0, *) { scrollView.topEdgeEffect.style = .soft }
     }
 
     required init?(coder: NSCoder) { fatalError("init(coder:) is not used") }

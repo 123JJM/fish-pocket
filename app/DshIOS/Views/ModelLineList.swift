@@ -287,8 +287,20 @@ struct ModelSearchList: View {
     private func pick(_ choice: ModelChoice, effort: String?) {
         Haptics.select()
         let app = app
-        Task { await apply(choice, effort: effort, app: app) }
-        dismiss()
+        let from = selection?.provider
+        let name = lines.first { $0.id == choice.provider }?.name ?? ComposerContext.providerName(choice.provider, nil)
+        // Onto a line that is not Fish Pocket (mainland edition): what that means, first, over
+        // the list, which stays open until it is answered; 取消 leaves the model as it was.
+        let asks = LineNotice.asks(from: from, to: choice.provider)
+        let dismiss = dismiss
+        if !asks { dismiss() }
+        Task {
+            if asks {
+                guard await LineNotice.confirmSwitch(from: from, to: choice.provider, name: name) else { return }
+                dismiss()
+            }
+            await apply(choice, effort: effort, app: app)
+        }
     }
 
     private func isCurrent(_ choice: ModelChoice) -> Bool {

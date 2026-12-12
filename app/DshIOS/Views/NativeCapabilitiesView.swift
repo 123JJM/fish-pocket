@@ -439,6 +439,9 @@ struct NativeCapability: Identifiable {
     /// 能力表里 id 是这个的那一项。
     static func named(_ id: String) -> NativeCapability? { all.first { $0.id == id } }
 
+    /// id 是这个的那一项的名字；表里没有就是 id 本身。
+    static func title(of id: String) -> String { named(id)?.title ?? id }
+
     /// addon 的能力表。表在二进制里是固定的，读一次就够——设置页那行计数会随
     /// SwiftUI 每次重绘求值，不该每次都过一遍桥。
     static let all: [NativeCapability] = DshNativeCapabilityList().map { entry in
@@ -483,6 +486,7 @@ struct NativeCapability: Identifiable {
         case "browser": return String(localized: "浏览器")
         case "call": return String(localized: "挂断通话")
         case "deskpet": return String(localized: "桌宠")
+        case "miniapp": return String(localized: "固定 Mini App")
         case "calendar": return String(localized: "日历")
         case "reminders": return String(localized: "提醒事项")
         default: return id
@@ -507,11 +511,12 @@ struct NativeCapability: Identifiable {
         case "contacts": return String(localized: "按名字、电话或邮箱查联系人。只读，不增不改不删")
         case "compose": return String(localized: "把邮件或短信替你填好，弹出系统的发送页。发不发由你点，智能体自己发不出去")
         case "files": return String(localized: "请你从「文件」里挑文件交给智能体，或把它做好的文件存到你选的位置。它只拿得到你挑的那几个")
-        case "music": return String(localized: "在你的音乐资料库里找歌和歌单，并按你设的写入方式播放、暂停、切歌")
+        case "music": return String(localized: "在你的音乐资料库和 Apple Music 里找歌，并按你设的写入方式播放、暂停、切歌")
         case "weather": return String(localized: "查某个地点的实时天气和预报，数据来自 Apple 天气。不读你的位置")
         case "browser": return String(localized: "在会话工作台的浏览器里打开网页、读内容、截图、点按钮和填表，还能带着登录状态发请求、读写 Cookie、下载和上传文件、给网页加常驻脚本，你可以在工作台里看着它操作。登录过的网站会一直记住，和 Safari 分开；智能体读得到这些网站的登录凭据")
         case "call": return String(localized: "语音通话里，智能体说完道别后挂断电话")
         case "deskpet": return String(localized: "按你说的做猫咪外观和键盘，加进桌宠里、帮你换上。猫咪外观只改得了它自己做的那些")
+        case "miniapp": return String(localized: "按你说的把一个 Mini App 固定到 Tab 栏，点一下就能打开。已经固定了别的时，要你同意才会替换")
         case "calendar": return String(localized: "查看你的日程，并按你设的写入方式增删改")
         case "reminders": return String(localized: "查看「提醒事项」里的待办，并按你设的写入方式增删改")
         default: return ops.joined(separator: " · ")
@@ -542,6 +547,7 @@ struct NativeCapability: Identifiable {
         case "browser": return "safari"
         case "call": return "phone.down"
         case "deskpet": return "cat"
+        case "miniapp": return "pin"
         case "calendar": return "calendar"
         case "reminders": return "checklist"
         default: return "square.grid.2x2"

@@ -2,90 +2,41 @@ import SwiftUI
 
 // MARK: - Faces
 
-/// How a connector is shown: the service's mark on its colour where Simple Icons has one
-/// (`Assets.xcassets/Connectors`), else its initial on a colour picked here; and what it gives
-/// a Bot, in the reader's language (ds-bot's own line is English).
+/// How a connector is shown: its name, what it gives a Bot and its mark, as the Fish Pocket
+/// service lists it (`ConnectorCatalog`); DS Bot's own (English) for one the list does not have.
+@MainActor
 enum ConnectorBrand {
-    struct Look {
-        /// The image in `Assets.xcassets/Connectors`; nil: the name's initial.
-        var mark: String?
-        var hex: String
-        var about: String
-    }
-
-    static func look(_ id: String) -> Look? { looks[id] }
-
-    /// What the connector is for: ours for the ones known here, ds-bot's for the rest.
-    static func about(_ row: JSON) -> String {
-        row["id"].string.flatMap(look)?.about ?? row["about"].string ?? ""
-    }
+    static func entry(_ row: JSON) -> ConnectorList.Entry? { ConnectorCatalog.shared.list.entry(for: row) }
 
     static func name(_ row: JSON) -> String {
-        row["id"].string == "amap" ? String(localized: "高德地图") : row["name"].string ?? row["id"].string ?? ""
+        entry(row)?.name.local ?? row["name"].string ?? row["id"].string ?? ""
     }
 
-    private static let looks: [String: Look] = [
-        "github": Look(mark: "github", hex: "#181717", about: String(localized: "仓库、Issue 和拉取请求")),
-        "notion": Look(mark: "notion", hex: "#000000", about: String(localized: "页面、数据库和知识库")),
-        "linear": Look(mark: "linear", hex: "#5E6AD2", about: String(localized: "Issue、项目和迭代")),
-        "atlassian": Look(mark: "atlassian", hex: "#0052CC", about: String(localized: "Jira 的 Issue 和 Confluence 页面")),
-        "sentry": Look(mark: "sentry", hex: "#362D59", about: String(localized: "报错、链路和发布")),
-        "stripe": Look(mark: "stripe", hex: "#635BFF", about: String(localized: "支付、发票和客户")),
-        "paypal": Look(mark: "paypal", hex: "#002991", about: String(localized: "订单、付款和发票")),
-        "square": Look(mark: "square", hex: "#3E4348", about: String(localized: "支付、订单和商品目录")),
-        "cloudflare": Look(mark: "cloudflare", hex: "#F38020", about: String(localized: "Workers、DNS 和账号资源")),
-        "vercel": Look(mark: "vercel", hex: "#000000", about: String(localized: "项目、部署和日志")),
-        "supabase": Look(mark: "supabase", hex: "#3FCF8E", about: String(localized: "数据库、数据表和项目设置")),
-        "neon": Look(mark: "neon", hex: "#34D59A", about: String(localized: "Postgres 数据库和分支")),
-        "figma": Look(mark: "figma", hex: "#F24E1E", about: String(localized: "设计稿、组件和评论")),
-        "canva": Look(hex: "#00C4CC", about: String(localized: "设计、文件夹和导出")),
-        "intercom": Look(mark: "intercom", hex: "#6AFDEF", about: String(localized: "对话、联系人和文章")),
-        "monday": Look(hex: "#FF3D57", about: String(localized: "看板、条目和流程")),
-        "webflow": Look(mark: "webflow", hex: "#146EF5", about: String(localized: "站点、页面和 CMS 内容")),
-        "wix": Look(mark: "wix", hex: "#0C6EFC", about: String(localized: "站点、页面和站点内容")),
-        "netlify": Look(mark: "netlify", hex: "#00C7B7", about: String(localized: "站点、部署和表单")),
-        "airtable": Look(mark: "airtable", hex: "#18BFFF", about: String(localized: "Base、数据表和记录")),
-        "dropbox": Look(mark: "dropbox", hex: "#0061FF", about: String(localized: "文件和文件夹")),
-        "zapier": Look(mark: "zapier", hex: "#FF4F00", about: String(localized: "Zap 和应用操作")),
-        "clickup": Look(mark: "clickup", hex: "#7B68EE", about: String(localized: "任务、列表和文档")),
-        "todoist": Look(mark: "todoist", hex: "#E44332", about: String(localized: "任务和项目")),
-        "miro": Look(mark: "miro", hex: "#050038", about: String(localized: "白板和白板上的内容")),
-        "attio": Look(hex: "#1E1E24", about: String(localized: "CRM 记录、列表和备注")),
-        "postman": Look(mark: "postman", hex: "#FF6C37", about: String(localized: "集合、请求和工作区")),
-        "asana": Look(mark: "asana", hex: "#F06A6A", about: String(localized: "任务、项目和工作区")),
-        "box": Look(mark: "box", hex: "#0061D5", about: String(localized: "文件、文件夹和元数据")),
-        "hubspot": Look(mark: "hubspot", hex: "#FF7A59", about: String(localized: "联系人、交易和工单")),
-        "slack": Look(hex: "#4A154B", about: String(localized: "频道和消息")),
-        "huggingface": Look(mark: "huggingface", hex: "#FFD21E", about: String(localized: "模型、数据集和 Spaces")),
-        "exa": Look(hex: "#2B50E8", about: String(localized: "给智能体用的网页搜索")),
-        "deepwiki": Look(hex: "#0E7490", about: String(localized: "公开代码仓库的文档")),
-        "context7": Look(hex: "#059669", about: String(localized: "各种库的文档和代码示例")),
-        "mslearn": Look(hex: "#0078D4", about: String(localized: "微软产品文档")),
-        "cloudflare-docs": Look(mark: "cloudflare", hex: "#F38020", about: String(localized: "Cloudflare 产品文档")),
-        "amap": Look(hex: "#1677FF", about: String(localized: "国内的地图、地点和路线")),
-    ]
+    static func about(_ row: JSON) -> String {
+        entry(row)?.about.local ?? row["about"].string ?? ""
+    }
 }
 
-/// A connector's tile: its mark (or initial) on its colour; one of the user's own gets a plain tile.
+/// A connector's tile: its mark (or initial) on its colour; one the list does not know gets a plain tile.
 struct ConnectorIcon: View {
-    let id: String
-    var name = ""
+    let row: JSON
     var size: CGFloat = 40
     @Environment(\.colorScheme) private var scheme
 
     var body: some View {
         let shape = RoundedRectangle(cornerRadius: size * 0.26, style: .continuous)
+        let entry = ConnectorBrand.entry(row)
         ZStack {
-            if let look = ConnectorBrand.look(id), let color = Color(hex: look.hex) {
-                let light = Self.luminance(look.hex)
+            if let hex = entry?.color, let color = Color(hex: hex) {
+                let light = Self.luminance(hex)
                 // A near-black tile would vanish on a dark page: there it turns white, its mark dark.
                 let flipped = scheme == .dark && light < 0.02
                 let ink = flipped || light > 0.6 ? Color(white: 0.07) : Color.white
                 shape.fill(flipped ? Color.white : color)
-                if let mark = look.mark {
-                    Image("Connectors/\(mark)").resizable().scaledToFit().frame(width: size * 0.56, height: size * 0.56).foregroundStyle(ink)
+                if let mark = entry?.icon.flatMap(ConnectorMark.init) {
+                    mark.fill(ink).frame(width: size * 0.56, height: size * 0.56)
                 } else {
-                    Text(String(name.prefix(1)).uppercased()).font(.system(size: size * 0.48, weight: .bold, design: .rounded)).foregroundStyle(ink)
+                    Text(String(ConnectorBrand.name(row).prefix(1)).uppercased()).font(.system(size: size * 0.48, weight: .bold, design: .rounded)).foregroundStyle(ink)
                 }
             } else {
                 shape.fill(Palette.control)
@@ -97,7 +48,7 @@ struct ConnectorIcon: View {
         .accessibilityHidden(true)
     }
 
-    /// How light a colour is, 0…1 (relative luminance).
+/// How light a colour is, 0…1 (relative luminance).
     private static func luminance(_ hex: String) -> Double {
         guard let value = UInt32(hex.dropFirst(), radix: 16) else { return 0 }
         let channels = [16, 8, 0].map { shift -> Double in
@@ -108,11 +59,40 @@ struct ConnectorIcon: View {
     }
 }
 
+/// A connector's mark: the 24×24 SVG path the service sent, scaled into the frame it is given.
+struct ConnectorMark: Shape {
+    private let mark: Path
+
+    /// nil for path data that does not read.
+    @MainActor init?(_ data: String) {
+        guard let mark = Self.read(data) else { return nil }
+        self.mark = mark
+    }
+
+    func path(in rect: CGRect) -> Path {
+        let scale = min(rect.width, rect.height) / 24
+        let transform = CGAffineTransform(translationX: rect.midX - 12 * scale, y: rect.midY - 12 * scale).scaledBy(x: scale, y: scale)
+        return mark.applying(transform)
+    }
+
+    /// Read once each: the list draws forty of them.
+    @MainActor private static var cache: [String: Path] = [:]
+
+    @MainActor private static func read(_ data: String) -> Path? {
+        if let path = cache[data] { return path }
+        guard let path = SVGPath.parse(data).map(Path.init) else { return nil }
+        cache[data] = path
+        return path
+    }
+}
+
 // MARK: - The list
 
 /// Services the Bots can use through MCP: signed in once, shared by the team. The ones in use
-/// come first; the rest are found by kind or by name. This phone's own device capabilities are a
-/// category here too (`device`): they need no plugin, so that part shows whatever the Bot plugin does.
+/// come first; the rest are found by kind or by name. Which ones are listed, in what kinds, is the
+/// Fish Pocket service's list (`ConnectorCatalog`); the user's own and the ones they connected stay
+/// whatever it says. This phone's own device capabilities are a category here too (`device`): they
+/// need no plugin, so that part shows whatever the Bot plugin does.
 struct BotConnectorsPage: View {
     @Environment(AppModel.self) private var app
     @State private var adding = false
@@ -122,22 +102,22 @@ struct BotConnectorsPage: View {
 
     /// The category of this phone's device capabilities, which are not MCP services.
     private static let device = "device"
-    private static let order = ["dev", "docs", "work", "design", "data", "commerce", "search", "custom"]
-    /// Left out of the list because they cannot connect: Figma only lets clients it has approved
-    /// sign in, and turns this one down.
-    private static let hidden: Set<String> = ["figma"]
+    /// The user's own connectors, and DS Bot's that the list does not have a kind for.
+    private static let custom = "custom"
 
     var body: some View {
         let team = app.botTeam
+        let list = ConnectorCatalog.shared.list
         let needle = query.trimmingCharacters(in: .whitespaces).lowercased()
-        let all = team.connectors.filter { !Self.hidden.contains($0["id"].string ?? "") }
+        let all = list.rows(team.connectors)
+        let order = list.categories.map(\.id) + [Self.custom]
         let rows = all.filter { row in
             needle.isEmpty || ConnectorBrand.name(row).lowercased().contains(needle) || (row["name"].string ?? "").lowercased().contains(needle)
                 || ConnectorBrand.about(row).lowercased().contains(needle)
         }
         // In use, or on the way there: the ones that need a hand first.
         let mine = rows.filter { $0["state"].string != "off" }.sorted { Self.rank($0) < Self.rank($1) }
-        let kinds = Self.order.filter { kind in all.contains { Self.kind($0) == kind } }
+        let kinds = order.filter { kind in all.contains { list.kind($0) == kind } }
         List {
             if needle.isEmpty {
                 Section { pills([Self.device] + kinds) }
@@ -153,11 +133,11 @@ struct BotConnectorsPage: View {
                 Section(needle.isEmpty ? String(localized: "已连接") : String(localized: "已连接里找到的")) { ForEach(mine, id: \.["id"]) { link($0) } }
                     .groupedRow()
             }
-            ForEach(Self.order.filter { category == nil || $0 == category }, id: \.self) { kind in
+            ForEach(order.filter { category == nil || $0 == category }, id: \.self) { kind in
                 // With every kind shown, the ones in use are above already.
-                let group = rows.filter { Self.kind($0) == kind && (category != nil || $0["state"].string == "off") }
+                let group = rows.filter { list.kind($0) == kind && (category != nil || $0["state"].string == "off") }
                 if !group.isEmpty {
-                    Section(Self.title(kind)) { ForEach(group, id: \.["id"]) { link($0) } }
+                    Section(title(kind)) { ForEach(group, id: \.["id"]) { link($0) } }
                         .groupedRow()
                 }
             }
@@ -171,7 +151,7 @@ struct BotConnectorsPage: View {
                 }
                 .groupedRow()
             }
-            if needle.isEmpty, team.status == .ready, category == nil || category == "custom" {
+            if needle.isEmpty, team.status == .ready, category == nil || category == Self.custom {
                 Section {
                     Button { adding = true } label: { Label("添加自定义连接器", systemImage: "plus") }
                 } footer: {
@@ -186,6 +166,7 @@ struct BotConnectorsPage: View {
         .searchable(text: $query, prompt: "搜索服务")
         .sheet(isPresented: $adding) { CustomConnectorSheet() }
         .task { await team.refreshState() }
+        .task { await ConnectorCatalog.shared.refresh(force: true) }
     }
 
     private func link(_ row: JSON) -> some View {
@@ -197,7 +178,7 @@ struct BotConnectorsPage: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 pill(String(localized: "全部"), picked: category == nil) { category = nil }
-                ForEach(kinds, id: \.self) { kind in pill(Self.title(kind), picked: category == kind) { category = kind } }
+                ForEach(kinds, id: \.self) { kind in pill(title(kind), picked: category == kind) { category = kind } }
             }
             .padding(.horizontal, 20)
             .padding(.vertical, 2)
@@ -218,11 +199,6 @@ struct BotConnectorsPage: View {
         .accessibilityAddTraits(picked ? .isSelected : [])
     }
 
-    private static func kind(_ row: JSON) -> String {
-        let kind = row["category"].string ?? "custom"
-        return order.contains(kind) ? kind : "custom"
-    }
-
     /// What needs the user first: broken, then waiting for a sign-in, then connecting, then fine.
     private static func rank(_ row: JSON) -> Int {
         switch row["state"].string {
@@ -233,17 +209,12 @@ struct BotConnectorsPage: View {
         }
     }
 
-    static func title(_ category: String) -> String {
-        switch category {
-        case device: String(localized: "本机能力")
-        case "dev": String(localized: "开发")
-        case "docs": String(localized: "文档与资料")
-        case "work": String(localized: "协作办公")
-        case "design": String(localized: "设计")
-        case "data": String(localized: "数据")
-        case "commerce": String(localized: "支付与电商")
-        case "search": String(localized: "搜索")
-        default: String(localized: "自定义")
+    /// A kind's name: the service's, or ours for the two that are not services' kinds.
+    private func title(_ kind: String) -> String {
+        switch kind {
+        case Self.device: String(localized: "本机能力")
+        case Self.custom: String(localized: "自定义")
+        default: ConnectorCatalog.shared.list.categories.first { $0.id == kind }?.title.local ?? String(localized: "自定义")
         }
     }
 }
@@ -253,7 +224,7 @@ private struct ConnectorRow: View {
 
     var body: some View {
         HStack(spacing: 12) {
-            ConnectorIcon(id: row["id"].string ?? "", name: row["name"].string ?? "", size: 40)
+            ConnectorIcon(row: row, size: 40)
             VStack(alignment: .leading, spacing: 2) {
                 Text(ConnectorBrand.name(row)).foregroundStyle(Palette.ink)
                 let about = ConnectorBrand.about(row)
@@ -294,6 +265,7 @@ struct ConnectorState: View {
 struct BotConnectorPage: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
+    /// DS Bot's id, or the list's for a service it has not added yet.
     let id: String
     @State private var key = ""
     @State private var token = ""
@@ -302,11 +274,17 @@ struct BotConnectorPage: View {
     @State private var clientSecret = ""
     @State private var busy = false
 
+    /// The connector as DS Bot has it, or the list's stand-in for one not added yet (`listed`).
+    private var row: JSON { ConnectorCatalog.shared.list.row(id, in: app.botTeam.connectors) ?? .null }
+    /// The id DS Bot knows it by, once it has it.
+    private var target: String { row["id"].string ?? id }
+
     var body: some View {
-        let team = app.botTeam
-        let row = team.connector(id) ?? .null
+        let row = row
         let state = row["state"].string ?? "off"
         let kind = row["auth"]["kind"].string ?? "none"
+        let entry = ConnectorBrand.entry(row)
+        let standIn = row["listed"].bool == true
         List {
             Section { header(row, state: state) }
                 .listRowBackground(Color.clear)
@@ -322,33 +300,40 @@ struct BotConnectorPage: View {
                     SecureField("Client Secret（可不填）", text: $clientSecret)
                 } footer: { Text("这个服务需要你自己的 OAuth 应用。在服务的开发者后台创建后，把 Client ID 填在这里。") }
                 .groupedRow()
-                action("继续登录", disabled: clientId.isEmpty) { run("connector-client", ["id": .string(id), "clientId": .string(clientId), "clientSecret": .string(clientSecret)]) }
+                action("继续登录", disabled: clientId.isEmpty) { run("connector-client", ["id": .string(target), "clientId": .string(clientId), "clientSecret": .string(clientSecret)]) }
             } else {
                 switch kind {
                 case "none":
-                    action("连接", footer: "不需要登录，连上就能用。") { run("connector-connect", ["id": .string(id)]) }
+                    action("连接", footer: "不需要登录，连上就能用。") {
+                        if standIn, let entry { add(entry) } else { run("connector-connect", ["id": .string(target)]) }
+                    }
                 case "key":
                     Section {
                         SecureField("API Key", text: $key)
-                        if let url = row["auth"]["keyUrl"].string.flatMap(URL.init(string:)) { Link("去申请 Key", destination: url) }
+                        if let url = (row["auth"]["keyUrl"].string ?? entry?.mcp?.keyUrl).flatMap(URL.init(string:)) { Link("去申请 Key", destination: url) }
                     }
                     .groupedRow()
-                    action("保存并连接", disabled: key.isEmpty) { run("connector-connect", ["id": .string(id), "key": .string(key)]) }
+                    action("保存并连接", disabled: key.isEmpty) {
+                        if standIn, let entry { add(entry, key: key) } else { run("connector-connect", ["id": .string(target), "key": .string(key)]) }
+                    }
                 default:
-                    action(id == "github" ? "用 GitHub 账号登录" : "登录并连接", footer: "会在 App 里打开登录页面，登录完回到这里。") { run("connector-connect", ["id": .string(id)]) }
-                    if id == "github" {
+                    action(target == "github" ? "用 GitHub 账号登录" : "登录并连接", footer: "会在 App 里打开登录页面，登录完回到这里。") {
+                        if standIn, let entry { add(entry) } else { run("connector-connect", ["id": .string(target)]) }
+                    }
+                    if target == "github" {
                         Section {
                             SecureField("Personal Access Token", text: $token)
-                            Button("用令牌连接") { run("connector-connect", ["id": .string(id), "token": .string(token)]) }.disabled(token.isEmpty || busy)
+                            Button("用令牌连接") { run("connector-connect", ["id": .string(target), "token": .string(token)]) }.disabled(token.isEmpty || busy)
                         } header: { Text("或者粘贴令牌") }
                         .groupedRow()
                     }
                 }
             }
-            if row["custom"].bool == true {
+            // One the list offers goes when it is disconnected; only the user's own are removed.
+            if row["custom"].bool == true, entry == nil {
                 Section {
                     Button("移除这个连接器", role: .destructive) {
-                        Task { if await call("connector-remove", ["id": .string(id)]) { dismiss() } }
+                        Task { if await call("connector-remove", ["id": .string(target)]) { dismiss() } }
                     }
                 }
                 .groupedRow()
@@ -368,7 +353,7 @@ struct BotConnectorPage: View {
     /// The service's face, what it gives a Bot, and where the connection stands.
     private func header(_ row: JSON, state: String) -> some View {
         VStack(spacing: 8) {
-            ConnectorIcon(id: id, name: row["name"].string ?? id, size: 76)
+            ConnectorIcon(row: row, size: 76)
             Text(ConnectorBrand.name(row)).font(.title3.weight(.semibold)).padding(.top, 4)
             let about = ConnectorBrand.about(row)
             if !about.isEmpty { Text(about).font(.subheadline).foregroundStyle(.secondary).multilineTextAlignment(.center) }
@@ -418,7 +403,7 @@ struct BotConnectorPage: View {
                 Toggle(isOn: Binding(get: { !off.contains(bot.id) }, set: { on in
                     var next = off
                     if on { next.remove(bot.id) } else { next.insert(bot.id) }
-                    run("connector-set", ["id": .string(id), "offFor": .array(next.sorted().map(JSON.string))])
+                    run("connector-set", ["id": .string(target), "offFor": .array(next.sorted().map(JSON.string))])
                 })) {
                     HStack(spacing: 10) { BotAvatar(bot: bot, size: 26); Text(bot.name) }
                 }
@@ -427,13 +412,13 @@ struct BotConnectorPage: View {
         .groupedRow()
         if !row["readOnly"].isNull {
             Section {
-                Toggle("只读", isOn: Binding(get: { row["readOnly"].bool ?? false }, set: { run("connector-set", ["id": .string(id), "readOnly": .bool($0)]) }))
+                Toggle("只读", isOn: Binding(get: { row["readOnly"].bool ?? false }, set: { run("connector-set", ["id": .string(target), "readOnly": .bool($0)]) }))
             } footer: { Text("只读时 Bot 只能查询，不能修改这个服务里的内容。") }
             .groupedRow()
         }
         Section {
-            if row["state"].string == "error" { Button("重试") { run("connector-retry", ["id": .string(id)]) } }
-            Button("断开连接", role: .destructive) { run("connector-disconnect", ["id": .string(id)]) }
+            if row["state"].string == "error" { Button("重试") { run("connector-retry", ["id": .string(target)]) } }
+            Button("断开连接", role: .destructive) { run("connector-disconnect", ["id": .string(target)]) }
         }
         .groupedRow()
     }
@@ -447,20 +432,44 @@ struct BotConnectorPage: View {
                     copyToPasteboard(pending["userCode"].string ?? "")
                     if let url = pending["verificationUri"].string.flatMap(URL.init(string:)) { InAppSafari.open(url) }
                 }
-                Button("取消") { run("connector-cancel", ["id": .string(id)]) }
+                Button("取消") { cancelSignIn() }
             } footer: { Text("在打开的网页里粘贴验证码并授权，这里会自动连上。") }
             .groupedRow()
         } else {
             Section {
                 if let url = pending["url"].string.flatMap(URL.init(string:)) { Button("打开登录页面") { InAppSafari.open(url) } }
-                Button("取消") { run("connector-cancel", ["id": .string(id)]) }
+                Button("取消") { cancelSignIn() }
             }
             .groupedRow()
             Section {
                 TextField("登录完成后地址栏里的网址", text: $pasted, axis: .vertical).textInputAutocapitalization(.never).autocorrectionDisabled()
-                Button("完成登录") { run("connector-sign-in-code", ["id": .string(id), "input": .string(pasted)]) }.disabled(pasted.isEmpty)
+                Button("完成登录") { run("connector-sign-in-code", ["id": .string(target), "input": .string(pasted)]) }.disabled(pasted.isEmpty)
             } footer: { Text("登录后页面没有自动回来的话，把最后那个网址整段粘贴到这里。") }
             .groupedRow()
+        }
+    }
+
+    /// A service the list offers that DS Bot does not have: added as a connector of the user's
+    /// (with the key in its header), then signed in from its own row, as one of DS Bot's would be.
+    private func add(_ entry: ConnectorList.Entry, key: String? = nil) {
+        guard let remote = entry.mcp else { return }
+        Task {
+            var payload: [String: JSON] = ["name": .string(entry.name.text(["en"])), "url": .string(remote.url)]
+            if remote.auth == "oauth" { payload["oauth"] = .bool(true) }
+            if let key { payload["headers"] = .object([remote.keyHeader ?? "Authorization": .string((remote.keyPrefix ?? "Bearer ") + key)]) }
+            guard await call("connector-add", payload), remote.auth == "oauth", row["listed"].bool != true, row["state"].string != "ready" else { return }
+            await call("connector-connect", ["id": .string(target)])
+        }
+    }
+
+    /// Stops signing in. A service from the list was only added to DS Bot to be connected, so
+    /// giving up also removes it: the row goes back to the list's stand-in, and the Agent's
+    /// `connectors` doesn't keep a half-added copy.
+    private func cancelSignIn() {
+        let id = target, added = ConnectorBrand.entry(row)?.mcp != nil && row["custom"].bool == true
+        Task {
+            guard await call("connector-cancel", ["id": .string(id)]), added else { return }
+            await call("connector-disconnect", ["id": .string(id)])
         }
     }
 

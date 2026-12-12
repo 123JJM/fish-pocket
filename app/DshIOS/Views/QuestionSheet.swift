@@ -16,13 +16,13 @@ struct PinnedActionsSheet<Content: View, Actions: View>: View {
     @ViewBuilder let actions: () -> Actions
     @State private var contentHeight: CGFloat = 240
     @State private var actionsHeight: CGFloat = 80
-    /// What the height detent adds below the height it is given (`SheetBottomInset`).
-    @State private var bottomInset: CGFloat = 0
+    /// Where the card stands, and what the height detent adds below the height it is given (`SheetPlacement`).
+    @State private var placement = SheetPlacement()
     /// iPadOS 17, where UIKit presents the card (`cardSheet`): the presentation settings below are not read there.
     @Environment(\.cardSheetSizing) private var sizing
 
     /// The content and the actions, which run down to the sheet's real edge.
-    private var height: CGFloat { contentHeight + actionsHeight - bottomInset }
+    private var height: CGFloat { contentHeight + actionsHeight - placement.bottomInset }
 
     var body: some View {
         ScrollView {
@@ -36,7 +36,8 @@ struct PinnedActionsSheet<Content: View, Actions: View>: View {
         }
         // Sized to the sheet's real edge; the actions carry their own margin above the home indicator.
         .ignoresSafeArea(typing ? .container : .all, edges: .bottom)
-        .background(SheetBottomInset { bottomInset = $0 })
+        .overlay { if CardEdge.drawn { CardEdge(floats: placement.floats) } }
+        .background(SheetPlacementProbe { placement = $0 })
         .background(KeyboardBehindDown())
         .presentationDetents([.height(height)])
         .presentationCornerRadius(36)
@@ -48,23 +49,29 @@ struct PinnedActionsSheet<Content: View, Actions: View>: View {
     }
 }
 
-/// What a height detent adds below the height it is given: the home indicator's safe area,
-/// under a sheet that stands on the bottom edge (any iPhone, an open iPhone Duo too, though both
-/// its size classes are regular; an iPad in a compact width); none under a form sheet in the
-/// middle of an iPad in a regular width and height. Read from the window, which has no keyboard in
-/// its safe area: a keyboard going up or down moves the sheet, and with it the sheet's own safe
-/// area, a little at each frame.
-private struct SheetBottomInset: UIViewRepresentable {
-    let report: (CGFloat) -> Void
+/// Where a card stands: on the bottom edge (any iPhone, an open iPhone Duo too, though both its
+/// size classes are regular; an iPad in a compact width), or floating as a form sheet in the
+/// middle of an iPad in a regular width and height.
+private struct SheetPlacement: Equatable {
+    var floats = false
+    /// What a height detent adds below the height it is given: the home indicator's safe area
+    /// under a sheet on the bottom edge, none under a form sheet.
+    var bottomInset: CGFloat = 0
+}
+
+/// Reads `SheetPlacement` from the window, which has no keyboard in its safe area: a keyboard
+/// going up or down moves the sheet, and with it the sheet's own safe area, a little at each frame.
+private struct SheetPlacementProbe: UIViewRepresentable {
+    let report: (SheetPlacement) -> Void
 
     func makeUIView(context: Context) -> Probe { Probe(report: report) }
     func updateUIView(_ probe: Probe, context: Context) { probe.report = report }
 
     final class Probe: UIView {
-        var report: (CGFloat) -> Void
-        private var reported: CGFloat?
+        var report: (SheetPlacement) -> Void
+        private var reported: SheetPlacement?
 
-        init(report: @escaping (CGFloat) -> Void) {
+        init(report: @escaping (SheetPlacement) -> Void) {
             self.report = report
             super.init(frame: .zero)
             isUserInteractionEnabled = false
@@ -87,12 +94,43 @@ private struct SheetBottomInset: UIViewRepresentable {
             guard let window else { return }
             let traits = window.traitCollection
             let floats = traits.userInterfaceIdiom == .pad && traits.horizontalSizeClass == .regular && traits.verticalSizeClass == .regular
-            let inset = floats ? 0 : window.safeAreaInsets.bottom
-            guard inset != reported else { return }
-            reported = inset
+            let placement = SheetPlacement(floats: floats, bottomInset: floats ? 0 : window.safeAreaInsets.bottom)
+            guard placement != reported else { return }
+            reported = placement
             // Not in the middle of SwiftUI's layout.
-            DispatchQueue.main.async { [report] in report(inset) }
+            DispatchQueue.main.async { [report] in report(placement) }
         }
+    }
+}
+
+/// The card's outline before iOS 26, as the floating controls of those systems have one
+/// (`floatingGlass`). The card wears the page's colour and leaves the page undimmed, and in dark
+/// mode its shadow is lost on the dark page: nothing told the card from the conversation under it.
+/// From iOS 26 the system's glass sheet has an edge of its own.
+private struct CardEdge: View {
+    /// A form sheet in the middle of an iPad: outlined all round. On the bottom edge only the top
+    /// shows, fading down the corners: the sides run along the screen's own.
+    let floats: Bool
+
+    static var drawn: Bool {
+        if #available(iOS 26, *) { false } else { true }
+    }
+
+    var body: some View {
+        let edge = RoundedRectangle(cornerRadius: 36, style: .continuous).strokeBorder(Palette.stroke)
+        Group {
+            if floats {
+                edge
+            } else {
+                edge.mask(alignment: .top) {
+                    LinearGradient(stops: [.init(color: .black, location: 0.2), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 56)
+                }
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

@@ -1,9 +1,37 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import './style.css';
 import { locale, t, weekStart } from './i18n.js';
+import { flash } from './flash.js';
 import { useSaved } from './saved.js';
 
 const KEY = 'diary.v1';
+/// A day's photo is kept under a key of its own, so the diary itself stays small.
+const photoKey = (date) => `diary.photo.${date}`;
+
+/// The phone's side of the app, where Fish Pocket offers it: nothing happens elsewhere.
+const fp = window.fishpocket;
+const can = (method) => !!(fp && fp.canUse && fp.canUse(method));
+
+/// A picked photo as a JPEG data URL, at most `side` pixels on its long side.
+async function shrink(file, side = 1200) {
+  const url = URL.createObjectURL(file);
+  try {
+    const image = await new Promise((resolve, reject) => {
+      const element = new Image();
+      element.onload = () => resolve(element);
+      element.onerror = reject;
+      element.src = url;
+    });
+    const scale = Math.min(1, side / Math.max(image.naturalWidth, image.naturalHeight));
+    const canvas = document.createElement('canvas');
+    canvas.width = Math.round(image.naturalWidth * scale);
+    canvas.height = Math.round(image.naturalHeight * scale);
+    canvas.getContext('2d').drawImage(image, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL('image/jpeg', 0.82);
+  } finally {
+    URL.revokeObjectURL(url);
+  }
+}
 const MOODS = ['#FFB020', '#6CC655', '#4FB3E8', '#8F86E3', '#EE6F6A'];
 
 const iso = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -39,7 +67,8 @@ function read(saved) {
         if (!/^\d{4}-\d{2}-\d{2}$/.test(key) || !entry) continue;
         const mood = Number.isInteger(entry.mood) && entry.mood >= 0 && entry.mood < MOODS.length ? entry.mood : null;
         const text = typeof entry.text === 'string' ? entry.text : '';
-        if (text.trim() || mood != null) entries[key] = { mood, text, updated: entry.updated || 0 };
+        const photo = entry.photo === true;
+        if (text.trim() || mood != null || photo) entries[key] = { mood, text, updated: entry.updated || 0, ...(photo ? { photo } : {}) };
       }
       return { entries };
     }
@@ -87,12 +116,14 @@ function Journal({ data, setData }) {
       const before = current.entries[key] || { mood: null, text: '' };
       const entry = { ...before, ...change, updated: Date.now() };
       const next = { ...current.entries };
-      if (entry.text.trim() || entry.mood != null) next[key] = entry;
+      if (!entry.photo) delete entry.photo;
+      if (entry.text.trim() || entry.mood != null || entry.photo) next[key] = entry;
       else delete next[key];
       return { entries: next };
     });
   };
   const remove = (key) => {
+    if (entries[key]?.photo) fp.storage.remove(photoKey(key)).catch(() => {});
     setData((current) => {
       const next = { ...current.entries };
       delete next[key];
@@ -138,6 +169,8 @@ function Journal({ data, setData }) {
           </span>
         </button>
       )}
+
+      {can('agent.run') && keys.some((key) => key > shift(today, -7)) && <Recap entries={entries} today={today} />}
 
       <Calendar month={month} setMonth={setMonth} entries={entries} today={today} onOpen={open} />
 
@@ -354,6 +387,117 @@ function EntryRow({ date, entry, today, needle, onOpen }) {
 }
 
 /// A day's page: its mood, and the writing, kept as it is typed.
+/// 回顾这一周: the agent reads the last seven days and looks back on them; the answer comes in as it is written.
+function Recap({ entries, today }) {
+  const [state, setState] = useState('idle');
+  const [text, setText] = useState('');
+  const [session, setSession] = useState(null);
+  const ask = () => {
+    setState('waiting');
+    setText('');
+    const week = Array.from({ length: 7 }, (_, n) => shift(today, n - 6))
+      .filter((key) => entries[key])
+      .map((key) => {
+        const entry = entries[key];
+        const mood = entry.mood != null ? ` · ${t.moodLabel}${t.moods[entry.mood]}` : '';
+        return `${key} ${weekday.format(parse(key))}${mood}\n${entry.text.trim()}`;
+      })
+      .join('\n\n');
+    flash().then((model) => fp.agent.run(t.recapPrompt + week, { ...model, onProgress: (partial) => setText(partial) })).then((answer) => {
+      setText(answer.reply);
+      setSession(answer.session);
+      setState('done');
+    }, (error) => {
+      console.error(error);
+      setState('failed');
+    });
+  };
+  if (state === 'idle') {
+    return (
+      <button className="recap-ask" onClick={ask}>
+        <svg viewBox="0 0 24 24" aria-hidden="true">
+          <path d="M12 3.5l1.9 5.1 5.1 1.9-5.1 1.9L12 17.5l-1.9-5.1L5 10.5l5.1-1.9z" fill="currentColor" />
+          <path d="M18.5 15.5l.8 2.2 2.2.8-2.2.8-.8 2.2-.8-2.2-2.2-.8 2.2-.8z" fill="currentColor" />
+        </svg>
+        {t.recap}
+      </button>
+    );
+  }
+  return (
+    <section className="recap" aria-live="polite">
+      <span className="memory-label">{t.recap}</span>
+      {state === 'failed' ? (
+        <p className="recap-text muted">{t.recapFailed}</p>
+      ) : text ? (
+        <p className="recap-text">{text}</p>
+      ) : (
+        <p className="recap-text muted waiting">{t.recapWaiting}</p>
+      )}
+      {(state === 'done' || state === 'failed') && (
+        <div className="recap-actions">
+          {session && <button onClick={() => fp.agent.open(session).catch(() => {})}>{t.recapMore}</button>}
+          <button onClick={() => setState('idle')}>{t.close}</button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+/// The day's photo: one per day, kept apart from the text (`photoKey`).
+function Photo({ date, has, onChange }) {
+  const [url, setUrl] = useState(null);
+  const [busy, setBusy] = useState(false);
+  useEffect(() => {
+    let live = true;
+    if (has) fp.storage.get(photoKey(date)).then((value) => live && setUrl(typeof value === 'string' ? value : null), () => {});
+    else setUrl(null);
+    return () => { live = false; };
+  }, [date, has]);
+  const pick = async (event) => {
+    const file = event.target.files?.[0];
+    event.target.value = '';
+    if (!file) return;
+    setBusy(true);
+    try {
+      const data = await shrink(file);
+      await fp.storage.set(photoKey(date), data);
+      setUrl(data);
+      onChange({ photo: true });
+    } catch (error) {
+      console.error(error);
+    } finally {
+      setBusy(false);
+    }
+  };
+  const drop = () => {
+    fp.storage.remove(photoKey(date)).catch(() => {});
+    setUrl(null);
+    onChange({ photo: false });
+  };
+  if (!fp) return null;
+  if (url) {
+    return (
+      <figure className="photo">
+        <img src={url} alt="" />
+        <button onClick={drop} aria-label={t.removePhoto}>
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 7l10 10M17 7L7 17" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" /></svg>
+        </button>
+      </figure>
+    );
+  }
+  return (
+    <label className={`photo-add${busy ? ' busy' : ''}`}>
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="3.5" y="5.5" width="17" height="14" rx="3" fill="none" stroke="currentColor" strokeWidth="1.8" />
+        <circle cx="9" cy="10.5" r="1.8" fill="currentColor" />
+        <path d="M4.5 17.5l5-4.5 3.5 3 2.5-2 4 3.5" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinejoin="round" />
+      </svg>
+      {busy ? t.addingPhoto : t.addPhoto}
+      <input type="file" accept="image/*" hidden disabled={busy} onChange={pick} />
+    </label>
+  );
+}
+
 function Writer({ date, today, entry, onChange, onRemove, onClose }) {
   const [shown, setShown] = useState(false);
   const [turn, setTurn] = useState(0);
@@ -455,6 +599,8 @@ function Writer({ date, today, entry, onChange, onRemove, onClose }) {
             placeholder={t.placeholder}
             aria-label={fullDate.format(day)}
           />
+
+          <Photo date={date} has={!!entry?.photo} onChange={onChange} />
 
           <footer className="writer-foot">
             <span>{t.wordCount(words)}</span>

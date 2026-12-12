@@ -103,7 +103,7 @@ struct VoiceMessageBubble: View {
                 Label(showsText ? "收起文字" : "转文字", systemImage: "text.bubble")
             }
             Button {
-                UIPasteboard.general.string = AIMark.after(text)
+                UIPasteboard.general.string = text
             } label: {
                 Label("复制文字", systemImage: "doc.on.doc")
             }

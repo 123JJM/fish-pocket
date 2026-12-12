@@ -24,6 +24,19 @@ struct RecentPhotos: View {
 
     static let height: CGFloat = 96
 
+    /// The picker numbers what is ticked in white on the tint, and our tint is the ink: near
+    /// white in dark mode, where the numbers vanished into it. So it gets the ink of light mode.
+    private static let numbers = Color(uiColor: UIColor(named: "Ink")?.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light)) ?? .black)
+
+    /// From iOS 26 the picker is drawn by its own process, which takes none of our tint (checked
+    /// on 27): it numbers on the ink as the look it opens with resolves it. Opened light, that is
+    /// the dark ink in both looks. The thumbnails fill the row, so little else of it shows; while
+    /// it loads, its placeholder is grey in dark mode.
+    private var pickerLook: ColorScheme {
+        if #available(iOS 26, *) { return .light }
+        return colorScheme
+    }
+
     /// iOS 26 leaves an empty strip above the embedded picker's grid; 18 and 27 start the grid at
     /// the top. It is drawn by the picker's own process (its content margins are already off on
     /// every edge), 10 or 16 pt on 26.5, iPhone and iPad, changing from one opening to the next.
@@ -56,6 +69,10 @@ struct RecentPhotos: View {
                 .photosPickerAccessoryVisibility(.hidden, edges: .all)
                 .photosPickerDisabledCapabilities([.search, .collectionNavigation, .stagingArea, .selectionActions])
                 .frame(height: Self.height + Self.topGap)
+                // White numbers on the dark ink in both looks: by the tint on iOS 18, by the look
+                // from 26. iOS 17 numbers on its own blue, whatever the tint.
+                .tint(Self.numbers)
+                .environment(\.colorScheme, pickerLook)
                 // On iOS 26 the picker keeps the light or dark look it opened with; a new one
                 // takes the current look. The selection is ours, so the ticks stay.
                 .id(colorScheme)

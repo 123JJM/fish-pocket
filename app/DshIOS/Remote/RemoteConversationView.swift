@@ -377,8 +377,16 @@ private struct RemoteTitleMenu: View {
     }
 
     var body: some View {
+        BarTitleRoom { capsule } content: { room in
+            menu(room: room)
+                .accessibilityLabel(Text("会话：\(model.meta?.displayTitle ?? "")，\(subtitle)"))
+                .accessibilityHint("打开会话菜单")
+        }
+    }
+
+    private func menu(room: CGFloat?) -> some View {
         let meta = model.meta
-        Menu {
+        return Menu {
             if let meta {
                 Button { app.renameRequest = RenameRequest(target: .session(RemoteStore.selection(meta.id)), initial: meta.title ?? "") } label: {
                     Label("重命名", systemImage: "pencil")
@@ -394,21 +402,23 @@ private struct RemoteTitleMenu: View {
                 }
             }
         } label: {
-            VStack(spacing: 0) {
-                HStack(spacing: 4) {
-                    Text(meta?.displayTitle ?? String(localized: "新会话")).font(.callout.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
-                    Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Palette.secondary)
-                }
-                Text(subtitle).font(.caption2).foregroundStyle(Palette.secondary).lineLimit(1)
-            }
-            .padding(.horizontal, 8)
-            .frame(maxWidth: 200)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-            .barTitleGlass()
+            capsule.frame(maxWidth: room)
         }
-        .accessibilityLabel(Text("会话：\(meta?.displayTitle ?? "")，\(subtitle)"))
-        .accessibilityHint("打开会话菜单")
+    }
+
+    private var capsule: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 4) {
+                Text(model.meta?.displayTitle ?? String(localized: "新会话")).font(.callout.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
+                Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Palette.secondary)
+            }
+            Text(subtitle).font(.caption2).foregroundStyle(Palette.secondary).lineLimit(1)
+        }
+        .padding(.horizontal, 8)
+        .frame(maxWidth: 200)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+        .barTitleGlass()
     }
 
     private func change(_ work: @escaping () async -> String?) {

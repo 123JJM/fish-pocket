@@ -1,18 +1,16 @@
 import StoreKit
 import SwiftUI
 
-/// The root. From iOS 18 the system's adaptable tab bar in every width: 会话, Bot, 应用, 探索 and 设置,
-/// at the bottom on a phone, at the top or as a sidebar where there is room (iPad, iPhone Duo open).
-/// The 会话 tab pushes a conversation over its list where it is narrow and keeps one beside it where it
-/// is wide. On an iPhone before iOS 18 the same tabs, on the tab bar of that time (always at the
-/// bottom). On an iPad before iOS 18 the session list is the split view's sidebar beside a
-/// conversation, always (with nothing selected a blank session opens), and where the window is
-/// narrow a drawer that slides in from the left.
+/// The root: the tab bar on every device and system, Bot, 会话, 活动 and 探索. From iOS 18 the system's
+/// adaptable one, at the bottom on a phone, at the top or as a sidebar where there is room (iPad,
+/// iPhone Duo open); before, the same tabs on the tab bar of that time, always at the bottom
+/// (`bottomTabLayout`), the iPad's too. The 会话 and Bot tabs push a page over their list where it is
+/// narrow and keep it beside the list where it is wide. On an iPhone the drawer slides in over it all.
 struct MainView: View {
-    /// The phone's tabs.
-    enum HomeTab: Hashable { case sessions, bot, todo, explore }
+    /// The phone's tabs. `pinned`: the Mini App pinned to the tab bar, when there is one (`MiniAppPin`).
+    enum HomeTab: Hashable { case sessions, bot, todo, explore, pinned }
 
-    enum Sheet: String, Identifiable { case settings, modelSettings, plugins, store, schedules, signIn, cordis, share, watch, capabilities, connectors, phoneControl, remote, fishPocket, deepSeekAccount, miniApps, imageGen, shortcuts, callDial, dataExport, todo, wellbeing; var id: String { rawValue } }
+    enum Sheet: String, Identifiable { case modelSettings, plugins, schedules, signIn, cordis, share, watch, capabilities, connectors, phoneControl, remote, fishPocket, deepSeekAccount, imageGen, callDial, dataExport, wellbeing; var id: String { rawValue } }
 
     @Environment(AppModel.self) private var app
     @Environment(\.horizontalSizeClass) private var sizeClass
@@ -24,24 +22,24 @@ struct MainView: View {
     @AppStorage("dsh.currentWorkspace") private var workspaceId = ""
     @State private var selection: String?
     @State private var sheet: Sheet?
-    /// In regular width the plugin store takes the conversation's place beside the sidebar.
-    @State private var storeOpen = false
     @State private var webOpen = false
-    /// The Bot pages take the conversation's place (the drawer's Bot card opens them).
+    /// The Bot tab is in front (`tab`), as the pages that follow it read it.
     @State private var botOpen = false
     @State private var botPath: [BotRoute] = []
-    /// The sidebar, in regular width.
-    @State private var sidebar = NavigationSplitViewVisibility.all
     @State private var windowWidth: CGFloat = 0
     /// When the window last changed width: a list shown just after is the system's (`listMoved`).
     @State private var windowResized = Date.distantPast
     /// Where this window's page in front has its composer, for the notices above it.
     @State private var docks = BottomDocks()
-    /// The window's width as the app left the screen: the split view keeps it while out of sight (`split`).
-    @State private var widthOnLeaving: CGFloat?
     @State private var searchRequest = 0
     @State private var drawerOpen = false
+    /// Opens the drawer from a tab's first page: one for the window, so the pages it is handed to
+    /// do not change with each redraw of this view.
+    @State private var tabDrawer = TabDrawer()
     @State private var tab = HomeTab.sessions
+    @State private var pin = MiniAppPin.shared
+    /// 活动's tab shows level bars while music Fish Pocket put on plays (`activitySymbol`).
+    @State private var nowPlaying = NowPlaying.shared
     /// The 会话 tab's stack: the conversation on screen (`selection`) on top of the list.
     @State private var sessionsPath: [DrawerView.Route]
     /// What the page pushed there shows. Left as it is when the page goes, as it slides off.
@@ -54,13 +52,14 @@ struct MainView: View {
     @State private var splitOpened: String?
     /// The 探索 tab's stack: the plugin store is pushed on it when something asks for it.
     @State private var explorePath: [ExploreTabView.Route] = []
+    /// The drawer's 设置, for the 探索 tab to push (`openSettings`).
+    @State private var exploreSettings = false
     /// The 会话 tab's own split view, where it is wide: the list can make way for the workbench.
     @State private var sessionsColumns = NavigationSplitViewVisibility.all
     /// The Bot tab's, as the 会话 tab's: the Bot list beside the chat.
     @State private var botColumns = NavigationSplitViewVisibility.all
-    /// Each list as the workbench beside the conversation borrows its room (`LentList`): the sidebar
-    /// of an iPad before iOS 18, the 会话 tab's list, the Bot tab's.
-    @State private var sidebarList = LentList()
+    /// Each list as the workbench beside the conversation borrows its room (`LentList`): the 会话
+    /// tab's list, the Bot tab's.
     @State private var sessionsList = LentList()
     @State private var botList = LentList()
     /// What each of those split views has for the workbench (`WorkbenchRoom`).
@@ -68,10 +67,10 @@ struct MainView: View {
     /// `rooms` as the app left the screen, kept while it is drawn at other widths out of sight:
     /// followed, the list went and came back there, and the workbench turned into a sheet.
     @State private var roomsOnLeaving: SplitRooms?
-    @State private var drag: CGFloat = 0
-    /// The way a drag on the shell set off, fixed by its first move; nil between drags.
     /// A plain reference filled by the drawer's rows.
     @State private var rowFrames = DrawerRowFrames()
+    /// The 会话 tab's list's rows: not the drawer's, which a swipe over the open drawer asks about.
+    @State private var listRowFrames = DrawerRowFrames()
     /// The tab bar's badges, as `HomeBadgeCounter` counts them.
     @State private var badges = HomeBadges()
     /// Moves on whenever the person goes somewhere (another conversation, back to the list, another
@@ -79,16 +78,24 @@ struct MainView: View {
     /// conversation still being made then leaves them where they went, or gives way to the newer one.
     @State private var navigationMark = 0
     @State private var onboarding: Onboarding?
-    /// 「添加 API Key」 was chosen in the sign-in sheet: its key editor follows once that sheet is gone.
-    @State private var keyEditorRef: String?
     /// 「Fish Pocket 账号」 was chosen in the sign-in sheet: its page follows once that sheet is gone.
     @State private var fishPocketAfterOnboarding = false
     /// The ask for a rating or a share (`SupportPrompt`'s `.support`).
     @State private var supportDialog = false
     /// 「新功能」 after an update (`WhatsNew`).
     @State private var whatsNew: WhatsNew.Release?
+    /// The service's notice, up once (`FishPocketAccount.takeNotice`).
+    @State private var appNotice: AppNotice?
     /// What the launch screen's repair did to get the engine up (NodeEngine.takeRecoveryReport).
     @State private var recovered: [RecoveryState.Action]?
+    /// Session folders that keep every session from listing, as the engine last said (`RecoveryState.misplacedSessions`).
+    @State private var misplacedSessions: [String] = []
+    /// Those asked about in this launch: one the user let be is asked about again next launch, not now.
+    @State private var misplacedAsked: Set<String> = []
+    /// The ask before they are moved (MisplacedSessionsSheet).
+    @State private var misplacedPrompt: MisplacedPrompt?
+    /// What the user agreed to move, sent once the ask has gone.
+    @State private var misplacedAgreed: [String]?
     /// It was shown: no update toast on top of it this time.
     @State private var newsShown = false
     @State private var globalEdition = false
@@ -101,8 +108,6 @@ struct MainView: View {
     /// asked for (the first launch of an update installs its plugins and restarts twice) cut the
     /// request, and it is asked for again once the engine is back.
     @State private var launchConversationOwed = false
-    /// The launch went back to a Bot page: the blank conversation made under it does not take its place.
-    @State private var launchedUnderBot = false
 
     /// A `fishpocket://` link this window received (`RootView`), until it is followed.
     @Binding private var link: LinkRequest?
@@ -123,9 +128,9 @@ struct MainView: View {
     private var place: String? {
         // On the tab bar only 会话 and Bot are kept: from the other tabs the next launch goes back
         // to whichever of the two was last in front.
-        if usesTabs, tab != .sessions, tab != .bot { return nil }
+        if tab != .sessions, tab != .bot { return nil }
         // On the tab bar the list with nothing pushed is a place too: the next launch stays there.
-        guard botOpen else { return selection.map { "session:\($0)" } ?? (usesTabs ? "sessions" : nil) }
+        guard botOpen else { return selection.map { "session:\($0)" } ?? "sessions" }
         switch botPath.last {
         case .bot(let id)?: return "bot:\(id)"
         case .room(let id)?: return "room:\(id)"
@@ -136,10 +141,17 @@ struct MainView: View {
     /// Back to the page the app was last on, when it is still there; a link or a notification
     /// that opened the app has already picked its own.
     private func restorePlace() {
-        guard selection == nil, let kept = UserDefaults.standard.string(forKey: Self.placeKey) else { return }
+        guard selection == nil else { return }
+        // Nothing kept (a new install): the first tab, Bot.
+        guard let kept = UserDefaults.standard.string(forKey: Self.placeKey) else {
+            openBots([])
+            return
+        }
         let parts = kept.split(separator: ":", maxSplits: 1).map(String.init)
+        // An empty value (`-dsh.lastPlace ""`) is no place.
+        guard let kind = parts.first else { return }
         let id = parts.count > 1 ? parts[1] : ""
-        switch parts[0] {
+        switch kind {
         case "session":
             // A session on a computer is taken on trust while signed in: its page says so if it has gone.
             // A Bot's own session is its chat's, not a conversation to put back.
@@ -152,9 +164,8 @@ struct MainView: View {
     }
 
     private func openBots(_ path: [BotRoute]) {
-        launchedUnderBot = true
         botOpen = true
-        if usesTabs { tab = .bot }
+        tab = .bot
         botPath = path
     }
 
@@ -185,9 +196,14 @@ struct MainView: View {
         workspace.id == app.botTeam.teamWorkspaceId || workspace.path.hasSuffix("/.dsh/bot/workspace")
     }
 
-    /// The workspace a session shown here belongs to becomes the current one; the Bot team's never does.
+    /// The workspace a session shown here belongs to becomes the current one; the Bot team's and
+    /// the chat mode's (`ChatWorkspace`) never do: 新会话 opens where the user works.
     private func remember(workspaceOf id: String) {
-        if let owner = app.workspace(of: id), !isTeamWorkspace(owner) { workspaceId = owner.id }
+        if let owner = app.workspace(of: id), !isTeamWorkspace(owner) { makeCurrent(owner) }
+    }
+
+    private func makeCurrent(_ workspace: Workspace) {
+        if !ChatWorkspace.isIt(workspace) { workspaceId = workspace.id }
     }
 
     /// A button of the support dialog: the ask is answered for good.
@@ -213,22 +229,40 @@ struct MainView: View {
     /// Announcements are made once, so never under a sheet.
     private var canAnnounce: Bool {
         scenePhase == .active && onboarding == nil && sheet == nil && whatsNew == nil && !globalEdition
-            && !app.fishPocket.phonePrompt
+            && !app.fishPocket.phonePrompt && appNotice == nil && misplacedPrompt == nil
+    }
+
+    /// The report's title: moving sessions aside is done on an engine that was up.
+    private var recoveredTitle: Text {
+        recovered?.allSatisfy { $0.action == "quarantine-sessions" } == true ? Text("已移走出错的会话") : Text("引擎起来了")
+    }
+
+    /// Misplaced session folders not yet asked about in this launch.
+    private var misplacedToAsk: [String] { misplacedSessions.filter { !misplacedAsked.contains($0) } }
+
+    /// The tab bar, with the drawer over it on an iPhone: the system's adaptive one from iOS 18, the
+    /// bottom one before (`bottomTabLayout`). Apart from `layout`, whose chain is as long as the
+    /// compiler takes in one go.
+    private var widthLayout: some View {
+        Group {
+            if #available(iOS 18.0, *) {
+                drawerShell(on: tabDrawerOn) { tabLayout }
+            } else {
+                drawerShell(on: tabDrawerOn) { bottomTabLayout }
+            }
+        }
+        // The drawer's button on each tab's first page, where the drawer is (`TabDrawerButton`).
+        .environment(\.tabDrawer, tabDrawerOn ? tabDrawer : nil)
+        .onAppear {
+            tabDrawer.open = { setDrawer(true) }
+            MiniAppPresenter.model = app
+        }
+        .onChange(of: tabDrawerOn) { _, on in if !on { drawerOpen = false } }
     }
 
     /// The width's own layout, with the way into the plugin store.
     private var layout: some View {
-        Group {
-            if #available(iOS 18.0, *) {
-                tabLayout
-            } else if usesTabs {
-                phoneTabLayout
-            } else if layoutWidth == .regular {
-                split
-            } else {
-                drawerLayout
-            }
-        }
+        widthLayout
         // Counted outside this body. Counted here, every change to the session list or to what the
         // Bots are doing would redraw this view, and with it the list and the conversation it builds.
         .background { HomeBadgeCounter(badges: $badges) }
@@ -247,13 +281,12 @@ struct MainView: View {
             guard token != nil, let request = app.botTeam.openRequest else { return }
             app.botTeam.openRequest = nil
             sheet = nil
-            storeOpen = false
             botOpen = true
-            if usesTabs { tab = .bot }
+            tab = .bot
             let pages = request.route.map { route in request.push && botPath.last != route ? botPath + [route] : [route] } ?? []
             // Asked for: the list, if that is what it is, stays.
             narrowed.bots = false
-            // Before iOS 18 the stack in the split view's detail does not follow a path changed in
+            // Before iOS 18 the stack in the Bot tab's split view's detail does not follow a path changed in
             // here, while the views are being updated: the page on screen stays as it is (a chat
             // shared to with the Bot list open never showed, and the next row tapped was pushed
             // over it). Changed a moment later, it does.
@@ -302,12 +335,12 @@ struct MainView: View {
             app.phoneControlRequest = nil
             sheet = .phoneControl
         }
-        .fullScreenCover(isPresented: $webOpen) { WebFallbackView() }
+        .fullScreenCover(isPresented: $webOpen) { WebFallbackView().guardianLocked("未成年人模式下，打开 DeepSeek 官方网页要监护人输入密码。") { webOpen = false } }
         // The Live Activity and the widgets; a cold launch keeps the link until this view is up.
         .onChange(of: link?.token, initial: true) {
             guard let request = link else { return }
             link = nil
-            Task { await follow(request.link) }
+            Task { await follow(request.link, files: request.files) }
         }
         .onChange(of: workspaceId) { WidgetSnapshotWriter.shared.refresh() }
         .onAppear { settledWidth = sizeClass }
@@ -317,18 +350,19 @@ struct MainView: View {
         // On the tab bar the Bot pages are its Bot tab. A conversation left pushed under another
         // tab is not on screen: what finishes there meanwhile is marked unread, and the watch told.
         .onChange(of: tab) { _, tab in
-            guard usesTabs else { return }
+            // Somewhere else, from a row of the drawer or the tab bar: the drawer goes.
+            setDrawer(false)
             navigationMark += 1
             botOpen = tab == .bot
             app.currentSession = shownSession
         }
         .onChange(of: botOpen) { _, open in
             if open { navigationMark += 1 }
-            if usesTabs, open { tab = .bot }
+            if open { tab = .bot }
         }
         // Back to the list on the 会话 tab: no conversation on screen any more.
         .onChange(of: sessionsPath) { old, path in
-            guard usesTabs, path.isEmpty, selection != nil else { return }
+            guard path.isEmpty, selection != nil else { return }
             // Not the person: the stack made for the narrower window let its page go before it showed.
             if narrowed.sessions, !sessionsSideBySide {
                 sessionsPath = old
@@ -345,6 +379,10 @@ struct MainView: View {
     private var shell: some View {
         layout
         .inkTint()
+        // A pinned Mini App opened from elsewhere: its tab, not a second copy full screen.
+        .onChange(of: pin.focus) { tab = .pinned }
+        // Unpinned from its own tab: 探索, where Mini Apps are.
+        .onChange(of: pin.app == nil) { _, gone in if gone, tab == .pinned { tab = .explore } }
         .onGeometryChange(for: CGFloat.self) { $0.size.width } action: {
             windowWidth = $0
             windowResized = .now
@@ -352,7 +390,7 @@ struct MainView: View {
         .focusedSceneValue(\.windowCommands, windowCommands)
         // As the 会话 tab's (`sessionsPath`): the chat the Bot tab had open stays.
         .onChange(of: botPath) { old, path in
-            if narrowed.bots, path.isEmpty, !old.isEmpty, usesTabs, !sessionsSideBySide {
+            if narrowed.bots, path.isEmpty, !old.isEmpty, !sessionsSideBySide {
                 botPath = old
             }
         }
@@ -362,31 +400,26 @@ struct MainView: View {
         }
         // Which store this copy came from: only an App Store install is asked for a rating.
         .task { await AppDistribution.refresh() }
-        // The sidebar's 活动 row; on the tab bar the page is a tab.
-        .onChange(of: app.todoRequest) { _, token in
-            guard token != nil, scenePhase != .background else { return }
-            app.todoRequest = nil
-            if usesTabs { sheet = nil; tab = .todo } else { sheet = .todo }
-        }
-        // The sidebar's Mini Apps row; with the tab bar the page is a row of 探索.
+        // The drawer's Mini Apps row: a page of 探索.
         .onChange(of: app.miniAppsRequest) { _, token in
             guard token != nil, scenePhase != .background else { return }
             app.miniAppsRequest = nil
             openMiniApps()
         }
-        // The sidebar's 快捷指令 row (an iPad before iOS 18); elsewhere the page is under 探索.
-        .onChange(of: app.shortcutsRequest) { _, token in
-            guard token != nil, scenePhase != .background else { return }
-            app.shortcutsRequest = nil
-            sheet = .shortcuts
-        }
         // The App Store's country, for the 国际版 row, even on a launch that announces something else.
         .task { await GlobalEditionOffer.shared.refresh() }
         // Again once the account is read: whether it is asked for a phone number comes with it.
-        .task(id: [canAnnounce, app.fishPocket.phoneRequired]) {
+        .task(id: [canAnnounce, app.fishPocket.phoneRequired, !misplacedToAsk.isEmpty]) {
             guard canAnnounce else { return }
             if let actions = NodeEngine.shared.takeRecoveryReport() {
                 recovered = actions
+                return
+            }
+            // Nothing else opens until these are dealt with, so they come before any news.
+            let misplaced = misplacedToAsk
+            if !misplaced.isEmpty {
+                misplacedAsked.formUnion(misplaced)
+                misplacedPrompt = MisplacedPrompt(paths: misplaced)
                 return
             }
             if let release = WhatsNew.take() {
@@ -398,6 +431,14 @@ struct MainView: View {
             if app.fishPocket.takePhonePrompt() {
                 app.fishPocket.phonePrompt = true
                 return
+            }
+            // A notice from the service, in the mainland edition: once each.
+            if Edition.isMainland {
+                await app.fishPocket.loadAppOptions()
+                if canAnnounce, let notice = app.fishPocket.takeNotice() {
+                    appNotice = notice
+                    return
+                }
             }
             // The mainland edition with an App Store outside mainland China: once, Fish Pocket Global.
             await GlobalEditionOffer.shared.refresh()
@@ -430,7 +471,6 @@ struct MainView: View {
                 ReadAloud.shared.scope = onScreen
             }
             if phase == .background {
-                widthOnLeaving = windowWidth
                 roomsOnLeaving = rooms
             }
             if phase == .active { roomsOnLeaving = nil }
@@ -442,20 +482,16 @@ struct MainView: View {
             navigationMark += 1
             app.currentSession = shownSession
             if id != nil { launchConversationOwed = false }
-            if usesTabs {
-                showInTabs(id)
-                return
-            }
-            if launchedUnderBot { launchedUnderBot = false } else { botOpen = false }
-            if let id {
-                remember(workspaceOf: id)
-            } else {
-                newConversation(in: workspace)
-            }
+            showInTabs(id)
         }
         // An archived current session leaves the main view (here, the drawer, a follow push).
         .onChange(of: app.archived) { _, archived in
             if let selection, archived.contains(selection) { self.selection = nil }
+        }
+        // So does one deleted for good (删除会话 in its menus), its page gone with it.
+        .onChange(of: app.deleted) { _, deleted in
+            if let selection, deleted.contains(selection) { self.selection = nil }
+            if let pushedSession, deleted.contains(pushedSession) { sessionsPath.removeAll() }
         }
         // A blank conversation lost to an engine restart: its successor takes its place, the page
         // staying where it is (no sheet closed, no tab changed).
@@ -472,19 +508,17 @@ struct MainView: View {
             sheet = nil
             botOpen = false
             selection = id
-            if usesTabs { showInTabs(id) }
+            showInTabs(id)
             setDrawer(false)
         }
         .onChange(of: app.newSessionRequest?.token) { _, token in
             guard token != nil, scenePhase != .background, let request = app.newSessionRequest else { return }
             app.newSessionRequest = nil
             sheet = nil
-            storeOpen = false
             // The conversation shows in place of the Bot pages too. The engine may hand back the
             // blank conversation already selected, and then no change of selection closes them.
             botOpen = false
-            launchedUnderBot = false
-            setDrawer(false)
+                setDrawer(false)
             let mark = beginNavigation()
             Task {
                 // The button turns into a spinner from the tap, the wait for the engine included.
@@ -494,9 +528,12 @@ struct MainView: View {
                 // waits for the workspaces, not dropped.
                 guard await engineReady() else { return }
                 let target = request.workspaceId.flatMap { id in app.workspaces.first { $0.id == id } } ?? workspace
-                guard let target else { return }
-                workspaceId = target.id
-                await startConversation(in: target, mark: mark, agentPreset: request.agentPreset, draft: request.draft, prompt: request.prompt)
+                guard let target else {
+                    request.carried?.discard()
+                    return
+                }
+                makeCurrent(target)
+                await startConversation(in: target, mark: mark, agentPreset: request.agentPreset, draft: request.draft, prompt: request.prompt, carried: request.carried)
             }
         }
         .onChange(of: app.credentialRequest?.token) { _, token in
@@ -518,7 +555,7 @@ struct MainView: View {
             restorePlace()
             // On the tab bar someone with no conversation yet has nothing to see in the list: the
             // new conversation page is where they start. Back from it is the (empty) list.
-            launchConversationOwed = usesTabs && selection == nil && tab == .sessions && !hasConversations
+            launchConversationOwed = selection == nil && tab == .sessions && !hasConversations
             LaunchTrace.log("launch place: \(selection.map { "session \($0)" } ?? (botOpen ? "bots" : "sessions list")), new conversation owed: \(launchConversationOwed)")
         }
         // Asked for again with each engine that comes up (a new `AppModel`, so new workspaces here)
@@ -529,7 +566,6 @@ struct MainView: View {
             if selection == nil, tab == .sessions, !hasConversations { newConversation(in: workspace, quietly: true) }
             else { launchConversationOwed = false }
         }
-        if selection == nil, !usesTabs, !app.startingSession { newConversation(in: workspace, quietly: true) }
     }
 
     /// Any conversation of the user's, archived ones and those on a computer included; the Bots' are not.
@@ -542,19 +578,20 @@ struct MainView: View {
     /// The conversation the user is looking at (`AppModel.currentSession`): on the tab bar, only
     /// while the 会话 tab is in front.
     private var shownSession: String? {
-        usesTabs && tab != .sessions ? nil : selection
-    }
-
-    /// The tab bar is the layout (`layout`): in every width from iOS 18, and on an iPhone before
-    /// it. An iPad before iOS 18 keeps the sidebar: the tab bar of that time stays at the bottom
-    /// however wide the window is.
-    private var usesTabs: Bool {
-        if #available(iOS 18.0, *) { true } else { UIDevice.current.userInterfaceIdiom == .phone }
+        tab != .sessions ? nil : selection
     }
 
     /// Where there is room for the session list beside the conversation, on the tab bar's 会话 tab,
     /// and for the Bot list beside the chat on its Bot tab.
-    private var sessionsSideBySide: Bool { usesTabs && layoutWidth == .regular }
+    private var sessionsSideBySide: Bool { layoutWidth == .regular }
+
+    /// The drawer over the tab bar, on an iPhone and iPhone Duo folded (its outer screen is a phone's):
+    /// swiped in from the left edge of any tab's first page (a pushed page takes that edge for going
+    /// back), or its button there. Not on iPhone Duo open, nor on an iPad however narrow: they keep the
+    /// tabs as they were, the tab bar opening into the system's sidebar. Opening the Duo closes it.
+    private var tabDrawerOn: Bool {
+        layoutWidth != .regular && UIDevice.current.userInterfaceIdiom == .phone
+    }
 
     /// The window's width changed on screen (an iPad window resized, iPhone Duo folded or opened).
     private func settle(_ size: UserInterfaceSizeClass?) {
@@ -562,13 +599,8 @@ struct MainView: View {
         // iPhone Duo: this makes the tab view again (`tabLayout`); what has its workbench open opens it again.
         if ThisDevice.isDuo { openWorkbenches.carry() }
         settledWidth = size
-        // On an iPad before iOS 18, a window narrowed past the sidebar has no place beside it for the store.
         // The tab bar keeps its tabs in every width.
-        if !usesTabs, size != .regular, storeOpen {
-            storeOpen = false
-            sheet = .store
-        }
-        if usesTabs, size != .regular {
+        if size != .regular {
             // Wide, nothing selected, the split view opened a blank conversation by itself (`splitOpened`):
             // narrow, that is the list again, as it was (no conversation yet: as at launch, the blank one).
             if let id = selection, id == splitOpened, app.sessions[id]?.blank != false, hasConversations {
@@ -584,7 +616,7 @@ struct MainView: View {
         }
         // Wide again: the system put the 会话 tab's list away on the way down, before the
         // conversation was pushed over it. It comes back.
-        if usesTabs, size == .regular {
+        if size == .regular {
             sessionsColumns = .all
             botColumns = .all
             // Made again, the list in its place: a workbench opened again (`OpenWorkbenches`)
@@ -601,7 +633,6 @@ struct MainView: View {
             return
         }
         remember(workspaceOf: id)
-        launchedUnderBot = false
         tab = .sessions
         // Over a conversation (新会话 in its bar), the page stays and shows the other one. The stack
         // is not touched: a page of each conversation, swapped for another in place, left the old
@@ -620,7 +651,7 @@ struct MainView: View {
     private func openForChecks() {
         switch UserDefaults.standard.string(forKey: "dshOpen") {
         case "drawer": drawerOpen = true
-        case "settings": sheet = .settings
+        case "settings": openSettings()
         case "modelsettings": sheet = .modelSettings
         case "plugins": sheet = .plugins
         case "store": openPlugins()
@@ -633,11 +664,12 @@ struct MainView: View {
         case "imagegen": sheet = .imageGen
         case "whatsnew": whatsNew = WhatsNew.current
         case "globaledition": globalEdition = AppStoreApp.globalPage != nil
+        case "notice": appNotice = .demo
         case "capabilities": sheet = .capabilities
         case "phonecontrol": sheet = .phoneControl
-        case "shortcuts": if usesTabs { tab = .explore; explorePath = [.shortcuts] } else { sheet = .shortcuts }
-        // 探索 → 桌宠, and its 从工坊添加 page (`deskpetworkshop`), on the tabs only.
-        case "deskpet", "deskpetworkshop": if usesTabs { tab = .explore; explorePath = [.deskPet] }
+        case "shortcuts": tab = .explore; explorePath = [.shortcuts]
+        // 探索 → 桌宠, and its 从工坊添加 page (`deskpetworkshop`).
+        case "deskpet", "deskpetworkshop": tab = .explore; explorePath = [.deskPet]
         case "remote": sheet = .remote
         // 「在电脑上新建会话」; without a remote sign-in its pickers are empty. Only once the conversation
         // the app reopens has been pushed: a sheet asked for during that does not come up (iOS 17, and
@@ -656,7 +688,7 @@ struct MainView: View {
         case "topup": app.fishPocket.quotaPrompt = true
         case "bindphone": app.fishPocket.phonePrompt = true
         case "miniapps": openMiniApps()
-        case "todo": if usesTabs { tab = .todo } else { sheet = .todo }
+        case "todo": tab = .todo
         case "miniapp": MiniAppPresenter.open(UserDefaults.standard.string(forKey: "dshApp") ?? "")
         // The call screen over whatever is open, without a conversation behind it (`call` is a real one).
         case "callscreen":
@@ -675,12 +707,10 @@ struct MainView: View {
     @ViewBuilder
     private func page(of sheet: Sheet) -> some View {
         switch sheet {
-        case .settings: SettingsView()
-        // 探索 → 模型设置: from the iPad's sidebar before iOS 18, and wherever a conversation needs a credential.
+        // 探索 → 模型设置: from the drawer's corner button, and wherever a conversation needs a credential.
         case .modelSettings: SheetStack { ModelSettingsPage() }.settingsStyle()
         // Pages 设置 also holds look the same opened from here: the system's lists.
         case .plugins: SheetStack { PluginsView() }.environment(\.systemLists, true)
-        case .store: SheetStack { PluginStoreView() }
         case .schedules: SheetStack { SchedulesView(openSession: open(session:)) }.environment(\.systemLists, true)
         case .signIn: SignInSheet()
         case .cordis: CordisPanelView(currentSession: selection)
@@ -700,12 +730,8 @@ struct MainView: View {
         case .fishPocket: SheetStack { FishPocketPage() }
         // 探索 → 模型设置 → DeepSeek 账号, opened from Shortcuts' 查看余额.
         case .deepSeekAccount: SheetStack { AccountPage() }.settingsStyle()
-        case .miniApps: SheetStack { MiniAppsPage() }
-        // 活动 from the sidebar (an iPad before iOS 18); elsewhere it is a tab.
-        case .todo: SheetStack { ActivityPage(open: openWork) }
         // 探索 → 模型设置 → 生图, opened straight from a failed image in a conversation.
         case .imageGen: SheetStack { ImageGenSettingsPage() }.settingsStyle()
-        case .shortcuts: SheetStack { ShortcutsGuidePage() }
         case .dataExport: SheetStack { DataExportPage() }.environment(\.systemLists, true)
         // 设置 → 安全使用, opened straight for checks (`-dshOpen wellbeing`).
         case .wellbeing: SheetStack { WellbeingPage() }.settingsStyle()
@@ -714,26 +740,28 @@ struct MainView: View {
 
     var body: some View {
         shell
-        .sheet(item: $sheet) { page(of: $0).sheetNotices() }
+        // The sheets hang outside `shell` and its ink: each takes it again, or iOS 17 and 18
+        // draw their ✕ and links in the system's blue.
+        .sheet(item: $sheet) { page(of: $0).inkTint().sheetNotices() }
         .sheet(item: $onboarding, onDismiss: onboardingDismissed) { step in
-            switch step {
-            case .signIn(let ref, let autoStart):
-                SignInSheet(
-                    autoStart: autoStart,
-                    addAPIKey: { keyEditorRef = ref },
-                    useFishPocket: fishPocketOption
-                )
-            case .key(let ref):
-                OnboardingKeySheet(ref: ref) { onboarding = nil }
+            Group {
+                switch step {
+                case .signIn(_, let autoStart):
+                    SignInSheet(autoStart: autoStart, useFishPocket: fishPocketOption)
+                case .key(let ref):
+                    OnboardingKeySheet(ref: ref) { onboarding = nil }
+                }
             }
+            .inkTint()
         }
         .sheet(item: Binding(get: { DeskPetLibrary.shared.preview }, set: { DeskPetLibrary.shared.preview = $0 })) { pet in
-            SheetStack { DeskPetPreview(pet: pet, onRevise: reviseDeskPet) }.sheetNotices()
+            SheetStack { DeskPetPreview(pet: pet, onRevise: reviseDeskPet) }.inkTint().sheetNotices()
         }
         .sheet(item: Binding(get: { DeskPetLibrary.shared.importPreview }, set: { DeskPetLibrary.shared.importPreview = $0 })) { preview in
-            SheetStack { DeskPetImportPreview(preview: preview) }.sheetNotices()
+            SheetStack { DeskPetImportPreview(preview: preview) }.inkTint().sheetNotices()
         }
-        .sheet(item: $whatsNew) { WhatsNewSheet(release: $0) }
+        .sheet(item: $whatsNew) { WhatsNewSheet(release: $0).inkTint() }
+        .sheet(item: $appNotice) { AppNoticeSheet(notice: $0).inkTint() }
         .modifier(ShellDialogs())
         .overlay { ShellNotices() }
         .overlay {
@@ -751,16 +779,33 @@ struct MainView: View {
         .animation(.snappy, value: supportDialog)
         // The Fish Pocket packs, opened from a conversation's out-of-balance card (QuotaNotice).
         .sheet(isPresented: Binding(get: { app.fishPocket.quotaPrompt }, set: { app.fishPocket.quotaPrompt = $0 })) {
-            FishPocketTopUpSheet().sheetNotices()
+            FishPocketTopUpSheet().inkTint().sheetNotices()
         }
         // Binding a phone number: a conversation's card (PhoneRequiredNotice), or once after an update.
         .sheet(isPresented: Binding(get: { app.fishPocket.phonePrompt }, set: { app.fishPocket.phonePrompt = $0 })) {
-            PhoneBindingSheet().sheetNotices()
+            PhoneBindingSheet().inkTint().sheetNotices()
         }
         .sheet(isPresented: $globalEdition) {
-            if let page = AppStoreApp.globalPage { GlobalEditionSheet(page: page) }
+            if let page = AppStoreApp.globalPage { GlobalEditionSheet(page: page).inkTint() }
         }
-        .alert("引擎起来了", isPresented: Binding(get: { recovered != nil }, set: { if !$0 { recovered = nil } })) {
+        .onReceive(NodeEngine.shared.$recovery) { state in
+            let found = state?.misplacedSessions ?? []
+            if found != misplacedSessions { misplacedSessions = found }
+        }
+        // A step asked for while the engine runs (moving misplaced sessions aside) is told once
+        // the engine it restarted is connected; the first connection's report the queue above takes.
+        .task(id: app.generation) {
+            guard app.generation > 1, canAnnounce, let actions = NodeEngine.shared.takeRecoveryReport() else { return }
+            recovered = actions
+        }
+        .sheet(item: $misplacedPrompt, onDismiss: {
+            guard let paths = misplacedAgreed else { return }
+            misplacedAgreed = nil
+            NodeEngine.shared.requestRecovery(.quarantineSessions(paths: paths))
+        }) { prompt in
+            MisplacedSessionsSheet(paths: prompt.paths) { misplacedAgreed = prompt.paths }.inkTint()
+        }
+        .alert(recoveredTitle, isPresented: Binding(get: { recovered != nil }, set: { if !$0 { recovered = nil } })) {
             if recovered?.contains(where: { $0.action == "safe-mode" && !($0.disabled ?? []).isEmpty }) == true {
                 Button("去插件页") { sheet = .plugins }
             }
@@ -813,70 +858,14 @@ struct MainView: View {
         return { fishPocketAfterOnboarding = true }
     }
 
-    /// 「添加 API Key」 in the sign-in sheet hands over to the key editor once that sheet is gone.
+    /// 「Fish Pocket 账号」 in the sign-in sheet hands over to the Fish Pocket page once that sheet is gone.
     private func onboardingDismissed() {
-        if fishPocketAfterOnboarding {
-            fishPocketAfterOnboarding = false
-            sheet = .fishPocket
-            return
-        }
-        guard let ref = keyEditorRef else { return }
-        keyEditorRef = nil
-        onboarding = .key(ref: ref)
+        guard fishPocketAfterOnboarding else { return }
+        fishPocketAfterOnboarding = false
+        sheet = .fishPocket
     }
 
     // MARK: Layouts
-
-    private var split: some View {
-        NavigationSplitView(columnVisibility: sidebarOnScreen) {
-            // A width that follows the fold hangs the split view, on the one layout pass where
-            // the window has turned and the width has not. These fit every pose. The width
-            // measured inside them (`ListWidth`).
-            drawer.modifier(ListWidth { rooms.sidebar.list = $0 })
-                .navigationSplitViewColumnWidth(min: 280, ideal: 320, max: 360)
-                .toolbar(.hidden, for: .navigationBar)
-                .modifier(SidebarToggle(system: systemSidebarButton))
-        } detail: {
-            Group {
-                if storeOpen {
-                    NavigationStack { PluginStoreView(openSidebar: hideSidebar) }
-                } else if botOpen {
-                    DetailPath(path: $botPath) { botStackInSplit(path: $0) }
-                } else {
-                    NavigationStack { conversation(openDrawer: hideSidebar) }
-                }
-            }
-            .modifier(PastTheFold())
-            // Every conversation in the detail, a Bot's chat too, can ask for the sidebar's room.
-            .environment(\.splitSidebar, sidebarForWorkbench())
-        }
-        // Side by side wherever both fit. Where they do not, the system keeps the sidebar
-        // away and its button slides it over the conversation.
-        .navigationSplitViewStyle(.balanced)
-        .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { rooms.sidebar.split = $0 }
-        .onChange(of: sidebar) { listMoved($0, $1, $sidebarList, room: settledRooms.sidebar) }
-        // This layout stays while the window is drawn narrow out of sight (`settledWidth`), and the
-        // split view has to stay as it is too. Following the window, it folds into one column and
-        // opens again, and in between a page pushed in its detail is laid out without the
-        // environment from outside its stack: with a Bot's chat or a plugin's page open, the app
-        // crashed in the background (no `AppModel`), and a page that got through that came back
-        // without its toolbar. It keeps its width as well: squeezed beside the sidebar, a pushed
-        // page came back with the title gone from its back button.
-        .environment(\.horizontalSizeClass, .regular)
-        .frame(minWidth: scenePhase == .background ? widthOnLeaving : nil)
-        // With one kind of path in the detail (`botStackInSplit`), the split view keeps the pages
-        // links pushed as one stack takes another's place: a plugin's page stayed over the Bot
-        // list, a file from the workbench over the conversation a Bot's chat was left for. They go
-        // with the stack they were pushed on.
-        .onChange(of: storeOpen ? 0 : botOpen ? 1 : 2) { SplitDetail.popToRoot() }
-    }
-
-    /// The sidebar, as the split view is given it. Kept wide while the window is drawn narrow out
-    /// of sight, the split view brings back a sidebar that was away (for the workbench) and says
-    /// so. That is not followed: back on screen, the sidebar is away as it was left.
-    private var sidebarOnScreen: Binding<NavigationSplitViewVisibility> {
-        Binding(get: { sidebar }, set: { if scenePhase != .background { sidebar = $0 } })
-    }
 
     /// Whether the system's sidebar button stays. From iOS 27.1 it has to: removed, a split
     /// view too narrow for both columns (iPhone Duo open and held upright) has no way to put
@@ -887,71 +876,43 @@ struct MainView: View {
         if #available(iOS 27.1, *) { true } else { false }
     }
 
-    /// Our button puts a shown sidebar away. Where the system's button stays, a hidden one
-    /// comes back with it, in the same place in the bar: one of the two at a time. Elsewhere
-    /// ours does both.
-    private var hideSidebar: (() -> Void)? {
-        systemSidebarButton && sidebar == .detailOnly ? nil : toggleSidebar
-    }
-
     private var windowCommands: WindowCommands {
         WindowCommands(
             windowCommandsBox,
             newConversation: {
                 sheet = nil
-                storeOpen = false
                 newConversation(in: workspace)
                 setDrawer(false)
             },
             newWindow: supportsMultipleWindows ? { openWindow(id: DshIOSApp.window) } : nil,
             search: {
                 sheet = nil
-                if usesTabs {
-                    // Search is the 会话 tab's own field: over the list where the list is under the
-                    // conversation, beside it where it is wide (the conversation stays).
-                    tab = .sessions
-                    if sessionsSideBySide {
-                        withAnimation { sessionsColumns = .all }
-                    } else {
-                        narrowed.sessions = false
-                        sessionsPath.removeAll()
-                    }
-                    searchRequest += 1
-                    return
+                // Search is the 会话 tab's own field: over the list where the list is under the
+                // conversation, beside it where it is wide (the conversation stays).
+                tab = .sessions
+                if sessionsSideBySide {
+                    withAnimation { sessionsColumns = .all }
+                } else {
+                    narrowed.sessions = false
+                    sessionsPath.removeAll()
                 }
-                if layoutWidth == .regular { withAnimation { sidebar = .all } } else { setDrawer(true) }
                 searchRequest += 1
             },
             toggleSidebar: toggleSidebar,
-            openSettings: { sheet = .settings }
+            openSettings: openSettings
         )
     }
 
+    /// The 会话 tab's list, or the Bot tab's, where it is beside the chat.
     private func toggleSidebar() {
-        // On the tab bar the 会话 tab's list, or the Bot tab's, where it is beside the chat.
-        if usesTabs {
-            if sessionsSideBySide, tab == .sessions { toggleSessionsList() }
-            if sessionsSideBySide, tab == .bot { toggleBotList() }
-            return
-        }
-        if layoutWidth == .regular {
-            withAnimation { sidebar = sidebar == .detailOnly ? .all : .detailOnly }
-        } else {
-            setDrawer(!drawerOpen)
-        }
+        if sessionsSideBySide, tab == .sessions { toggleSessionsList() }
+        if sessionsSideBySide, tab == .bot { toggleBotList() }
     }
 
     // MARK: Room for the workbench
 
     /// The rooms as they stand on screen (`roomsOnLeaving`).
     private var settledRooms: SplitRooms { roomsOnLeaving ?? rooms }
-
-    /// The sidebar of an iPad before iOS 18, as the conversations in its detail reach it, those
-    /// pushed on the Bot list too (`botList`).
-    private func sidebarForWorkbench(toggle: (() -> Void)? = nil) -> SplitSidebar {
-        SplitSidebar(makeRoom: { makeRoom($sidebar, $sidebarList) }, giveRoomBack: { giveRoomBack($sidebar, $sidebarList) },
-                     toggle: toggle, listBack: sidebarList.back, resized: sidebarList.resized, fit: settledRooms.sidebar.fit)
-    }
 
     /// The list makes way for the workbench beside the conversation (`SplitSidebar.makeRoom`): lent,
     /// not put away by the user, it comes back with `giveRoomBack`.
@@ -997,71 +958,10 @@ struct MainView: View {
         if room.fit != .besideList { list.wrappedValue.back += 1 }
     }
 
-    private var drawerLayout: some View {
-        GeometryReader { geometry in
-            let width = min(326, geometry.size.width - 64)
-            // Closed, the drawer has to clear the leading safe area too: in landscape that strip
-            // (the camera's side) is on screen, and the drawer's edge would show in it.
-            let travel = width + geometry.safeAreaInsets.leading
-            let progress = min(1, max(0, (drawerOpen ? 1 : 0) + drag / width))
-            ZStack(alignment: .leading) {
-                Group {
-                    if botOpen {
-                        botStack(openDrawer: { setDrawer(true) })
-                    } else {
-                        NavigationStack { conversation(openDrawer: { setDrawer(true) }) }
-                    }
-                }
-                .accessibilityHidden(drawerOpen)
-                Palette.scrim
-                    .opacity(progress)
-                    .ignoresSafeArea()
-                    .allowsHitTesting(progress > 0)
-                    .onTapGesture { setDrawer(false) }
-                    .accessibilityLabel("关闭侧边栏")
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityHidden(!drawerOpen)
-                drawer
-                    .frame(width: width)
-                    .offset(x: (progress - 1) * travel)
-                    .accessibilityHidden(!drawerOpen)
-            }
-            .background {
-                DrawerEdgePan(enabled: !drawerOpen) { translation in
-                    if drag == 0 { dismissKeyboard() }
-                    drag = max(0, translation)
-                } ended: { predicted in
-                    settleDrawer(predicted: predicted, width: width)
-                }
-            }
-            // A leftward swipe closes, from the dimmed side or anywhere in the drawer but a session
-            // row (there it reveals the row's actions). It follows the finger and settles by distance
-            // or speed. A recogniser that only begins sideways, not a drag gesture on this view: that
-            // one ran through every scroll of the session list, and redrew this view as each began and ended.
-            .background {
-                DrawerClosePan(enabled: drawerOpen) { start in
-                    start.x > width || !rowFrames.hasRow(atY: start.y)
-                } changed: { translation in
-                    drag = min(0, translation)
-                } ended: { predicted in
-                    if predicted == 0, drag != 0 {
-                        withAnimation(.snappy(duration: 0.25)) { drag = 0 }
-                    } else {
-                        settleDrawer(predicted: predicted, width: width)
-                    }
-                }
-            }
-        }
-    }
-
-    private func settleDrawer(predicted: CGFloat, width: CGFloat) {
-        guard drag != 0 else { return }
-        let open = drawerOpen ? predicted > -width / 2 : predicted > width / 2
-        if open != drawerOpen { Haptics.select() }
-        withAnimation(.snappy(duration: 0.25)) {
-            drawerOpen = open
-            drag = 0
-        }
+    /// `content` with the drawer over it, from the left, where `on` (`tabDrawerOn`). Off, the same view
+    /// without it, so the page under it is not made again as the window widens or narrows.
+    private func drawerShell<Content: View>(on: Bool, @ViewBuilder content: () -> Content) -> some View {
+        DrawerSlide(on: on, open: $drawerOpen, rowFrames: rowFrames, page: content(), drawer: drawer)
     }
 
     /// Show `id` from wherever it was asked for: over a sheet it closes first.
@@ -1069,7 +969,7 @@ struct MainView: View {
         sheet = nil
         botOpen = false
         selection = id
-        if usesTabs { showInTabs(id) }
+        showInTabs(id)
         setDrawer(false)
     }
 
@@ -1094,28 +994,35 @@ struct MainView: View {
         }
     }
 
-    /// 插件, from the sidebar or the new conversation page.
+    /// 插件, from the Bot pages or the new conversation page: a page of 探索.
     private func openPlugins() {
         setDrawer(false)
-        if usesTabs {
-            sheet = nil
-            tab = .explore
-            if explorePath.last != .plugins { explorePath = [.plugins] }
-        } else if layoutWidth == .regular { storeOpen = true } else { sheet = .store }
+        sheet = nil
+        tab = .explore
+        if explorePath.last != .plugins { explorePath = [.plugins] }
     }
 
-    /// Mini Apps: a page of 探索 with the tab bar, a sheet over the iPad's sidebar before iOS 18.
+    /// 设置: the page the 探索 tab's gear pushes, one 设置 in the app.
+    private func openSettings() {
+        setDrawer(false)
+        sheet = nil
+        tab = .explore
+        guard explorePath != [.settings] else { return }
+        explorePath = []
+        exploreSettings = true
+    }
+
+    /// Mini Apps: a page of 探索.
     private func openMiniApps() {
-        if usesTabs {
-            sheet = nil
-            tab = .explore
-            if explorePath.last != .miniApps { explorePath = [.miniApps] }
-        } else { sheet = .miniApps }
+        setDrawer(false)
+        sheet = nil
+        tab = .explore
+        if explorePath.last != .miniApps { explorePath = [.miniApps] }
     }
 
     private func setDrawer(_ open: Bool) {
         if open { dismissKeyboard() }
-        withAnimation(.snappy(duration: 0.25)) { drawerOpen = open }
+        withAnimation(.spring(.drawer)) { drawerOpen = open }
     }
 
     private var drawer: some View { drawer(.sidebar) }
@@ -1124,20 +1031,16 @@ struct MainView: View {
         DrawerView(
             selection: selection,
             workspace: workspace,
-            rowFrames: rowFrames,
-            pluginsSelected: storeOpen,
-            // On the tab bar the Bot pages are a tab of their own: the 会话 tab still shows it.
-            selectionShown: usesTabs || (!storeOpen && !botOpen),
-            select: { id in storeOpen = false; botOpen = false; selection = id; if usesTabs { showInTabs(id) }; setDrawer(false) },
-            newConversation: { workspace in storeOpen = false; botOpen = false; workspaceId = workspace.id; newConversation(in: workspace); setDrawer(false) },
-            openSettings: { sheet = .settings },
+            rowFrames: style == .sidebar ? rowFrames : listRowFrames,
+            select: { id in botOpen = false; selection = id; showInTabs(id); setDrawer(false) },
+            newConversation: { workspace in botOpen = false; makeCurrent(workspace); newConversation(in: workspace); setDrawer(false) },
             openSchedules: { sheet = .schedules },
             openCordis: { sheet = .cordis },
             openSignIn: { sheet = .signIn },
             searchRequest: searchRequest,
             openInWindow: supportsMultipleWindows ? { openWindow(id: DshIOSApp.window, value: SessionWindow(session: $0)) } : nil,
-            style: style,
-            onReviseDeskPet: reviseDeskPet
+            openMiniApp: { id in setDrawer(false); MiniAppPresenter.open(id) },
+            style: style
         )
     }
 
@@ -1148,32 +1051,41 @@ struct MainView: View {
     @available(iOS 18.0, *)
     private var tabLayout: some View {
         TabView(selection: $tab) {
-            Tab(value: HomeTab.sessions) {
-                Group { if sessionsSideBySide { sessionsSplit } else { sessionsStack } }.tabBarEdgeForNotices()
-            } label: {
-                tabLabel(Text(DrawerView.sessionsTitle), "fp.message", custom: true)
-            }
-            .badge(badges.waiting)
+            // Bot first, then 会话 (the user's order).
             Tab(value: HomeTab.bot) {
                 Group { if sessionsSideBySide { botSplit } else { botStack(openDrawer: nil) } }.tabBarEdgeForNotices()
             } label: {
                 tabLabel(Text(verbatim: "Bot"), "fp.bot", custom: true)
             }
             .badge(badges.botPending)
+            Tab(value: HomeTab.sessions) {
+                Group { if sessionsSideBySide { sessionsSplit } else { sessionsStack } }.tabBarEdgeForNotices()
+            } label: {
+                tabLabel(Text(DrawerView.sessionsTitle), "fp.message", custom: true)
+            }
+            .badge(badges.waiting)
             // 活动: what keeps the app running off screen, and why (BackgroundWork.swift).
             Tab(value: HomeTab.todo) {
-                NavigationStack { ActivityPage(asTab: true, open: openWork) }.tabBarEdgeForNotices()
+                NavigationStack { ActivityPage(open: openWork).modifier(TabDrawerButton()) }.tabBarEdgeForNotices()
             } label: {
-                tabLabel(Text(ActivityPage.title), "fp.todo", custom: true)
+                tabLabel(Text(ActivityPage.title), activitySymbol, custom: true)
             }
             Tab(value: HomeTab.explore) {
-                ExploreTabView(path: $explorePath, onReviseDeskPet: reviseDeskPet).tabBarEdgeForNotices()
+                ExploreTabView(path: $explorePath, settingsRequest: $exploreSettings, onReviseDeskPet: reviseDeskPet).tabBarEdgeForNotices()
             } label: {
                 tabLabel(Text("探索"), "square.grid.2x2")
+            }
+            if let app = pin.app {
+                Tab(value: HomeTab.pinned) {
+                    pinnedApp(app)
+                } label: {
+                    pinnedTabLabel(app)
+                }
             }
         }
         .tabViewStyle(.sidebarAdaptable)
         .background(TabBarAppearanceFollower())
+        .background(TabBarInkTint())
         .background(SidebarFocusFill())
         // iPhone Duo open keeps a column at its trailing edge for the bar buttons and the tab bar. The
         // system settles what goes there when the tab view is made: made folded, then opened, the
@@ -1184,37 +1096,50 @@ struct MainView: View {
         .environment(\.openWorkbenches, ThisDevice.isDuo ? openWorkbenches : nil)
     }
 
-    /// The iPhone's layout before iOS 18: the same tabs, on the tab bar of that time. Its `Tab`
-    /// and `.sidebarAdaptable` came with iOS 18; this one is at the bottom in every width, and
-    /// a phone held sideways (the big ones are wide then) keeps the 会话 and Bot tabs' lists beside
-    /// the chat, as it is from iOS 18.
-    private var phoneTabLayout: some View {
+    /// The layout before iOS 18, iPhone and iPad: the same tabs, on the tab bar of that time. Its `Tab`
+    /// and `.sidebarAdaptable` came with iOS 18; this one is at the bottom in every width, and where
+    /// the window is wide (an iPad) the 会话 and Bot tabs keep their lists beside the chat, as from iOS 18.
+    private var bottomTabLayout: some View {
         TabView(selection: $tab) {
-            Group { if sessionsSideBySide { sessionsSplit } else { sessionsStack } }
-                .tabBarEdgeForNotices()
-                .tabItem { tabLabel(Text(DrawerView.sessionsTitle), "fp.message", custom: true) }
-                .tag(HomeTab.sessions)
-                .badge(badges.waiting)
             Group { if sessionsSideBySide { botSplit } else { botStack(openDrawer: nil) } }
                 .tabBarEdgeForNotices()
                 .tabItem { tabLabel(Text(verbatim: "Bot"), "fp.bot", custom: true) }
                 .tag(HomeTab.bot)
                 .badge(badges.botPending)
-            NavigationStack { ActivityPage(asTab: true, open: openWork) }
+            Group { if sessionsSideBySide { sessionsSplit } else { sessionsStack } }
                 .tabBarEdgeForNotices()
-                .tabItem { tabLabel(Text(ActivityPage.title), "fp.todo", custom: true) }
+                .tabItem { tabLabel(Text(DrawerView.sessionsTitle), "fp.message", custom: true) }
+                .tag(HomeTab.sessions)
+                .badge(badges.waiting)
+            NavigationStack { ActivityPage(open: openWork).modifier(TabDrawerButton()) }
+                .tabBarEdgeForNotices()
+                .tabItem { tabLabel(Text(ActivityPage.title), activitySymbol, custom: true) }
                 .tag(HomeTab.todo)
-            ExploreTabView(path: $explorePath, onReviseDeskPet: reviseDeskPet)
+            ExploreTabView(path: $explorePath, settingsRequest: $exploreSettings, onReviseDeskPet: reviseDeskPet)
                 .tabBarEdgeForNotices()
                 .tabItem { tabLabel(Text("探索"), "square.grid.2x2") }
                 .tag(HomeTab.explore)
+            if let app = pin.app {
+                pinnedApp(app)
+                    .tabItem { pinnedTabLabel(app) }
+                    .tag(HomeTab.pinned)
+            }
         }
+    }
+
+    /// The pinned Mini App's tab: the app as it runs full screen, without a close button. Made
+    /// again for another app; the same app keeps its page across tab switches.
+    private func pinnedApp(_ app: MiniApp) -> some View {
+        MiniAppScreen(app: app, close: nil)
+            .id(app.id)
+            .tabBarEdgeForNotices()
     }
 
     /// The 会话 tab where it is narrow: the list, with the conversation pushed over it.
     private var sessionsStack: some View {
         NavigationStack(path: $sessionsPath) {
             drawer(.sessions)
+                .modifier(TabDrawerButton())
                 .navigationDestination(for: DrawerView.Route.self) { route in
                     switch route {
                     case .conversation:
@@ -1285,6 +1210,11 @@ struct MainView: View {
         withAnimation { sessionsColumns = sessionsColumns == .detailOnly ? .all : .detailOnly }
     }
 
+    /// 活动's tab: its box with level bars in place of the check while music Fish Pocket put on is
+    /// playing, which 活动 lists under 正在播放. Not a bar of its own above the tab bar: under a chat's
+    /// input it took a row more than people wanted to give it.
+    private var activitySymbol: String { nowPlaying.shown && nowPlaying.playing ? "fp.todo.playing" : "fp.todo" }
+
     /// A tab's icon, outlined whether or not it is the one in front: left alone the system fills
     /// every icon that has a filled form, so it is told not to. On a phone the bar shows the icon
     /// alone, the name only to VoiceOver; an iPad keeps the name, which its tab bar at the top and
@@ -1301,6 +1231,22 @@ struct MainView: View {
         } else {
             Label { title } icon: { icon }
                 .environment(\.symbolVariants, .none)
+        }
+    }
+
+    /// The pinned Mini App's tab: the mark its icon draws for the tab bar, as chosen or not
+    /// (`MiniAppTabArt`; light and dark the tab bar picks itself), else the one mark for every app.
+    @ViewBuilder
+    private func pinnedTabLabel(_ app: MiniApp) -> some View {
+        if let picture = app.tabArt?.image(selected: tab == .pinned) {
+            let icon = Image(uiImage: picture)
+            if UIDevice.current.userInterfaceIdiom == .phone {
+                icon.accessibilityLabel(Text(app.name))
+            } else {
+                Label { Text(app.name) } icon: { icon }
+            }
+        } else {
+            tabLabel(Text(app.name), "fp.miniapp", custom: true)
         }
     }
 
@@ -1345,29 +1291,15 @@ struct MainView: View {
         NavigationStack(path: $botPath) { botList(openDrawer: openDrawer, path: $botPath) }
     }
 
-    /// The same in the split view's detail (an iPad before iOS 18). `path` is `botPath` as the
-    /// detail hands it over (`DetailPath`), and the stack is given it as a `NavigationPath`, the
-    /// kind of path the two stacks it shares the detail with have. The split view takes the three
-    /// for one stack and compares their paths as one follows another: with this one's an array of
-    /// `BotRoute` it crashed there (`comparisonTypeMismatch`) whenever the Bot list was updated
-    /// once more in the update it left in, as it is on the way to another conversation
-    /// (`AppModel.currentSession` is set, and the list shows what is unread).
-    private func botStackInSplit(path: Binding<[BotRoute]>) -> some View {
-        NavigationStack(path: BotRoute.erased(path)) { botList(openDrawer: hideSidebar, path: path) }
-    }
-
     private func botList(openDrawer: (() -> Void)?, path: Binding<[BotRoute]>) -> some View {
         BotHomeView(openDrawer: openDrawer, open: { path.wrappedValue = [$0] })
+            .modifier(TabDrawerButton())
             .navigationDestination(for: BotRoute.self) { route in
                 botPage(route)
                     // On screen: from now on its path emptied is the person going back (`narrowed`).
                     .onAppear { narrowed.bots = false }
-                    // Set here as well: what the split view sets does not reach a pushed page. A pushed
-                    // chat has a back button where the conversation has its sidebar button, so the
-                    // sidebar's goes beside it. On the tab bar there is no sidebar: no button for one.
-                    .environment(\.splitSidebar, sidebarForWorkbench(toggle: !usesTabs && layoutWidth == .regular ? hideSidebar : nil))
                     // iPhone Duo open: no inspector on a pushed chat (see `workbenchInSheet`).
-                    .environment(\.workbenchInSheet, usesTabs && ThisDevice.isDuo)
+                    .environment(\.workbenchInSheet, ThisDevice.isDuo)
             }
     }
 
@@ -1460,7 +1392,7 @@ struct MainView: View {
 
     /// `fishpocket://session/<id>` opens the session; `fishpocket://new` a new conversation with the keyboard up,
     /// once the workspaces are known and the launch's own blank conversation is in place.
-    private func follow(_ link: DshLink) async {
+    private func follow(_ link: DshLink, files: SharedFiles? = nil) async {
         // Taken already (by another window, or found waiting as the app came to the front): nothing to do.
         var shared: ShareInbox.Taken?
         if case .share(let id) = link {
@@ -1468,7 +1400,6 @@ struct MainView: View {
             if shared == nil { return }
         }
         sheet = nil
-        storeOpen = false
         setDrawer(false)
         switch link {
         case .session(let id):
@@ -1481,12 +1412,15 @@ struct MainView: View {
                 return
             }
             selection = id
-            if usesTabs { showInTabs(id) }
+            showInTabs(id)
         case .new(let workspaceId, let preset, let draft):
-            guard await engineReady() else { return }
+            guard await engineReady() else {
+                if let files { try? FileManager.default.removeItem(at: files.folder) }
+                return
+            }
             let target = workspaceId.flatMap { id in app.workspaces.first { $0.id == id } } ?? workspace
-            if let target { self.workspaceId = target.id }
-            newConversation(in: target, agentPreset: preset, draft: draft, focus: true)
+            if let target { makeCurrent(target) }
+            newConversation(in: target, agentPreset: preset, draft: draft, files: files, focus: true)
         case .share:
             if let shared { await receive(shared) }
         case .app(let id):
@@ -1570,7 +1504,6 @@ struct MainView: View {
             if let files { try? FileManager.default.removeItem(at: files.folder) }
             return
         }
-        launchedUnderBot = false
         botOpen = false
         newConversation(in: workspace, draft: shared.text, files: files, focus: true)
     }
@@ -1617,19 +1550,23 @@ struct MainView: View {
     }
 
     /// `mark`: the navigation this conversation is for (`beginNavigation`).
-    private func startConversation(in workspace: Workspace, mark: Int, agentPreset: String? = nil, draft: String? = nil, files: SharedFiles? = nil, prompt: String? = nil, focus: Bool = false, quietly: Bool = false, fillsSplit: Bool = false) async {
+    private func startConversation(in workspace: Workspace, mark: Int, agentPreset: String? = nil, draft: String? = nil, files: SharedFiles? = nil, prompt: String? = nil, carried: ComposerModel.CarriedDraft? = nil, focus: Bool = false, quietly: Bool = false, fillsSplit: Bool = false) async {
         do {
             // A second ask for the same workspace and preset while one is out joins it
             // (`createSession`): both get the same conversation, and the newer one shows it.
-            let id = try await app.createSession(in: workspace, agentPreset: agentPreset)
+            // One not asked for a preset opens on the mode picked last (`ChatModeSwitch`).
+            let preset = agentPreset ?? (ChatModeSwitch.remembersChat ? AgentPresetCatalog.chat : nil)
+            let id = try await app.createSession(in: workspace, agentPreset: preset)
             // Gone somewhere else meanwhile, or a newer new conversation asked for: that stands.
             // The session is made all the same (blank, out of the list), and the next 新会话
             // there hands it back.
             guard navigationMark == mark || selection == id else {
                 if let files { try? FileManager.default.removeItem(at: files.folder) }
+                carried?.discard()
                 return
             }
             if let draft { app.pendingDrafts[id] = draft }
+            if let carried { app.pendingCarried[id] = carried }
             if let files { app.pendingFiles[id] = files }
             if let prompt { app.pendingPrompts[id] = prompt }
             if focus { app.pendingFocus.insert(id) }
@@ -1641,10 +1578,11 @@ struct MainView: View {
             // Asked for, the same blank conversation handed back included, it is no longer the split view's own.
             splitOpened = fillsSplit ? id : nil
             // The engine may hand back the blank conversation already selected: shown all the same.
-            if usesTabs { showInTabs(id) }
+            showInTabs(id)
         }
         catch {
             if let files { try? FileManager.default.removeItem(at: files.folder) }
+            carried?.discard()
             // Somewhere else by now, or a newer one asked for: this one is no longer what they want.
             guard navigationMark == mark, !quietly else { return }
             app.showToast(String(localized: "新建会话失败：\(error.localizedDescription)"), tone: .warning, duration: 6)
@@ -1707,15 +1645,7 @@ private struct TabBarAppearanceFollower: UIViewRepresentable {
         @available(*, unavailable)
         required init?(coder: NSCoder) { fatalError("not used from a nib") }
 
-        /// The tab bar of this window: the tab view's controller is beside this view, not above it.
-        private var bar: UITabBar? {
-            var pending = [window?.rootViewController].compactMap { $0 }
-            while let next = pending.popLast() {
-                if let tabs = next as? UITabBarController { return tabs.tabBar }
-                pending.append(contentsOf: next.children)
-            }
-            return nil
-        }
+        private var bar: UITabBar? { tabBarController(in: window)?.tabBar }
 
         private func refresh() {
             guard let bar, bar.overrideUserInterfaceStyle == .unspecified else { return }
@@ -1725,6 +1655,60 @@ private struct TabBarAppearanceFollower: UIViewRepresentable {
             bar.layoutIfNeeded()
             bar.overrideUserInterfaceStyle = .unspecified
             bar.layoutIfNeeded()
+        }
+    }
+}
+
+/// From iOS 26 the tab bar is glass, and what is drawn on it takes the appearance of the page under
+/// it, not the app's: in dark mode over a light page (a pinned Mini App on white, a photo scrolled
+/// under the bar) the glass turns light, and its unselected items, drawn in the label colour, turn
+/// black. The selected one is drawn in the tint, and SwiftUI gives the tab view the accent resolved
+/// for the app's appearance (on the view it hosts the tab bar controller's in): dark mode's ink,
+/// near white, stayed on the light glass, nothing to read (light mode over a dark page the same, near
+/// black on dark glass). Seen on iOS 26 on the iPhone's bar at the bottom and the iPad's floating at
+/// the top, whose items take the glass's appearance as their own. The accent as the asset catalog
+/// has it holds both inks and is resolved in the traits of the view it is drawn in, so the tab bar
+/// controller's view, and the tab bar in it, get that instead, again each time something sets the
+/// resolved ink on them; inside, the tab bar, the iPad's floating one and its sidebar take it from
+/// there. Only the ink is put back: a tint given on purpose stays. In the app's own appearance it is
+/// the same ink as before. Before iOS 26 the bar is opaque and has the app's appearance.
+private struct TabBarInkTint: UIViewRepresentable {
+    func makeUIView(context: Context) -> Keeper { Keeper() }
+    func updateUIView(_ view: Keeper, context: Context) { view.attach() }
+
+    final class Keeper: UIView {
+        private weak var controller: UITabBarController?
+        private var watches: [NSKeyValueObservation] = []
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("not used from a nib") }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            // The tab view's controller is set up after this view is in the window.
+            DispatchQueue.main.async { [weak self] in self?.attach() }
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            attach()
+        }
+
+        /// Watches the tint of the tab bar controller's view and its tab bar, those of another tab
+        /// view if this one has made a new one.
+        func attach() {
+            guard #available(iOS 26.0, *), let tabs = tabBarController(in: window), tabs !== controller else { return }
+            controller = tabs
+            watches = [tabs.view, tabs.tabBar].compactMap { $0 }.map { view in
+                view.observe(\.tintColor, options: [.initial]) { view, _ in
+                    MainActor.assumeIsolated { Ink.unresolve(view) }
+                }
+            }
         }
     }
 }
@@ -1776,20 +1760,10 @@ private struct SidebarFocusFill: UIViewRepresentable {
         /// In front of SwiftUI's delegate, again if SwiftUI has set its own since. The rows the
         /// sidebar has already made are made again, through it.
         func install() {
-            guard let tabs = controller, let current = tabs.sidebar.delegate, current !== rows else { return }
+            guard let tabs = tabBarController(in: window), let current = tabs.sidebar.delegate, current !== rows else { return }
             rows.inner = current
             tabs.sidebar.delegate = rows
             for tab in tabs.tabs { tabs.sidebar.reconfigureItem(for: tab) }
-        }
-
-        /// The tab bar controller of this window: the tab view's controller is beside this view.
-        private var controller: UITabBarController? {
-            var pending = [window?.rootViewController].compactMap { $0 }
-            while let next = pending.popLast() {
-                if let tabs = next as? UITabBarController { return tabs }
-                pending.append(contentsOf: next.children)
-            }
-            return nil
         }
     }
 
@@ -1830,48 +1804,57 @@ private struct SidebarFocusFill: UIViewRepresentable {
         private static let fill = UIConfigurationColorTransformer { color in
             UIColor { traits in
                 let resolved = color.resolvedColor(with: traits)
-                return inks.contains { same(resolved, $0) } ? grey : resolved
+                return Ink.isOne(resolved) ? grey : resolved
             }
-        }
-
-        private static let inks = [UIUserInterfaceStyle.light, .dark].compactMap {
-            UIColor(named: "AccentColor")?.resolvedColor(with: UITraitCollection(userInterfaceStyle: $0))
         }
 
         /// #767676: white reads on it at 4.54:1 and black at 4.62:1, both past the 4.5 that text needs.
         private static let grey = UIColor(red: 0x76 / 255.0, green: 0x76 / 255.0, blue: 0x76 / 255.0, alpha: 1)
-
-        private static func same(_ color: UIColor, _ other: UIColor) -> Bool {
-            var a: (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
-            var b = a
-            guard color.getRed(&a.0, green: &a.1, blue: &a.2, alpha: &a.3),
-                  other.getRed(&b.0, green: &b.1, blue: &b.2, alpha: &b.3) else { return false }
-            let near = { (x: CGFloat, y: CGFloat) in abs(x - y) < 0.5 / 255 }
-            return near(a.0, b.0) && near(a.1, b.1) && near(a.2, b.2) && near(a.3, b.3)
-        }
     }
 }
 
-/// The detail column of the split view (an iPad before iOS 18) in the window in front.
-@MainActor
-private enum SplitDetail {
-    /// Back to the column's first page, unanimated. SwiftUI follows it as it follows the back button.
-    static func popToRoot() {
-        let windows = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.flatMap(\.windows)
-        var pending = [(windows.first(where: \.isKeyWindow) ?? windows.first)?.rootViewController].compactMap { $0 }
-        while let next = pending.popLast() {
-            guard let split = next as? UISplitViewController else {
-                pending.append(contentsOf: next.children)
-                continue
-            }
-            let detail = split.viewController(for: .secondary)
-            guard let stack = (detail as? UINavigationController) ?? detail?.navigationController, stack.viewControllers.count > 1 else { return }
-            stack.popToRootViewController(animated: false)
-            // Carried out now: left for the next layout, the pages are still there when SwiftUI
-            // next sets the column's, and they stay.
-            stack.view.layoutIfNeeded()
-            return
-        }
+/// The tab bar controller of `window`. The tab view's controller is beside the views that look for
+/// it (in its background), not above them.
+private func tabBarController(in window: UIWindow?) -> UITabBarController? {
+    var pending = [window?.rootViewController].compactMap { $0 }
+    while let next = pending.popLast() {
+        if let tabs = next as? UITabBarController { return tabs }
+        pending.append(contentsOf: next.children)
+    }
+    return nil
+}
+
+/// The accent, the ink: near black in light mode, near white in dark mode. UIKit and SwiftUI hand it
+/// over resolved, one ink or the other, so it is told apart by its value.
+private enum Ink {
+    /// As the asset catalog has it: both inks, resolved where it is drawn.
+    static let accent = UIColor(named: "AccentColor")
+
+    private static let light = UITraitCollection(userInterfaceStyle: .light)
+    private static let dark = UITraitCollection(userInterfaceStyle: .dark)
+    private static let inks = [light, dark].compactMap { accent?.resolvedColor(with: $0) }
+
+    /// One of the two inks, resolved already.
+    static func isOne(_ color: UIColor) -> Bool {
+        inks.contains { same(color, $0) }
+    }
+
+    /// The view's tint, where it is an ink resolved already, made the accent again
+    /// (`TabBarInkTint`). The accent itself is left as it is: it resolves to one ink or the other as
+    /// well, but differently in each appearance.
+    static func unresolve(_ view: UIView) {
+        guard let accent, let tint = view.tintColor,
+              same(tint.resolvedColor(with: light), tint.resolvedColor(with: dark)), isOne(tint) else { return }
+        view.tintColor = accent
+    }
+
+    private static func same(_ color: UIColor, _ other: UIColor) -> Bool {
+        var a: (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
+        var b = a
+        guard color.getRed(&a.0, green: &a.1, blue: &a.2, alpha: &a.3),
+              other.getRed(&b.0, green: &b.1, blue: &b.2, alpha: &b.3) else { return false }
+        let near = { (x: CGFloat, y: CGFloat) in abs(x - y) < 0.5 / 255 }
+        return near(a.0, b.0) && near(a.1, b.1) && near(a.2, b.2) && near(a.3, b.3)
     }
 }
 
@@ -2067,33 +2050,6 @@ private struct SplitBelowTabBar: UIViewRepresentable {
     }
 }
 
-extension BotRoute {
-    /// `path` as a `NavigationPath` (`MainView.botStackInSplit`).
-    fileprivate static func erased(_ path: Binding<[BotRoute]>) -> Binding<NavigationPath> {
-        Binding(get: { NavigationPath(path.wrappedValue) }, set: { next in
-            let pages = path.wrappedValue
-            if next.count <= pages.count {
-                path.wrappedValue = Array(pages.prefix(next.count))
-            } else if let pushed = routes(in: next) {
-                path.wrappedValue = pushed
-            }
-        })
-    }
-
-    /// What a row of the list pushed is read from the path's own encoding, the only way it gives
-    /// its pages back: the type's name and the page as JSON for each, the last one first.
-    private static func routes(in path: NavigationPath) -> [BotRoute]? {
-        guard let codable = path.codable, let data = try? JSONEncoder().encode(codable),
-              let fields = try? JSONDecoder().decode([String].self, from: data) else { return nil }
-        var routes: [BotRoute] = []
-        for index in stride(from: 1, to: fields.count, by: 2) {
-            guard let route = try? JSONDecoder().decode(BotRoute.self, from: Data(fields[index].utf8)) else { return nil }
-            routes.insert(route, at: 0)
-        }
-        return routes
-    }
-}
-
 /// The path of a navigation stack in a split view's detail, handed over once the stack is on
 /// screen. Before iOS 18 a stack that first shows there with pages already on its path never
 /// finishes that update: the main thread turns inside SwiftUI for good. The app froze as it
@@ -2148,8 +2104,6 @@ private struct LentList {
 private struct SplitRooms: Equatable {
     var sessions = WorkbenchRoom()
     var bots = WorkbenchRoom()
-    /// The split view of an iPad before iOS 18.
-    var sidebar = WorkbenchRoom()
 }
 
 /// On a split view's list: its width as it is on screen (`WorkbenchRoom.list`). Out of sight it is
@@ -2189,6 +2143,31 @@ private struct PastTheFold: ViewModifier {
     }
 }
 
+/// Opens the drawer over the tab bar (`MainView.drawerShell`). One for the window, made once: its
+/// pages are handed this rather than a closure, which would be new at each redraw of the shell
+/// and redraw them all with it.
+final class TabDrawer {
+    var open: () -> Void = {}
+}
+
+extension EnvironmentValues {
+    /// The drawer, where the window has one over its tab bar; nil elsewhere.
+    @Entry var tabDrawer: TabDrawer?
+}
+
+/// The drawer's button at the leading end of a tab's first page, where there is a drawer.
+struct TabDrawerButton: ViewModifier {
+    @Environment(\.tabDrawer) private var drawer
+
+    func body(content: Content) -> some View {
+        content.toolbar {
+            if let drawer {
+                ToolbarItem(placement: .topBarLeading) { DrawerButton { drawer.open() } }
+            }
+        }
+    }
+}
+
 /// A navigation stack with a close button, for a list presented on its own.
 struct SheetStack<Content: View>: View {
     @ViewBuilder let content: Content
@@ -2208,8 +2187,8 @@ private struct DrawerClosePan: UIViewRepresentable {
     /// Whether a swipe that started here (in the window) may close the drawer.
     let accepts: (CGPoint) -> Bool
     let changed: (CGFloat) -> Void
-    /// Where the swipe would come to rest; 0 when it was cancelled.
-    let ended: (CGFloat) -> Void
+    /// The finger's speed, in points a second, as it let go; nil when the swipe was cancelled.
+    let ended: (CGFloat?) -> Void
 
     func makeUIView(context: Context) -> Catcher { Catcher() }
 
@@ -2224,7 +2203,7 @@ private struct DrawerClosePan: UIViewRepresentable {
         var enabled = false
         var accepts: (CGPoint) -> Bool = { _ in true }
         var changed: (CGFloat) -> Void = { _ in }
-        var ended: (CGFloat) -> Void = { _ in }
+        var ended: (CGFloat?) -> Void = { _ in }
         private lazy var recognizer: UIPanGestureRecognizer = {
             let recognizer = UIPanGestureRecognizer(target: self, action: #selector(panned))
             recognizer.maximumNumberOfTouches = 1
@@ -2254,11 +2233,161 @@ private struct DrawerClosePan: UIViewRepresentable {
             let translation = recognizer.translation(in: recognizer.view).x
             switch recognizer.state {
             case .began, .changed: changed(translation)
-            case .ended: ended(translation + recognizer.velocity(in: recognizer.view).x * 0.2)
-            default: ended(0)
+            case .ended: ended(recognizer.velocity(in: recognizer.view).x)
+            default: ended(nil)
             }
         }
     }
+}
+
+/// The page with the drawer beside it, pushed aside as the drawer comes out (`MainView.drawerShell`).
+/// A swipe moves only what is here: the page and the drawer are made by `MainView` and stay as they
+/// are while the finger moves, so each step of it moves two views and dims one. Made over again on
+/// every step, as when this was part of `MainView`, the drawer's list of sessions made the swipe stutter.
+private struct DrawerSlide<Page: View, Drawer: View>: View {
+    let on: Bool
+    @Binding var open: Bool
+    let rowFrames: DrawerRowFrames
+    let page: Page
+    let drawer: Drawer
+    /// How far the finger has moved the drawer from where it rests: rightward while opening,
+    /// leftward while closing.
+    @State private var drag: CGFloat = 0
+    /// The tick as a swipe has opened or closed the drawer. Made ready as the finger takes the
+    /// drawer, so it does not start up as the drawer arrives.
+    @State private var feedback = UISelectionFeedbackGenerator()
+    /// Counts swipes and springs: a spring's tick is given only if nothing took the drawer since.
+    @State private var swipe = 0
+
+    var body: some View {
+        GeometryReader { geometry in
+            let width = min(326, geometry.size.width - 64)
+            // Closed, the drawer has to clear the leading safe area too: in landscape that strip
+            // (the camera's side) is on screen, and the drawer's edge would show in it.
+            let travel = width + geometry.safeAreaInsets.leading
+            let progress = on ? min(1, max(0, (open ? 1 : 0) + drag / width)) : 0
+            ZStack(alignment: .leading) {
+                // Pushed aside by the drawer, tab bar and all, rather than covered: the page moves
+                // with it, its edge at the drawer's. Not on iPhone Duo folded: there the system keeps
+                // the tab bar in a column at the screen's trailing edge, which stays where it is as the
+                // page moves, and the page slid in under it. There the drawer covers the page.
+                page
+                    .offset(x: ThisDevice.isDuo ? 0 : progress * width)
+                    .accessibilityHidden(on && open)
+                if on {
+                    Palette.scrim
+                        .opacity(progress)
+                        .ignoresSafeArea()
+                        .allowsHitTesting(progress > 0)
+                        .onTapGesture { withAnimation(.spring(.drawer)) { open = false } }
+                        .accessibilityLabel("关闭侧边栏")
+                        .accessibilityAddTraits(.isButton)
+                        .accessibilityHidden(!open)
+                    // The hairline keeps the drawer's edge apart from the dimmed page beside it: in
+                    // dark mode both are near black.
+                    drawer
+                        .frame(width: width)
+                        .overlay(alignment: .trailing) {
+                            Rectangle()
+                                .fill(Color(uiColor: .separator))
+                                .frame(width: 0.5)
+                                .ignoresSafeArea()
+                        }
+                        .offset(x: (progress - 1) * travel)
+                        .accessibilityHidden(!open)
+                }
+            }
+            .background {
+                DrawerEdgePan(enabled: on && !open) { translation in
+                    if drag == 0 {
+                        dismissKeyboard()
+                        taken()
+                    }
+                    drag = max(0, translation)
+                } ended: { velocity in
+                    settle(velocity: velocity, width: width)
+                }
+            }
+            // A leftward swipe closes, from the dimmed side or anywhere in the drawer but a session
+            // row (there it reveals the row's actions). It follows the finger and settles by distance
+            // or speed. A recogniser that only begins sideways, not a drag gesture on this view: that
+            // one ran through every scroll of the session list, and redrew this view as each began and ended.
+            .background {
+                DrawerClosePan(enabled: on && open) { start in
+                    start.x > width || !rowFrames.hasRow(atY: start.y)
+                } changed: { translation in
+                    if drag == 0 { taken() }
+                    drag = min(0, translation)
+                } ended: { velocity in
+                    settle(velocity: velocity, width: width)
+                }
+            }
+        }
+        .onChange(of: on) { _, on in if !on { drag = 0 } }
+        // The first `prepare` a launch makes sets the system's selection feedback up, loading what it
+        // needs then and there: tens of milliseconds on the main thread, which fell on the first
+        // swipe's first frames (Instruments, on the phone). Made once launch has settled instead.
+        .task {
+            try? await Task.sleep(for: .seconds(2))
+            feedback.prepare()
+        }
+    }
+
+    /// The finger has taken the drawer: a spring still on its way no longer ticks, and the tick
+    /// for this swipe is made ready.
+    private func taken() {
+        swipe &+= 1
+        feedback.prepare()
+    }
+
+    /// Let go: open or closed by where the swipe would come to rest, back where it was when it was
+    /// cancelled. The spring sets off at the finger's speed, so the drawer does not lurch or stall
+    /// as the finger leaves it.
+    ///
+    /// Opened or closed, it ticks on the way, half of what was left behind it (`tickDelay`):
+    /// as the finger let go, the tick fell on the spring's first frame and made any unevenness there
+    /// feel stronger; at the spring's end it came well after the drawer looked there.
+    private func settle(velocity: CGFloat?, width: CGFloat) {
+        guard drag != 0 else { return }
+        guard let velocity else {
+            withAnimation(.spring(.drawer)) { drag = 0 }
+            return
+        }
+        let toOpen = open ? drag + velocity * 0.2 > -width / 2 : drag + velocity * 0.2 > width / 2
+        // The spring takes its speed as a share of the way left. No more than it can take without
+        // going past the end (a critically damped spring overshoots beyond 2π over its duration):
+        // the drawer would come away from the screen's edge. Not backwards either.
+        let at = min(width, max(0, (open ? width : 0) + drag))
+        let left = (toOpen ? width : 0) - at
+        let speed = abs(left) < 1 ? 0 : min(max(0, velocity / left), 2 * .pi / Spring.drawer.duration)
+        swipe &+= 1
+        if toOpen != open {
+            let mine = swipe
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.tickDelay(speed: speed)) {
+                if mine == swipe { feedback.selectionChanged() }
+            }
+        }
+        withAnimation(.interpolatingSpring(.drawer, initialVelocity: speed)) {
+            open = toOpen
+            drag = 0
+        }
+    }
+
+    /// When the spring has taken the drawer half the way it had left. The drawer's spring
+    /// has no bounce, so it is critically damped: the share covered by time t is
+    /// 1 − (1 + (ω − v)·t)·e^(−ω·t), with ω = 2π / duration and v its starting speed (as a share of the
+    /// way per second). About 0.09 s from a standstill, 0.04 s at the fastest it starts.
+    private static func tickDelay(speed: Double) -> TimeInterval {
+        let omega = 2 * .pi / Spring.drawer.duration
+        var t = 0.0
+        while t < Spring.drawer.duration, 1 - (1 + (omega - speed) * t) * exp(-omega * t) < 0.5 { t += 0.002 }
+        return t
+    }
+}
+
+private extension Spring {
+    /// The drawer's: no bounce, about as quick as the system's sheets settle.
+    static let drawer = Spring(duration: 0.35, bounce: 0)
 }
 
 /// A swipe from the screen's left edge, reported as it follows the finger. On the root view:
@@ -2266,8 +2395,8 @@ private struct DrawerClosePan: UIViewRepresentable {
 private struct DrawerEdgePan: UIViewRepresentable {
     let enabled: Bool
     let changed: (CGFloat) -> Void
-    /// Where the swipe would come to rest; 0 when it was cancelled.
-    let ended: (CGFloat) -> Void
+    /// The finger's speed, in points a second, as it let go; nil when the swipe was cancelled.
+    let ended: (CGFloat?) -> Void
 
     func makeUIView(context: Context) -> Catcher { Catcher() }
 
@@ -2280,7 +2409,7 @@ private struct DrawerEdgePan: UIViewRepresentable {
     final class Catcher: UIView, UIGestureRecognizerDelegate {
         var enabled = true
         var changed: (CGFloat) -> Void = { _ in }
-        var ended: (CGFloat) -> Void = { _ in }
+        var ended: (CGFloat?) -> Void = { _ in }
         private lazy var recognizer: UIScreenEdgePanGestureRecognizer = {
             let recognizer = UIScreenEdgePanGestureRecognizer(target: self, action: #selector(panned))
             recognizer.edges = .left
@@ -2293,14 +2422,46 @@ private struct DrawerEdgePan: UIViewRepresentable {
             window?.rootViewController?.view.addGestureRecognizer(recognizer)
         }
 
-        override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool { enabled }
+        /// Not over a pushed page: there the edge is the way back, and the drawer is one more back away.
+        override func gestureRecognizerShouldBegin(_ gestureRecognizer: UIGestureRecognizer) -> Bool {
+            enabled && !Self.pagePushed(in: window)
+        }
+
+        /// A sideways list (Mini Apps on 活动, the browsers' cards) waits to see whether a touch at the
+        /// edge is this swipe: it starts there only if this one does not.
+        func gestureRecognizer(_ gestureRecognizer: UIGestureRecognizer, shouldBeRequiredToFailBy other: UIGestureRecognizer) -> Bool {
+            other.view is UIScrollView && other is UIPanGestureRecognizer
+        }
+
+        /// Whether the stack in front, the tab bar's tab's where there is one, has a page over its first.
+        private static func pagePushed(in window: UIWindow?) -> Bool {
+            guard let root = window?.rootViewController else { return false }
+            let front = tabBarController(in: root)?.selectedViewController ?? root
+            return stacks(in: front).contains { $0.viewControllers.count > 1 }
+        }
+
+        private static func tabBarController(in controller: UIViewController) -> UITabBarController? {
+            if let tabs = controller as? UITabBarController { return tabs }
+            for child in controller.children {
+                if let tabs = tabBarController(in: child) { return tabs }
+            }
+            return nil
+        }
+
+        /// The navigation controllers on screen under `controller`.
+        private static func stacks(in controller: UIViewController) -> [UINavigationController] {
+            var found: [UINavigationController] = []
+            if let stack = controller as? UINavigationController, stack.viewIfLoaded?.window != nil { found.append(stack) }
+            for child in controller.children { found += stacks(in: child) }
+            return found
+        }
 
         @objc private func panned(_ recognizer: UIScreenEdgePanGestureRecognizer) {
             let translation = recognizer.translation(in: recognizer.view).x
             switch recognizer.state {
             case .began, .changed: changed(translation)
-            case .ended: ended(translation + recognizer.velocity(in: recognizer.view).x * 0.2)
-            default: ended(0)
+            case .ended: ended(recognizer.velocity(in: recognizer.view).x)
+            default: ended(nil)
             }
         }
     }

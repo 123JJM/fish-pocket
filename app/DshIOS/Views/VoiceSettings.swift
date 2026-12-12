@@ -28,7 +28,7 @@ struct VoiceInputSettingsPage: View {
 
             Section {
                 CheckRows(items: VoiceService.offered, selected: VoiceService.current(preferences.source),
-                          title: \.title, detail: \.detail) { $0.apply { preferences.source = $0 } }
+                          title: \.title, detail: \.detail) { $0.pick { preferences.source = $0 } }
             } header: {
                 Text("识别服务")
             } footer: {
@@ -76,12 +76,16 @@ struct VoiceInputSettingsPage: View {
             } else {
                 VolcKeySection(purpose: .input, choosesRoute: false, onReady: onReady)
             }
+            if onOwnKey { OwnServiceFooter() }
         }
         .groupedList()
         .scrollDismissesKeyboard(.immediately)
+        .ownServiceGate(onOwnKey)
         .navigationTitle("语音输入")
         .navigationBarTitleDisplayMode(.inline)
     }
+
+    private var onOwnKey: Bool { preferences.source == .volcengine && VolcKeySection.onOwnKey }
 
     /// Half a second of silence through DeepSeek: an empty answer means the key works.
     private func checkDeepSeek() {
@@ -133,6 +137,12 @@ enum VoiceService: Hashable, Identifiable {
         case .deepseek: .deepseek
         case .volcengine: VolcSpeech.shared.route == .fishPocket ? .fishPocket : .volcengine
         }
+    }
+
+    /// `apply`, once the user has read what their own key means (`OwnServiceNotice`) when it is that.
+    @MainActor func pick(_ set: @escaping (VoicePreferences.Source) -> Void) {
+        guard self == .volcengine, OwnServiceNotice.pending else { return apply(set) }
+        Task { if await OwnServiceNotice.confirm() { apply(set) } }
     }
 
     /// Set the service through `set`, and for Volcengine the way in.
@@ -219,7 +229,7 @@ struct VolcKeySection: View {
         if FishPocketAPI.available, choosesRoute {
             Section {
                 CheckRows(items: VolcSpeech.Route.allCases, selected: speech.route, title: \.title,
-                          detail: { $0 == .fishPocket ? VoiceService.fishPocket.detail : nil }) { speech.route = $0 }
+                          detail: { $0 == .fishPocket ? VoiceService.fishPocket.detail : nil }) { pick($0) }
             } header: {
                 Text("接入方式")
             } footer: {
@@ -258,8 +268,8 @@ struct VolcKeySection: View {
                 step(1, "登录火山引擎的豆包语音控制台，没有账号先注册并完成实名认证。")
                 switch purpose {
                 case .input: step(2, "开通「豆包流式语音识别模型 2.0」。")
-                case .call: step(2, "开通「豆包流式语音识别模型 2.0」和「豆包语音合成模型 2.0」。")
-                case .reading: step(2, "开通「豆包语音合成模型 2.0」。")
+                case .call: step(2, "开通「豆包流式语音识别模型 2.0」和「豆包语音合成模型 2.0」。", note: Self.synthesis3Note)
+                case .reading: step(2, "开通「豆包语音合成模型 2.0」。", note: Self.synthesis3Note)
                 }
                 step(3, "在「API Key 管理」里创建一个 Key 并复制，回到这里粘贴到上面。")
                 Link(destination: VolcSpeech.keysURL) {
@@ -270,6 +280,16 @@ struct VolcKeySection: View {
             }
             .groupedRow()
         }
+    }
+
+    /// The pages with this section on the user's own key: the notice each time they open on it
+    /// (`ownServiceGate`), and the line at their foot.
+    static var onOwnKey: Bool { VolcSpeech.shared.route == .ownKey }
+
+    /// The way in; the user's own key once they have read what it means (`OwnServiceNotice`).
+    private func pick(_ route: VolcSpeech.Route) {
+        guard route == .ownKey, OwnServiceNotice.pending else { speech.route = route; return }
+        Task { if await OwnServiceNotice.confirm() { speech.route = route } }
     }
 
     private var canCheck: Bool {
@@ -366,14 +386,20 @@ struct VolcKeySection: View {
         .onChange(of: speech.resource) { status = nil }
     }
 
-    private func step(_ number: Int, _ text: LocalizedStringKey) -> some View {
+    /// The voices list has TTS 3.0 voices too; the default is a 2.0 one, so this is only for those.
+    private static let synthesis3Note: LocalizedStringKey = "要用 TTS 3.0 的声音，再开通「豆包语音合成模型 3.0」。"
+
+    private func step(_ number: Int, _ text: LocalizedStringKey, note: LocalizedStringKey? = nil) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 10) {
             Text(verbatim: "\(number)")
                 .font(.footnote.weight(.semibold).monospacedDigit())
                 .foregroundStyle(Palette.onInk)
                 .frame(width: 20, height: 20)
                 .background(Palette.ink, in: Circle())
-            Text(text).font(.subheadline)
+            VStack(alignment: .leading, spacing: 4) {
+                Text(text).font(.subheadline)
+                if let note { Text(note).font(.footnote).foregroundStyle(Palette.secondary) }
+            }
         }
     }
 
@@ -461,7 +487,7 @@ struct ReadAloudSettingsPage: View {
         List {
             Section {
                 CheckRows(items: VoiceService.offered, selected: VoiceService.current(preferences.readingSource),
-                          title: \.title, detail: \.detail) { $0.apply { preferences.readingSource = $0 } }
+                          title: \.title, detail: \.detail) { $0.pick { preferences.readingSource = $0 } }
             } header: {
                 Text("朗读服务")
             } footer: {
@@ -507,9 +533,11 @@ struct ReadAloudSettingsPage: View {
             }
 
             VoiceMessageSections()
+            if onOwnKey { OwnServiceFooter() }
         }
         .groupedList()
         .scrollDismissesKeyboard(.immediately)
+        .ownServiceGate(onOwnKey)
         .navigationTitle("朗读和语音消息")
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: preferences.readingVoice) { ReadAloud.shared.stop() }
@@ -523,6 +551,8 @@ struct ReadAloudSettingsPage: View {
             preview.stop()
         }
     }
+
+    private var onOwnKey: Bool { preferences.readingSource == .volcengine && VolcKeySection.onOwnKey }
 
     private var deepSeekVoices: some View {
         Section {

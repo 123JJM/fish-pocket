@@ -113,7 +113,7 @@ iOS 这些都是系统框架，和「控制其他 App」（做不到）不是一
 | 能力 | 框架 | 权限成本 |
 |---|---|---|
 | 本地通知 / 闹钟 | UserNotifications / AlarmKit | 通知要运行期请求一次；AlarmKit 在 iOS 26 起要 `NSAlarmKitUsageDescription` |
-| 天气 | WeatherKit | 无用户权限。但 App ID 要开通 WeatherKit（能力和 App Service 两处），包里要有 `com.apple.developer.weatherkit`。**代码已接好，开通还没做**（§3.2） |
+| 天气 | WeatherKit | 无用户权限。但 App ID 要开通 WeatherKit（能力和 App Service 两处），包里要有 `com.apple.developer.weatherkit`。**代码和 entitlement 已接好，App ID 还没开通**（§3.2） |
 | 地图 / 打开 URL | MapKit / `UIApplication.open` | 无 |
 | 朗读 / 语音合成 | AVSpeechSynthesizer | 无 |
 | 设备信息（电量、型号、存储） | UIDevice 等 | 无 |
@@ -138,7 +138,7 @@ iOS 这些都是系统框架，和「控制其他 App」（做不到）不是一
 | `contacts` | `search` `get` | 通讯录 | 无 |
 | `compose` | `mail` `message` | 无 | 无（发送键是用户按的） |
 | `files` | `pick` `export` | 无 | 无（保存位置是用户选的） |
-| `music` | `search` `playlists` `now` `play` `pause` `next` `previous` | 媒体与 Apple Music | `play` `pause` `next` `previous` |
+| `music` | `search` `playlists` `now` `play` `pause` `next` `previous` `catalog` `charts` `subscription` `play-catalog` | 媒体与 Apple Music | `play` `pause` `next` `previous` `play-catalog` |
 | `weather` | `current` `hourly` `daily` | 无 | 无 |
 
 #### contacts：只读地查通讯录
@@ -216,9 +216,9 @@ iOS 这些都是系统框架，和「控制其他 App」（做不到）不是一
 - 包文档（`.pages`、`.rtfd`）是目录，返回 `directory: true`，不给 `bytes`。`type` 是系统给的标识符，原样转发，可能是 `dyn.` 开头。
 - `export` 在弹出选择器之前检查每个路径是否存在，否则用户选完位置才发现失败。`count` 是选择器回报的 URL 数量，不是请求的数量。
 
-#### music：音乐资料库与系统播放器
+#### music：音乐资料库、Apple Music 曲库与系统播放器
 
-`music` 让智能体在用户自己的音乐资料库里找歌、专辑、艺人、歌单，并控制「音乐」App 的播放。框架是 MediaPlayer，系统权限是「媒体与 Apple Music」（`NSAppleMusicUsageDescription`），权限名 `music`。
+`music` 让智能体在用户自己的音乐资料库和 Apple Music 曲库里找歌、专辑、艺人、歌单，并控制「音乐」App 的播放。框架是 MediaPlayer，系统权限是「媒体与 Apple Music」（`NSAppleMusicUsageDescription`），权限名 `music`。
 
 | 操作 | 读/写 | 做什么 |
 |---|---|---|
@@ -227,8 +227,20 @@ iOS 这些都是系统框架，和「控制其他 App」（做不到）不是一
 | `now` | 读 | 正在播的那首、播放位置和播放器状态；队列为空时 `item` 是 `null` |
 | `play` | 写 | 播放一组歌曲 id、一张专辑、一位艺人或一个歌单；什么都不传就是继续播放 |
 | `pause` / `next` / `previous` | 写 | 暂停、下一首、上一首 |
+| `catalog` | 读 | 在 Apple Music 曲库里搜 `types`（`songs` 默认 / `albums` / `artists` / `playlists`），每种默认 10 条、最多 25 条，按 MusicKit 给的顺序 |
+| `charts` | 读 | 用户所在地区「播放最多」的榜单，每种类型是 MusicKit 返回的那几张榜，原样列出（没有艺人榜） |
+| `subscription` | 读 | `{canPlay, canSubscribe, cloudLibrary}`，即 `MusicSubscription.current` |
+| `play-catalog` | 写 | 播放一组曲库歌曲 id（最多 100）、一张专辑或一个歌单，要有 Apple Music 订阅 |
 
-**只查资料库，不查 Apple Music 曲库。** `MPMediaQuery` 只看得到用户买过、同步过或者自己加进资料库的内容。搜整个 Apple Music 曲库要走 MusicKit，那是 Swift-only 的接口，还要给 App ID 另开一项服务，这一版不做。工具说明和内置 skill 里都写明了这一点，免得智能体许诺「什么歌都能放」。
+**两个来源，id 不通用。** `search`、`playlists`、`play` 是资料库（MediaPlayer，persistent id）：用户买过、同步过或者自己加进资料库的内容，不要订阅。`catalog`、`charts`、`play-catalog` 是 Apple Music 曲库（MusicKit，曲库 id）：搜索和榜单不要订阅，播放要。两边分成不同的操作，不合并成一个「搜歌」：合并就得决定资料库和曲库谁排前面，那是在替调用方排序（§4.5）。
+
+**曲库走 Swift。** MusicKit 没有 ObjC 接口，和天气、闹钟一样：`caps_music.m` 管参数、权限、写入策略和所有措辞，`DshMusicBridge.h` 是接缝，`MusicCatalogProvider.swift` 只问框架、按它给的顺序摊开。App ID 要开 MusicKit 这项 App Service（开发者后台 Identifiers → App Services），否则拿不到开发者令牌，所有曲库操作报 `unavailable`；资料库那一半不受影响。权限和资料库是同一个开关，不用另外申请。
+
+**曲库的读有 90 秒期限。** `catalog`、`charts`、`subscription` 走系统 daemon 和网络，没开 MusicKit 时取开发者令牌要一分钟左右才失败，网络不通时可能一直不回来。所以这三个 90 秒没答复就报「Apple Music 90 秒内没有回应」（比 MusicKit 自己的失败晚，不抢掉它给的原因），之后迟到的答复丢掉（§4.3.2）。`play-catalog` 不加：它的等待里有用户在确认页上做决定。隐私说明没确认过（`MusicSubscription` 和取令牌两处都会报）统一报 `privacy`。
+
+**`play-catalog` 先查订阅再问用户。** 没订阅时直接报 `no-subscription`，不先弹「播放这些？」再失败。查到的歌按调用方给的顺序排回去，有一个 id 查不到就整次不放，和资料库的 `play` 一样。
+
+**封面、试听和链接只给 Mini App。** 智能体看不到图，封面链接、30 秒试听、Apple Music 页面链接放进回答只是占上下文，所以只在 `artwork` 大于 0 时带（Mini App 的 `fishpocket.music.*` 默认 300）。Mini App 还能弹 Apple 自己的订阅页（`music.subscribe`，带推广令牌 `DSH_APPLE_MUSIC_AFFILIATE_TOKEN`）；智能体没有这个操作，开通订阅是用户自己在页面上点的事。
 
 **为什么用系统播放器。** `systemMusicPlayer` 就是「音乐」App 自己的播放器：问「现在放的是什么」得到的是用户真在听的那首，开始播放之后切走或关掉本 App 也不会停。代价是 `play` 会替换用户在「音乐」里原有的播放队列，所以四个播放控制操作算写操作，受写入策略管，尽管资料库本身一个字节都没改。
 
@@ -264,7 +276,7 @@ iOS 这些都是系统框架，和「控制其他 App」（做不到）不是一
 - **条数只截不挑。** `hourly` 向框架要「现在到 N 小时后」这个窗口，窗口两头的半个小时算不算由框架定，可能多回一条；`daily` 用框架默认的十天。`caps_weather.m` 按时间顺序留前 N 条，`total` / `truncated` 如实报。超出上限的 `hours` / `days` 是拒绝而不是悄悄夹到上限 —— 要 30 天却只拿到 10 天的模型会去描述一个它没见过的月份。
 - **没开通时的失败长得像网络抖动。** App ID 没开 WeatherKit（能力和 App Service 两处）或包里没有 `com.apple.developer.weatherkit` 时，每次请求都从一个私有 daemon 域（`WeatherDaemon.WDSJWTAuthenticatorServiceProxy.Errors`）失败，文案只有「操作无法完成」。模型照着转述成「稍后再试」会把用户送进死循环，所以 `caps_weather.m` 只认这一种（domain 或描述里有 `jwt` / `authenticat`），在前面加一句「这个版本还没开通天气，不是用户能打开的开关，重试没用」，后面仍带框架原文。其他错误一律原样透传，不另造分类。
 - **没做的**：天气预警、分钟级降水、历史对比、`precipitationAmountByType`。`DayWeather.precipitationAmount` 从 iOS 18 起被标为弃用（部署目标升到 18 时会有警告，届时换成 `precipitationAmountByType.precipitation`）。
-- **验证状态**：**没开通，所以一次真数据都没拿到过。** 模拟器上跑到的只有上面那条拒绝路径（§7.5）：约 1.5 秒后返回「这个版本还没开通天气」加框架原文。要拿到真数据，得先在开发者后台给 App ID 开通 WeatherKit（能力和 App Service 两处），在 `app/project.yml` 的 entitlements 里加上 `com.apple.developer.weatherkit: true`，再重新生成描述文件。**开通之前，能力页上天气那一行写的「始终可用」是不成立的** —— 要么先开通，要么发版前把这一行拿掉。
+- **验证状态**：`app/project.yml` 的 entitlements 已加上 `com.apple.developer.weatherkit: true`，**App ID 还没在开发者后台开通**（能力和 App Service 两处），所以一次真数据都没拿到过。模拟器上跑到的仍只有拒绝路径（§7.5）：WeatherKit 先取出处、再去 authservice 要 JWT，后者报 `WDSJWTAuthenticatorServiceListener.Errors Code=2`，返回「这个版本还没开通天气」加框架原文；Mini App 的 `weather.*` 把它报成 `unavailable`。另外模拟器走 Mac 的代理时，取出处那一步可能 60 秒超时，报的是网络超时而不是没开通。开通后要重新生成描述文件。**开通之前，能力页上天气那一行写的「始终可用」是不成立的** —— 要么先开通，要么发版前把这一行拿掉。
 
 ---
 
@@ -642,8 +654,8 @@ audit: { capability, op, callerClaim, at, summary? }   # callerClaim = 自报的
 
 代价和应对：
 
-- **入口不好找，能力就永远开不起来。** 所以它在「探索」页自成一项，和连接器并列（iOS 17 的 iPad 上在侧边栏），不只藏在设置里。
-- **拒绝消息里不能引用界面上的标题。** addon 那几个文件不翻译，而界面是三语的；写死「本机能力」四个字迟早和屏幕上的字对不上。所以消息描述位置（"the app's Explore tab (in the sidebar on an iPad before iOS 18)"），让模型自己用用户的语言说。
+- **入口不好找，能力就永远开不起来。** 所以它在「探索」页自成一项，和连接器并列，不只藏在设置里。
+- **拒绝消息里不能引用界面上的标题。** addon 那几个文件不翻译，而界面是三语的；写死「本机能力」四个字迟早和屏幕上的字对不上。所以消息描述位置（"the app's Explore tab"），让模型自己用用户的语言说。
 
 实现上只有一个入口会弹框：`DshNativeRequestPermission`（`ios_native.m`），它读的是和分发器同一张能力表，表里没有的 `systemPermission` 会被明确拒绝，而不是悄悄什么都不做。能力侧对应改成 `DshEventKitRequireAccess` / `require_authorization`——名字从 Request 改成 Require，就是为了让"这里不会弹框"这件事在调用点上看得见。
 

@@ -6,6 +6,12 @@
 //   robot, and the smiley it had said nothing about Bots.
 // - 待办's box with a check, `fp.todo` and `fp.todo.fill`: as round and as big as the other two, so
 //   the bar reads as one set. The system's clipboard was taller than its neighbours and busy inside.
+// - The pinned Mini App's tab, `fp.miniapp` and `fp.miniapp.fill`: one mark for every app, whatever
+//   its own icon (an emoji or a picture would turn into a blot as a tab bar's template). The Mini Apps
+//   row of 探索 draws a circle behind a soft square; this is that, at the others' size.
+// - 活动 while music Fish Pocket put on is playing, `fp.todo.playing` and `fp.todo.playing.fill`: the
+//   same box with three level bars in place of the check, so the tab says so without a bar of its
+//   own above the tab bar.
 //
 //   swift scripts/draw-tab-symbols.swift app/DshIOS/Assets.xcassets/Symbols
 //
@@ -103,12 +109,46 @@ func todoCheck() -> CGPath {
   return p
 }
 
+// Three level bars standing on one line, in place of the check: music playing.
+func todoBars() -> CGPath {
+  let p = CGMutablePath()
+  for (x, top) in [(-15.0, 3.0), (0.0, 15.0), (15.0, 8.0)] {
+    p.move(to: CGPoint(x: x, y: -14.0))
+    p.addLine(to: CGPoint(x: x, y: top))
+  }
+  return p
+}
+
+// The Mini App: a soft square at the lower right, and the part of a circle at the upper left that
+// shows behind it. Together as wide as the 待办 box.
+let appSide = 52.0, appRadius = 26.0
+let appSquareCenter = CGPoint(x: 15.0, y: -15.0), appCircleCenter = CGPoint(x: -15.0, y: 15.0)
+func appSquare() -> CGMutablePath {
+  let p = CGMutablePath()
+  p.addRoundedRect(in: CGRect(x: appSquareCenter.x - appSide / 2, y: appSquareCenter.y - appSide / 2, width: appSide, height: appSide),
+                   cornerWidth: 17, cornerHeight: 17)
+  return p
+}
+// From where the circle meets the square's top edge, round the far side to where it meets its left
+// edge: the arc stops at the square's outline, so the two meet without crossing.
+func appCircle() -> CGPath {
+  let top = appSquareCenter.y + appSide / 2, left = appSquareCenter.x - appSide / 2
+  let dy = top - appCircleCenter.y, dx = left - appCircleCenter.x
+  let start = atan2(dy, (appRadius * appRadius - dy * dy).squareRoot())
+  let end = atan2(-(appRadius * appRadius - dx * dx).squareRoot(), dx) + 2 * .pi
+  let p = CGMutablePath()
+  p.addArc(center: appCircleCenter, radius: appRadius, startAngle: start, endAngle: end, clockwise: false)
+  return p
+}
+
 struct Design {
   let name: String
   let skeleton: () -> CGMutablePath
   var eyes: ((Double) -> CGPath)? = nil
   /// Open lines inside, stroked at the outline's weight.
   var marks: (() -> CGPath)? = nil
+  /// The marks lie outside the skeleton: stroked in the filled form too, not cut out of it.
+  var marksOutside = false
   let lift: Double
 }
 let designs = [
@@ -116,6 +156,8 @@ let designs = [
   Design(name: "fp.message", skeleton: bubble, lift: 2.0),
   Design(name: "fp.bot", skeleton: bot, eyes: botEyes, lift: 0),
   Design(name: "fp.todo", skeleton: todoBox, marks: todoCheck, lift: 0),
+  Design(name: "fp.todo.playing", skeleton: todoBox, marks: todoBars, lift: 0),
+  Design(name: "fp.miniapp", skeleton: appSquare, marks: appCircle, marksOutside: true, lift: 0),
 ]
 
 func svgPath(_ path: CGPath, dx: Double, dy: Double) -> String {
@@ -144,7 +186,7 @@ func glyph(_ design: Design, fill: Bool, weight w: Int, scale s: String) -> CGPa
   let stroked = sk.copy(strokingWithWidth: width, lineCap: .round, lineJoin: .round, miterLimit: 4)
   var shape = fill ? sk.union(stroked, using: .winding) : stroked.normalized(using: .winding)
   if let marks = design.marks?().copy(using: &t)?.copy(strokingWithWidth: width, lineCap: .round, lineJoin: .round, miterLimit: 4) {
-    shape = fill ? shape.subtracting(marks, using: .winding) : shape.union(marks, using: .winding)
+    shape = fill && !design.marksOutside ? shape.subtracting(marks, using: .winding) : shape.union(marks, using: .winding)
   }
   guard let eyes = design.eyes?(width / scaleOf[s]!).copy(using: &t) else { return shape }
   return fill ? shape.subtracting(eyes, using: .winding) : shape.union(eyes, using: .winding)

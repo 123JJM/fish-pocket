@@ -20,9 +20,9 @@ struct DeviceCards: View {
         }
         if !shown.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                ForEach(shown, id: \.offset) { _, outcome in
+                ForEach(shown, id: \.offset) { index, outcome in
                     if let kind = outcome.refused {
-                        PermissionCard(callId: call.id, capabilityId: outcome.capability, kind: kind)
+                        PermissionCard(callId: call.id, refusal: DeviceRefusal(key: DeviceOutcome.key(call.id, index), capability: outcome.capability, kind: kind))
                     } else if outcome.isConnectorOffer {
                         ConnectorOfferCard(callId: call.id, card: outcome.card)
                     } else {
@@ -36,6 +36,15 @@ struct DeviceCards: View {
     /// What of the turn's outcomes not to draw (`DeviceOutcome.hidden`).
     static func hidden(in calls: [ToolCall]) -> Set<String> {
         DeviceOutcome.hidden(in: calls.map { ($0.id, $0.device) })
+    }
+}
+
+/// What a turn's cards need to know of each other: which to leave out.
+struct DeviceCardsOfTurn: ViewModifier {
+    let calls: [ToolCall]
+
+    func body(content: Content) -> some View {
+        content.environment(\.hiddenDeviceCards, calls.isEmpty ? [] : DeviceCards.hidden(in: calls))
     }
 }
 
@@ -64,6 +73,28 @@ extension SessionModel {
         }
         return false
     }
+
+    /// The refusals the agent is still waiting on, across the turns 「继续」 began
+    /// (`DeviceOutcome.waiting`): one 「继续」 speaks for all of them that are fixed.
+    var waitingRefusals: [DeviceRefusal] {
+        let steps: [DeviceStep] = items.compactMap { item in
+            switch item {
+            case .assistant(_, let blocks, _, _):
+                let calls = blocks.compactMap { block -> (callId: String, outcomes: [DeviceOutcome])? in
+                    if case .tool(let call) = block, !call.device.isEmpty { return (call.id, call.device) }
+                    return nil
+                }
+                return calls.isEmpty ? nil : .work(calls)
+            case .user(_, let text, let attachments, _):
+                return .said(attachments.isEmpty ? text : nil)
+            case .trigger, .questionReply, .moderated:
+                return .said(nil)
+            default:
+                return nil
+            }
+        }
+        return DeviceOutcome.waiting(in: steps, naming: NativeCapability.title(of:))
+    }
 }
 
 // MARK: - Switching a capability on
@@ -71,27 +102,29 @@ extension SessionModel {
 /// A capability the agent found off. It says what is wrong as things stand now, not as they
 /// were when the agent ran (the user may have fixed it since), and offers the one step that
 /// fixes it: iOS's own prompt, this app's page in Settings, the Health app, or the capability's
-/// write setting. Once it is on, the latest turn's card offers 「继续」, which sends the agent a
-/// message to go on; an older turn's is a grey line.
+/// write setting. Once it is on, it offers 「继续」, which sends the agent a message to go on, while
+/// the agent is still waiting on it: it was refused since the user last wrote anything of their own
+/// (`SessionModel.waitingRefusals`). Of several fixed, the last offers it for all of them
+/// (`DeviceContinue`); the others, and those the agent no longer waits on, are grey lines.
 private struct PermissionCard: View {
     let callId: String
-    let capabilityId: String
-    /// `off`, `denied`, `restricted`, `insufficient` or `read-only`.
-    let kind: String
+    let refusal: DeviceRefusal
     @Environment(\.sessionModel) private var model
     @Environment(\.conversationActions) private var actions
-    @State private var status: CapabilityPermission?
-    @State private var policy: DshWritePolicy?
     @State private var asking = false
     /// The user said no to iOS's prompt from this card just now.
     @State private var declined = false
     @State private var failure: String?
     @State private var capabilitiesOpen = false
 
+    private var states: CapabilityStates { .shared }
+    private var capabilityId: String { refusal.capability }
+    /// `off`, `denied`, `restricted`, `insufficient` or `read-only`.
+    private var kind: String { refusal.kind }
     private var capability: NativeCapability? { NativeCapability.named(capabilityId) }
     private var name: String { capability?.title ?? capabilityId }
     private var icon: String { capability?.icon ?? "square.grid.2x2" }
-    private var readOnly: Bool { kind == "read-only" }
+    private var readOnly: Bool { refusal.writable }
 
     var body: some View {
         content
@@ -110,38 +143,24 @@ private struct PermissionCard: View {
             }
     }
 
-    /// Before the first answer, what iOS can say at once; the few it answers only later
-    /// (alarms, health, notifications) are taken to be as the refusal found them.
-    private var current: CapabilityPermission {
-        if let status { return status }
-        if let capability, let now = CapabilityAccess.immediateStatus(of: capability) { return now }
-        switch kind {
-        case "denied": return .denied
-        case "off": return .notDetermined
-        default: return .denied
-        }
-    }
+    private var current: CapabilityPermission { states.permission(capabilityId, refused: kind) }
 
-    private var writes: DshWritePolicy { policy ?? DshNativeWritePolicyFor(capabilityId) }
+    private var done: Bool { states.fixed(refusal) }
 
-    private var done: Bool {
-        if readOnly { return writes != .blocked }
-        switch current {
-        // Health never says what was allowed: once asked, the agent can try again.
-        case .allowed, .asked, .notNeeded: return true
-        default: return false
-        }
+    /// The 「继续」, if any refusal the agent waits on is fixed.
+    private var going: DeviceContinue? {
+        model.flatMap { DeviceContinue($0.waitingRefusals, fixed: states.fixed) }
     }
 
     @ViewBuilder
     private var content: some View {
         if done {
             let title: Text = readOnly ? Text("\(name)可以修改了") : Text("\(name)已开启")
-            if let send = actions.send, let model, !model.running, model.isLatestTurn(holding: callId) {
+            if let send = actions.send, let model, !model.running, let going, going.host == refusal.key {
                 ConversationCard(title: title, detail: Text("点继续，智能体接着做刚才的事。"), icon: icon) {
                     Button("继续") {
                         Haptics.tap()
-                        send(readOnly ? String(localized: "\(name)可以修改了，继续。") : String(localized: "\(name)已开启，继续。"))
+                        send(going.message(naming: NativeCapability.title(of:)))
                     }
                     .buttonStyle(.capsule(.primary, height: 36, fill: false))
                 }
@@ -216,11 +235,52 @@ private struct PermissionCard: View {
     }
 
     private func refresh() async {
-        if readOnly {
-            policy = DshNativeWritePolicyFor(capabilityId)
-        } else if let capability {
+        await states.refresh(refusal)
+    }
+}
+
+/// Where each capability the permission cards are about stands now. Shared, so a card can tell
+/// which of its turn's other refusals are fixed too (`DeviceContinue`), and every card about one
+/// capability changes the moment any of them learns something new.
+@MainActor @Observable
+final class CapabilityStates {
+    static let shared = CapabilityStates()
+    private var permissions: [String: CapabilityPermission] = [:]
+    private var policies: [String: DshWritePolicy] = [:]
+
+    /// What iOS says at once when it can, otherwise the last answer; before the first answer the
+    /// few it answers only later (alarms, health, notifications) are taken to be as the refusal
+    /// found them.
+    func permission(_ capabilityId: String, refused kind: String) -> CapabilityPermission {
+        // Read first, so a later answer redraws whoever asked.
+        let known = permissions[capabilityId]
+        if let capability = NativeCapability.named(capabilityId), let now = CapabilityAccess.immediateStatus(of: capability) {
+            return now
+        }
+        if let known { return known }
+        return kind == "off" ? .notDetermined : .denied
+    }
+
+    func writes(_ capabilityId: String) -> DshWritePolicy {
+        policies[capabilityId] ?? DshNativeWritePolicyFor(capabilityId)
+    }
+
+    /// The refusal no longer holds: the agent can try again.
+    func fixed(_ refusal: DeviceRefusal) -> Bool {
+        if refusal.writable { return writes(refusal.capability) != .blocked }
+        switch permission(refusal.capability, refused: refusal.kind) {
+        // Health never says what was allowed: once asked, the agent can try again.
+        case .allowed, .asked, .notNeeded: return true
+        default: return false
+        }
+    }
+
+    func refresh(_ refusal: DeviceRefusal) async {
+        if refusal.writable {
+            policies[refusal.capability] = DshNativeWritePolicyFor(refusal.capability)
+        } else if let capability = NativeCapability.named(refusal.capability) {
             let now = await CapabilityAccess.status(of: capability)
-            withAnimation(.snappy) { status = now }
+            withAnimation(.snappy) { permissions[refusal.capability] = now }
         }
     }
 }

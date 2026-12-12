@@ -164,62 +164,104 @@ private struct BotLostSessionCard: View {
 
 /// A failed turn of the Bot's current part that ds-bot has a way out of besides a key, a sign-in
 /// or a balance (those block the Bot: the card above). As its web card does (turn-error.js): a
-/// fresh part when the input was refused or the chat no longer fits the context window, Continue
-/// when the Bot paused itself, another model or Retry when switching models could not compact the
-/// chat. The notice in the chat says what failed; this card is what to do.
+/// fresh part when the input was refused or the chat can no longer be sent as it is (too long,
+/// too large, a broken tool call in its history), Continue when the Bot paused itself, another
+/// model when this one cannot take the request, Retry for a refused input. A turn that failed
+/// twice or more in a row the same way a clean part can help (`consecutive`, 0.4.7) also offers
+/// a clean part. The notice in the chat says what failed; this card is what to do.
 private struct BotFailureCard: View {
     @Environment(AppModel.self) private var app
     let bot: BotInfo
     @State private var busy = false
     @State private var choosingModel = false
 
-    /// The codes this card is for. Any other failure keeps the chat's own 继续生成.
-    static let codes: Set<String> = ["INPUT_CONTENT_BLOCKED", "CONTEXT_WINDOW_EXCEEDED", "TURN_PAUSED_LOOP", "TURN_PAUSED_SWITCH_LIMIT", "MODEL_SWITCH_COMPACTION_FAILED", "CONTENT_POLICY", "CONTENT_REFUSED"]
+    /// Fixed by a fresh part (`new-part`), as ds-bot's `fixesFor` has them.
+    private static let newPartCodes: Set<String> = ["INPUT_CONTENT_BLOCKED", "TOOL_HISTORY_INVALID", "INVALID_REPLAY_STATE", "CONTEXT_WINDOW_EXCEEDED", "REQUEST_TOO_LARGE"]
+    /// Fixed by another model; Retry stays beside it.
+    private static let modelCodes: Set<String> = ["UNKNOWN_MODEL", "MODEL_UNSUPPORTED", "UNSUPPORTED_CONTENT", "UNSUPPORTED_REASONING_EFFORT", "UNSUPPORTED_OPTION", "INVALID_CONFIG", "MODEL_SWITCH_COMPACTION_FAILED"]
+    /// The codes this card is for whatever the count. Any other failure keeps the chat's own
+    /// 继续生成 until it fails again (`repeated`).
+    static let codes: Set<String> = newPartCodes.union(modelCodes).union(["TURN_PAUSED_LOOP", "TURN_PAUSED_SWITCH_LIMIT", "CONTENT_POLICY", "CONTENT_REFUSED"])
+    /// Failures a clean part cannot fix (ds-bot's `NON_CONSECUTIVE_RECOVERY_CODES`): the key,
+    /// the sign-in, the balance, the model or its settings, or a pause of its own.
+    private static let notByCleanPart: Set<String> = [
+        "MISSING_CREDENTIAL", "INVALID_CREDENTIAL", "AUTH", "HTTP_401", "HTTP_403",
+        "ACCOUNT_SIGN_IN_REQUIRED", "ACCOUNT_SIGNED_OUT", "ACCOUNT_TOKEN_INVALID",
+        "QUOTA", "ACCOUNT_QUOTA", "LOCAL_AGENT_QUOTA", "LOCAL_AGENT_SIGNIN", "LOCAL_AGENT_MISSING",
+        "NO_ADAPTER", "UNKNOWN_MODEL", "MODEL_UNSUPPORTED", "INVALID_CONFIG", "CLIENT_UPGRADE_REQUIRED",
+        "TURN_PAUSED_LOOP", "TURN_PAUSED_SWITCH_LIMIT",
+    ]
+
+    /// How many turns in a row failed, when a clean part may get past it and the card does not
+    /// already offer a fresh part (ds-bot's `isConsecutiveRecoverableCode`).
+    static func repeated(_ failure: JSON) -> Int? {
+        guard let code = failure["code"].string, !code.isEmpty, !newPartCodes.contains(code), !notByCleanPart.contains(code),
+              let count = failure["consecutive"].int, count >= 2 else { return nil }
+        let status = failure["status"].int
+        if status == 401 || status == 402 { return nil }
+        if status == 403, code != "CONTENT_POLICY", code != "CONTENT_REFUSED" { return nil }
+        return count
+    }
 
     static func shows(_ bot: BotInfo, in team: BotModel) -> Bool {
-        guard !bot.waiting, !team.isWorking(bot.id), let code = bot.failure?["code"].string else { return false }
-        return codes.contains(code)
+        guard !bot.waiting, !team.isWorking(bot.id), let failure = bot.failure, let code = failure["code"].string else { return false }
+        return codes.contains(code) || repeated(failure) != nil
     }
 
     var body: some View {
         let team = app.botTeam
         let code = bot.failure?["code"].string ?? ""
+        let repeated = bot.failure.flatMap(Self.repeated)
         BotCard {
             Text(title(code)).font(.subheadline.weight(.semibold))
-            Text(detail(code)).font(.footnote).foregroundStyle(Palette.secondary)
+            if let detail = detail(code) {
+                Text(detail).font(.footnote).foregroundStyle(Palette.secondary)
+            }
+            if let repeated {
+                Text("已经连续失败 \(repeated) 次。开始干净的新一段，能清掉卡住的上下文或上游的拦截。").font(.footnote).foregroundStyle(Palette.secondary)
+            }
             HStack(spacing: 8) {
-                switch code {
-                case "TURN_PAUSED_LOOP", "TURN_PAUSED_SWITCH_LIMIT":
-                    // ds-bot's Retry: the Bot answers the user's last message again, its loop guard cleared.
-                    Button("继续") { act { await team.run("resume", ["botId": .string(bot.id)]) } }
-                        .buttonStyle(.capsule(height: 36, fill: false))
-                case "CONTENT_POLICY", "CONTENT_REFUSED":
-                    // DSH cannot continue these (no 继续生成); ds-bot's Retry sends the last message again.
-                    Button("重试") { act { await team.run("resume", ["botId": .string(bot.id)]) } }
-                        .buttonStyle(.capsule(height: 36, fill: false))
-                case "MODEL_SWITCH_COMPACTION_FAILED":
-                    Button("换个模型") { choosingModel = true }
-                        .buttonStyle(.capsule(height: 36, fill: false))
-                    Button("重试") { act { await team.run("resume", ["botId": .string(bot.id)]) } }
-                        .buttonStyle(.capsule(.outline, height: 36, fill: false))
-                default:
-                    Button(code == "INPUT_CONTENT_BLOCKED" ? "开始干净的新一段" : "开始新的一段") {
-                        act {
-                            guard await team.run("new-part", ["botId": .string(bot.id), "sessionId": .string(bot.sessionId)]) else { return false }
-                            app.showToast(String(localized: "已开始新的一段，之前的对话还能往上翻到"))
-                            return true
-                        }
-                    }
-                    .buttonStyle(.capsule(height: 36, fill: false))
-                    if code == "CONTEXT_WINDOW_EXCEEDED" {
+                if Self.newPartCodes.contains(code) {
+                    newPartButton(clean: false, label: code == "INPUT_CONTENT_BLOCKED" ? "开始干净的新一段" : "开始新的一段", primary: true)
+                    if code == "CONTEXT_WINDOW_EXCEEDED" || code == "REQUEST_TOO_LARGE" {
                         Button("换个模型") { choosingModel = true }
                             .buttonStyle(.capsule(.outline, height: 36, fill: false))
                     }
+                } else if Self.modelCodes.contains(code) {
+                    Button("换个模型") { choosingModel = true }
+                        .buttonStyle(.capsule(height: 36, fill: false))
+                    retryButton(primary: false)
+                } else {
+                    // ds-bot's Retry: the Bot answers the user's last message again (its loop guard
+                    // cleared when it paused itself). DSH cannot continue a refused input.
+                    retryButton(primary: true)
+                }
+                if repeated != nil {
+                    newPartButton(clean: true, label: "开始干净的新一段", primary: false)
                 }
             }
             .disabled(busy)
         }
         .sheet(isPresented: $choosingModel) { CatalogModelSheet(target: .bot(bot.id)) }
+    }
+
+    private func retryButton(primary: Bool) -> some View {
+        let paused = bot.failure?["code"].string?.hasPrefix("TURN_PAUSED") == true
+        return Button(paused ? "继续" : "重试") { act { await app.botTeam.run("resume", ["botId": .string(bot.id)]) } }
+            .buttonStyle(.capsule(primary ? .primary : .outline, height: 36, fill: false))
+    }
+
+    private func newPartButton(clean: Bool, label: LocalizedStringKey, primary: Bool) -> some View {
+        Button(label) {
+            act {
+                var payload: [String: JSON] = ["botId": .string(bot.id), "sessionId": .string(bot.sessionId)]
+                if clean { payload["clean"] = true }
+                guard await app.botTeam.run("new-part", payload) else { return false }
+                app.showToast(String(localized: "已开始新的一段，之前的对话还能往上翻到"))
+                return true
+            }
+        }
+        .buttonStyle(.capsule(primary ? .primary : .outline, height: 36, fill: false))
     }
 
     private func act(_ run: @escaping () async -> Bool) {
@@ -238,20 +280,42 @@ private struct BotFailureCard: View {
         }
     }
 
-    private func detail(_ code: String) -> String {
+    /// What to do about it; none for a failure the card shows only because it repeated, whose
+    /// notice in the chat already says what failed.
+    private func detail(_ code: String) -> String? {
         switch code {
         case "INPUT_CONTENT_BLOCKED":
             String(localized: "模型服务拦下了这次的输入。开始干净的新一段接着聊，记忆和之前的对话都还在。")
         case "CONTEXT_WINDOW_EXCEEDED":
             String(localized: "这段对话太长，模型的上下文装不下了。开始新的一段接着聊，或者换个上下文更大的模型。")
+        case "REQUEST_TOO_LARGE":
+            String(localized: "这次的请求太大，模型服务不收。开始新的一段接着聊，或者少发一些内容。")
+        case "TOOL_HISTORY_INVALID":
+            String(localized: "这段对话的历史里有一次没完成的工具调用，没法接着发。开始新的一段接着聊。")
+        case "INVALID_REPLAY_STATE":
+            String(localized: "这段对话的历史没法重新读出来。开始新的一段接着聊。")
         case "TURN_PAUSED_LOOP":
             String(localized: "它的工具调用一直失败或在重复。回一句指点它，或者点「继续」。")
+        case "TURN_PAUSED_SWITCH_LIMIT":
+            String(localized: "它连着换了好几段对话还没停下。回一句指点它，或者点「继续」。")
         case "CONTENT_POLICY", "CONTENT_REFUSED":
             String(localized: "模型服务拒绝了这次的内容。换个说法重新发，或者点「重试」。")
         case "MODEL_SWITCH_COMPACTION_FAILED":
             String(localized: "换到新模型时，这段对话没能压缩到它装得下的长度。重试，或者换个模型。")
+        case "UNKNOWN_MODEL":
+            String(localized: "这个模型用不了或者找不到了。换个模型。")
+        case "MODEL_UNSUPPORTED":
+            String(localized: "这种连接方式不支持这个模型。换个模型。")
+        case "UNSUPPORTED_CONTENT":
+            String(localized: "这个模型不支持这条消息里的部分内容，比如图片或附件。换个模型，或者去掉它们重新发。")
+        case "UNSUPPORTED_REASONING_EFFORT":
+            String(localized: "这个模型不支持选的思考强度。换个模型或档位。")
+        case "UNSUPPORTED_OPTION":
+            String(localized: "这个模型不支持当前的某项请求设置。换个模型，或者重试。")
+        case "INVALID_CONFIG":
+            String(localized: "模型的配置有问题。换个模型，或者到模型设置里检查一下。")
         default:
-            String(localized: "它连着换了好几段对话还没停下。回一句指点它，或者点「继续」。")
+            nil
         }
     }
 }
@@ -303,11 +367,11 @@ extension BotPending {
     static func reason(_ code: String?) -> String {
         switch code {
         case "MISSING_CREDENTIAL", "INVALID_CREDENTIAL", "AUTH":
-            String(localized: "模型的 API Key 缺失或无效。到探索 › 模型设置检查（iOS 17 的 iPad 上在侧边栏），或者在它的资料页换个模型。")
+            String(localized: "模型的 API Key 缺失或无效。到探索 › 模型设置检查，或者在它的资料页换个模型。")
         case "QUOTA", "ACCOUNT_QUOTA":
             String(localized: "模型的额度用完了。充值或换个模型后再试。")
         case "ACCOUNT_SIGN_IN_REQUIRED", "ACCOUNT_SIGNED_OUT", "ACCOUNT_TOKEN_INVALID":
-            String(localized: "DeepSeek 账号需要重新登录。到探索 › 模型设置登录后再试（iOS 17 的 iPad 上在侧边栏）。")
+            String(localized: "DeepSeek 账号需要重新登录。到探索 › 模型设置登录后再试。")
         default:
             String(localized: "运行出错了（\(code ?? "?")）。")
         }
@@ -444,23 +508,19 @@ private struct BotModelPicker: View {
             Text("\(bot.name)还没有模型，选一个它就会开口").font(.subheadline.weight(.semibold))
             if models.isEmpty {
                 Text(app.fishPocket.available
-                    ? "还没有可用的模型。登录 DeepSeek 或 Fish Pocket 账号，或者添加 API Key。"
-                    : "还没有可用的模型。登录 DeepSeek 账号，或者添加 API Key。")
+                    ? "还没有可用的模型。登录 Fish Pocket 或 DeepSeek 账号。"
+                    : "还没有可用的模型。登录 DeepSeek 账号。")
                     .font(.footnote).foregroundStyle(Palette.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                // The same ways in as a conversation's notice (`CredentialNotice`). A longer translation
-                // shrinks to stay on the one line of its capsule.
+                // Only the two sign-ins, Fish Pocket first; an API key is added in settings, not offered
+                // here. A longer translation shrinks to stay on the one line of its capsule.
                 VStack(alignment: .leading, spacing: 10) {
-                    HStack(spacing: 8) {
-                        Button("添加 API Key") { app.requestCredentials(.officialKey) }
-                            .buttonStyle(.capsule(.outline, height: 40))
-                        Button("登录 DeepSeek") { app.requestCredentials(.signIn) }
-                            .buttonStyle(.capsule(.outline, height: 40))
-                    }
                     if app.fishPocket.available {
                         Button("登录 Fish Pocket") { app.requestCredentials(.fishPocket) }
-                            .buttonStyle(.capsule(.outline, height: 40))
+                            .buttonStyle(.capsule(.primary, height: 40))
                     }
+                    Button("登录 DeepSeek") { app.requestCredentials(.signIn) }
+                        .buttonStyle(.capsule(app.fishPocket.available ? .outline : .primary, height: 40))
                 }
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
@@ -471,6 +531,12 @@ private struct BotModelPicker: View {
                     saving = true
                     Haptics.tap()
                     Task {
+                        // Onto a line that is not Fish Pocket (mainland edition), as in the model list.
+                        let line = String(ref.split(separator: "/", maxSplits: 1).first ?? "")
+                        guard await LineNotice.confirmSwitch(from: nil, to: line, name: ComposerContext.providerName(line, nil)) else {
+                            saving = false
+                            return
+                        }
                         if await app.perform({ try await app.botTeam.call("update-bot", ["id": .string(bot.id), "model": .string(ref)]) }) {
                             await app.botTeam.refreshState()
                         }
@@ -541,6 +607,19 @@ struct BotChatMenu: View {
                         Image(systemName: "cpu")
                     }
                     Button { team.sideChatRequest = id } label: { Label("旁支提问", systemImage: "arrow.triangle.branch") }
+                    // ds-bot's `/new-part` (0.4.7): a clean part of its own chat; the earlier
+                    // messages stay above and in its search. Not while it is answering.
+                    Button {
+                        Task {
+                            guard await team.run("new-part", ["botId": .string(id), "sessionId": .string(bot.sessionId), "manual": true, "clean": true]) else { return }
+                            app.showToast(String(localized: "已开始新的一段，之前的对话还能往上翻到"))
+                        }
+                    } label: {
+                        Text("开始新的一段")
+                        Text("之前的对话还在，往上翻、搜索都找得到")
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .disabled(bot.waiting || team.isWorking(id))
                     Button { BotAutoRead.shared.toggle(bot.sessionId, team: team) } label: {
                         Label(BotAutoRead.shared.isOn(bot.sessionId) ? "停止自动朗读" : "自动朗读回复", systemImage: BotAutoRead.shared.isOn(bot.sessionId) ? "speaker.slash" : "speaker.wave.2")
                     }

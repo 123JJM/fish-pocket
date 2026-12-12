@@ -20,6 +20,11 @@ enum AppStoreApp {
     static var iconImage: UIImage? {
         UIImage(named: iconName) ?? (iconName == "AppIconGlobal" ? UIImage(named: "AppIconPreview/Global") : nil)
     }
+    /// The launch screen's mark (app/project.yml, `DSH_LAUNCH_MARK`): LaunchMark, or LaunchMarkGlobal.
+    /// The engine start-up screen keeps it in place; pages that want the main icon and cannot
+    /// load it (`iconImage`) show it too.
+    static let launchMark = ((Bundle.main.infoDictionary?["UILaunchScreen"] as? [String: Any])?["UIImageName"]
+        as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "LaunchMark"
     /// The home-screen icon as a picture: the above, or else the bundle's own icon file.
     static var icon: UIImage? {
         if let image = iconImage { return image }

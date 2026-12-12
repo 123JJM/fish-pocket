@@ -65,14 +65,22 @@ struct ConversationView: View {
     @State private var composerFocused = false
     /// The new-conversation page's free height: a short one drops the headline.
     @State private var heroHeight: CGFloat = .infinity
+    /// The mode picked on the new-conversation page (`ChatModeSwitch`) before the session reports
+    /// it, for the session it was picked in.
+    @State private var pickedPreset: (session: String, preset: String)?
     /// iPhone Duo held partly open like a laptop: where the fold crosses that page.
     @State private var heroFold: CGFloat?
     /// A status or composer sheet is up: approvals and questions present once it has gone
     /// (a second sheet can't stack on it, and one that failed to show would be lost).
     @State private var inputSheetUp = false
+    /// Where the desk pet rests and where the timeline's visible part ends: the timeline's foot
+    /// leaves the pet its room. Written by them and read by the foot alone, not by this body.
+    @State private var deskPetRoom = DeskPetRoom()
     #if DEBUG
     @State private var demoApproval: PendingApproval?
     @State private var demoQuestion: PendingQuestion?
+    /// `-dshOpen call` dials once a launch, not again each time the page comes back.
+    private static var demoCallPlaced = false
     #endif
 
     var body: some View {
@@ -112,7 +120,10 @@ struct ConversationView: View {
             switch UserDefaults.standard.string(forKey: "dshOpen") {
             case "call":
                 // A voice call on this conversation, as its button would start it (`DSH_CALL_AUDIO` feeds it).
+                guard !Self.demoCallPlaced else { break }
                 try? await Task.sleep(for: .seconds(2))
+                guard !Task.isCancelled, !Self.demoCallPlaced else { break }
+                Self.demoCallPlaced = true
                 let botId = botTimeline.flatMap { timeline in app.botTeam.bots.first { $0.sessionId == timeline.sessionId }?.id }
                 CallCenter.shared.start(sessionId: sessionId, botId: botId, title: botId.flatMap { app.botTeam.bot($0)?.name } ?? app.title(of: sessionId), app: app)
             case "workbench": workbenchOpen = true
@@ -197,7 +208,7 @@ struct ConversationView: View {
                         // Picking text from a message in place is an ordinary conversation's: in a
                         // Bot's chat or a group a message is answered whole, from its long press.
                         .environment(\.inlineSelection, bot == nil ? inlineSelection : nil)
-                    TimelineFoot(sessionId: sessionId, roomId: roomId, showsJobs: hasTools, jobs: jobs, browserShown: browserBeside, chips: !blank && (hasTools || roomId != nil)).id(Self.bottomId)
+                    TimelineFoot(sessionId: sessionId, roomId: roomId, showsJobs: hasTools, jobs: jobs, browserShown: browserBeside, chips: !blank && (hasTools || roomId != nil), deskPet: blank ? nil : deskPetRoom).id(Self.bottomId)
                 }
             }
             // Until the first read answers; a conversation known to be blank shows its own start.
@@ -327,6 +338,8 @@ struct ConversationView: View {
                         consumeFiles: { app.pendingFiles[sessionId] = nil },
                         pendingPrompt: app.pendingPrompts[sessionId],
                         consumePrompt: { app.pendingPrompts[sessionId] = nil },
+                        pendingCarried: app.pendingCarried[sessionId],
+                        consumeCarried: { app.pendingCarried[sessionId] = nil },
                         focusOnAppear: app.pendingFocus.contains(sessionId),
                         consumeFocus: { app.pendingFocus.remove(sessionId) },
                         openLogExport: { headerSheet = .logExport },
@@ -339,6 +352,10 @@ struct ConversationView: View {
             .padding(.horizontal, 12)
             .padding(.top, 6)
             .padding(.bottom, 8)
+            // The timeline's visible part ends here, for the desk pet's room at its foot.
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { top in
+                if deskPetRoom.floor != top { deskPetRoom.floor = top }
+            }
             .readableWidth()
             // The starter prompts scroll past the dock's padding to the screen's edge, not into the
             // safe area beside it: the status bar's column on iPhone Duo unfolded, the notch's side
@@ -347,7 +364,7 @@ struct ConversationView: View {
         }
         .overlayPreferenceValue(DeskPetObstacles.self) { obstacles in
             if presentedInteractionId(model) == nil {
-                DeskPetLayer(model: model, obstacles: obstacles, covered: inputSheetUp)
+                DeskPetLayer(model: model, obstacles: obstacles, covered: inputSheetUp, room: deskPetRoom)
                     .id(sessionId)
             }
         }
@@ -381,7 +398,9 @@ struct ConversationView: View {
                 ToolbarItem(placement: .topBarLeading) {
                     Button {
                         Haptics.tap()
-                        app.newSessionRequest = NewSessionRequest(workspaceId: app.workspace(of: sessionId)?.id)
+                        // From a chat (`ChatWorkspace`), the new one opens where the user works.
+                        let here = app.workspace(of: sessionId)
+                        app.newSessionRequest = NewSessionRequest(workspaceId: ChatWorkspace.isIt(here) ? nil : here?.id)
                     } label: {
                         NewSessionIcon(starting: app.startingSession)
                     }
@@ -398,7 +417,7 @@ struct ConversationView: View {
                                 .accessibilityLabel("返回父会话")
                         }
                     }
-                    ToolbarItem(placement: titlePlacement) { SubagentSwitcher(sessionId: sessionId) }
+                    ToolbarItem(placement: titlePlacement) { SubagentSwitcher(sessionId: sessionId).fixedSize(horizontal: titleBesideWorkbench, vertical: false) }
                 } else if blank || (!model.loaded && app.sessions[sessionId]?.blank == true) {
                     ToolbarItem(placement: .principal) { ModelPicker(model: model, context: context) }
                 } else {
@@ -412,6 +431,8 @@ struct ConversationView: View {
                             shareImage: { sharing = ShareFocus(turn: nil) },
                             chooseVoice: { headerSheet = .voice }
                         ) { headerSheet = .logExport }
+                        // Beside the workbench, as the Bot's title above: at its full length.
+                        .fixedSize(horizontal: titleBesideWorkbench, vertical: false)
                     }
                 }
             }
@@ -426,7 +447,8 @@ struct ConversationView: View {
                             : roomId != nil ? BotChatTools(toggleWorkbench: nil, openBrowser: openBrowser) : nil)
                     }
                     // A Bot's chat keeps its bar to the title and its menu: the workbench is in the menu.
-                    if bot == nil {
+                    // The chat mode has no terminal, files or browser to show there.
+                    if bot == nil && !inChat(model) {
                         Button(action: toggleWorkbench) { Image(systemName: "apple.terminal") }
                             .accessibilityLabel("工作台")
                     }
@@ -444,7 +466,8 @@ struct ConversationView: View {
             quote: quoteAction(model),
             send: quoteAction(model) == nil ? nil : { text in model.composer.send(prompt: text) },
             revealQuestion: { deferred.remove("q-\($0)") },
-            present: { present($0, model) }
+            present: { present($0, model) },
+            handOff: { callId in Task { await handOff(callId, model) } }
         )))
         // Over the conversation on a phone, beside it where there is room.
         .sheet(isPresented: workbenchShown(!workbenchBeside)) {
@@ -453,6 +476,7 @@ struct ConversationView: View {
                 .presentationCornerRadius(36)
                 // A pull over the terminal is meant for its scrollback; ✕ closes the sheet.
                 .interactiveDismissDisabled(workbenchTab == .terminal)
+                .sheetNotices()
         }
         .fullScreenCover(isPresented: Binding(get: { fullBrowser != nil }, set: { if !$0 { fullBrowser = nil } })) {
             if let fullBrowser {
@@ -485,7 +509,7 @@ struct ConversationView: View {
         }
         .onChange(of: splitSidebar.listBack) { if inFront, workbenchOpen, workbenchBeside { workbenchOpen = false } }
         .onChange(of: workbenchTab) { _, tab in WorkbenchTab.last = tab }
-        .focusedSceneValue(\.workbenchCommands, WorkbenchCommands(workbenchCommandsBox, available: !blank && hasTools, toggle: toggleWorkbench, open: openWorkbench))
+        .focusedSceneValue(\.workbenchCommands, WorkbenchCommands(workbenchCommandsBox, available: !blank && hasTools && !inChat(model), toggle: toggleWorkbench, open: openWorkbench))
         // The sheet leaves the background live, so the composer keeps its focus and the
         // keyboard would stay over the sheet; an answer comes first.
         .onChange(of: presentedInteractionId(model)) { _, id in if id != nil { dismissKeyboard() } }
@@ -498,7 +522,7 @@ struct ConversationView: View {
         }
         .task(id: app.questionRequests[sessionId]?.map(\.eventId)) { model.syncQuestionWaits() }
         .cardSheet(item: interactionBinding(model), isCard: \.isCard) { sheet(for: $0, model) }
-        .sheet(isPresented: $showNewWorkspace) { NewWorkspaceView() }
+        .sheet(isPresented: $showNewWorkspace) { NewWorkspaceView().sheetNotices() }
         .sheet(isPresented: $showDeepSeekImport) { DeepSeekImportSheet(workspaceId: app.workspace(of: sessionId)?.id) }
         .sheet(item: $headerSheet) { sheet in
             Group {
@@ -635,10 +659,35 @@ struct ConversationView: View {
         return app.sessions[parent]?.agentAvailable ?? false
     }
 
+    /// 「用 Agent 新开一个会话」 (`AgentHandoffCard`): the message the chat could not take on, with its
+    /// files, in the composer of a new Agent conversation in this workspace. Nothing is sent.
+    private func handOff(_ callId: String, _ model: SessionModel) async {
+        let request = AgentHandoff.request(before: callId, in: model.items)
+        let files = await AgentHandoff.files(request?.attachments ?? [], from: model)
+        let text = request?.text.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        LinkInbox.shared.request = LinkRequest(
+            link: .new(workspace: app.workspace(of: sessionId)?.id, preset: AgentPresetCatalog.agentPreset(presets), draft: text.isEmpty ? nil : text),
+            files: files
+        )
+    }
+
     // MARK: New conversation
+
+    private var pendingPreset: Binding<String?> {
+        Binding(
+            get: { pickedPreset?.session == sessionId ? pickedPreset?.preset : nil },
+            set: { value in pickedPreset = value.map { (sessionId, $0) } }
+        )
+    }
+
+    /// The new conversation is on the chat preset (`ChatModeSwitch`).
+    private func inChat(_ model: SessionModel) -> Bool {
+        presets.hasChat && ChatModeSwitch.current(model, presets, pending: pendingPreset.wrappedValue) == AgentPresetCatalog.chat
+    }
 
     private func hero(_ model: SessionModel) -> some View {
         let showsHeadline = !keyboardUp && min(heroHeight, heroFold ?? .infinity) >= 220
+        let chat = inChat(model)
         return VStack(spacing: 14) {
             if showsHeadline {
                 // The web's headline (`conversation.hero.headline`), so both shells greet the same way.
@@ -646,12 +695,14 @@ struct ConversationView: View {
                     .lineLimit(1).minimumScaleFactor(0.8)
                     .accessibilityAddTraits(.isHeader)
             }
+            ChatModeSwitch(sessionId: sessionId, model: model, catalog: presets, pending: pendingPreset)
+                .padding(.top, 6)
             // Side by side while both fit; a narrow window (iPhone Duo closed, Split View) stacks them
             // instead of folding a name onto two lines.
             RowOrColumn(spacing: 8) {
                 Menu {
                     Section("工作区") {
-                        ForEach(app.workspaces) { workspace in
+                        ForEach(app.workspaces.filter { !ChatWorkspace.isIt($0) }) { workspace in
                             Button { if workspace.id != app.workspace(of: sessionId)?.id { switchWorkspace(workspace) } } label: {
                                 if workspace.id == app.workspace(of: sessionId)?.id { Label(workspace.displayTitle, systemImage: "checkmark") } else { Text(workspace.displayTitle) }
                             }
@@ -671,9 +722,27 @@ struct ConversationView: View {
                     .hitTarget()
                 }
                 .accessibilityLabel(Text("工作区：\(app.workspace(of: sessionId)?.displayTitle ?? "")"))
+                // Agent's modes; chat is the switch above.
                 AgentPresetChip(sessionId: sessionId, catalog: presets)
             }
-            .padding(.top, 6)
+            // The chat mode has no workspace or Agent mode to pick (its conversations go to their own
+            // folder, `ChatWorkspace`): the row keeps its place out of sight, so switching moves nothing
+            // on the page, and says there what the chat can and cannot do.
+            .opacity(chat ? 0 : 1)
+            .allowsHitTesting(!chat)
+            .accessibilityHidden(chat)
+            .frame(maxWidth: .infinity)
+            .overlay(alignment: .top) {
+                if chat {
+                    Text("能聊天、联网搜索、画图，看你发的图片和文本文件。读不了 PDF 和 Word，也用不了本机能力、浏览器和 Mini Apps。")
+                        .font(.footnote)
+                        .foregroundStyle(Palette.secondary)
+                        .multilineTextAlignment(.center)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .transition(.opacity)
+                }
+            }
+            .animation(.easeInOut(duration: 0.2), value: chat)
         }
         .padding(.horizontal, 24)
         // Centred in what is above the fold, when there is one.
@@ -704,7 +773,7 @@ struct ConversationView: View {
                         .background(Palette.ink, in: Capsule())
                         .hitTarget()
                 }
-                ForEach(Self.suggestions, id: \.self) { text in
+                ForEach(inChat(model) ? Self.chatSuggestions : Self.suggestions, id: \.self) { text in
                     Button {
                         Haptics.tap()
                         model.composer.text = text
@@ -734,6 +803,16 @@ struct ConversationView: View {
             String(localized: "每天早上 8 点给我整理一份新闻早报"),
             String(localized: "20 分钟后提醒我关火"),
             String(localized: "附近有什么好吃的"),
+        ]
+    }
+
+    /// What chat does without a terminal or the phone's features: talk, look things up, draw, remind.
+    private static var chatSuggestions: [String] {
+        [
+            String(localized: "今天有什么值得关注的新闻"),
+            String(localized: "帮我画一只在窗边看书的猫"),
+            String(localized: "帮我写一段生日祝福"),
+            String(localized: "20 分钟后提醒我关火"),
         ]
     }
 
@@ -1026,6 +1105,9 @@ struct ConversationActions: Equatable {
         var revealQuestion: (String) -> Void = { _ in }
         /// Open what a row holds in the conversation's sheet.
         var present: (TimelineDetail) -> Void = { _ in }
+        /// 「用 Agent 新开一个会话」 under a chat's reply (`AgentHandoffCard`), with the call's id; nil
+        /// where a conversation offers none (a Bot's chat).
+        var handOff: ((String) -> Void)?
     }
 
     final class Box {
@@ -1169,9 +1251,9 @@ private struct BrowserLinkScope: ViewModifier {
     }
 }
 
-/// The foot of the timeline: room for the floating chips, so they never sit on the last row. A view
-/// of its own: whose browser a chip stands for is looked up in the session list, and read in the
-/// conversation's body every change to that list would redraw the whole page.
+/// The foot of the timeline: room for the floating chips and the desk pet, so they never sit on the
+/// last row. A view of its own: whose browser a chip stands for is looked up in the session list,
+/// and the pet moves; read in the conversation's body, either would redraw the whole page.
 private struct TimelineFoot: View {
     @Environment(AppModel.self) private var app
     let sessionId: String
@@ -1181,9 +1263,24 @@ private struct TimelineFoot: View {
     let browserShown: Bool
     /// The conversation shows chips at all.
     let chips: Bool
+    /// Nil on a new conversation's start, which has no rows to keep clear.
+    let deskPet: DeskPetRoom?
+    @AppStorage(PetDefaults.enabled) private var petEnabled = PetDefaults.initiallyEnabled
+    /// Where the rows' column runs across the window: the pet in a margin beside it needs no room.
+    @State private var column: ClosedRange<CGFloat>?
 
     var body: some View {
-        Color.clear.frame(height: chips ? max(1, ConversationActivity.room(sessionId: sessionId, roomId: roomId, showsJobs: showsJobs, jobs: jobs, browserShown: browserShown, in: app)) : 1)
+        let chipRoom = chips ? ConversationActivity.room(sessionId: sessionId, roomId: roomId, showsJobs: showsJobs, jobs: jobs, browserShown: browserShown, in: app) : 0
+        let petRoom = petEnabled ? deskPet?.depth(chips: chipRoom, column: column) ?? 0 : 0
+        // The column as `TimelineList` lays it out.
+        Color.clear
+            .frame(height: max(1, chipRoom, petRoom))
+            .onGeometryChange(for: ClosedRange<CGFloat>.self) { proxy in
+                let frame = proxy.frame(in: .global)
+                return frame.minX...max(frame.minX, frame.maxX)
+            } action: { column = $0 }
+            .padding(.horizontal, 20)
+            .readableWidth()
     }
 }
 
@@ -1438,8 +1535,6 @@ private struct TimelineRow: View, Equatable {
             QuotaNotice(id: item.id, text: text, model: model)
         case .phoneRequired:
             PhoneRequiredNotice(id: item.id, model: model)
-        case .realNameRequired:
-            RealNameNotice(id: item.id, model: model)
         case .questionReply(let reply):
             QuestionReplyBubble(reply: reply)
         case .trigger(let trigger):
@@ -1801,6 +1896,7 @@ struct AssistantTurnView: View {
                         ForEach(Array(blocks.enumerated().dropFirst(finalStart)), id: \.element.id) { index, block in
                             if case .tool(let call) = block {
                                 if VoiceMessageBubble.handles(call) { VoiceMessageBubble(call: call, live: isLive(index)) }
+                                if AgentHandoffCard.handles(call) { AgentHandoffCard(call: call) }
                             } else {
                                 BlockView(block: block, live: isLive(index), closing: finished).equatable()
                                     .environment(\.fileMentions, finished ? mentions : [:])
@@ -1834,7 +1930,7 @@ struct AssistantTurnView: View {
             .modifier(TurnMenu(enabled: finished, turn: turn, info: info, fallbackText: answerText, regeneratePrompt: regeneratePrompt))
             // A finished reply's text can be picked from in place with a double tap.
             .environment(\.selectionGroup, finished ? pickGroup ?? turn.map { "turn-\($0)" } : nil)
-            .environment(\.hiddenDeviceCards, deviceCalls.isEmpty ? [] : DeviceCards.hidden(in: deviceCalls))
+            .modifier(DeviceCardsOfTurn(calls: deviceCalls))
         }
     }
 
@@ -1899,11 +1995,11 @@ struct AssistantTurnView: View {
         if case .text = block { true } else { false }
     }
 
-    /// Words of the reply: text, or a voice message.
+    /// Words of the reply: text, a voice message, or the button that carries a chat over to Agent mode.
     private static func isAnswer(_ block: AssistantBlock) -> Bool {
         switch block {
         case .text: true
-        case .tool(let call): VoiceMessageBubble.handles(call)
+        case .tool(let call): VoiceMessageBubble.handles(call) || AgentHandoffCard.handles(call)
         default: false
         }
     }
@@ -2032,7 +2128,7 @@ private struct ReasoningView: View {
         .buttonStyle(.plain)
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 12, style: .continuous))
         .contextMenu {
-            Button { copyToPasteboard(AIMark.after(text)) } label: { Label("复制", systemImage: "doc.on.doc") }
+            Button { copyToPasteboard(text) } label: { Label("复制", systemImage: "doc.on.doc") }
             // Finished reasoning only: text still streaming is not settled enough to quote.
             if !live, let quote = actions.quote {
                 Button { quote(text) } label: { Label("引用", systemImage: "quote.opening") }
@@ -2074,7 +2170,7 @@ struct ReasoningSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .topBarLeading) {
-                    Button { copyToPasteboard(AIMark.after(shown)) } label: { Image(systemName: "doc.on.doc") }
+                    Button { copyToPasteboard(shown) } label: { Image(systemName: "doc.on.doc") }
                         .accessibilityLabel("复制")
                 }
             }
@@ -2263,8 +2359,8 @@ struct SplitSidebar: Equatable {
     }
 }
 
-/// The room for the workbench beside a conversation in a split view: one rule for the 会话 tab,
-/// the Bot tab and the split view of an iPad before iOS 18, worked out from what the split view
+/// The room for the workbench beside a conversation in a split view: one rule for the 会话 tab
+/// and the Bot tab, worked out from what the split view
 /// itself is given and its list takes, not from the window. The window's width says nothing of the
 /// tab bar's sidebar, a column of its own from iPadOS 26 on in landscape (iPad Pro 11, landscape:
 /// 1210 pt, of which the conversation and the workbench had 610 beside the list, and iOS 26's
@@ -2374,26 +2470,32 @@ private struct BarOverWorkbench: ViewModifier {
 
 /// The explicit label that the replies are AI generated (《人工智能生成合成内容标识办法》 第四条:
 /// a prompt on the interaction screen). Under the title, as its subtitle: a conversation's, and a
-/// Bot's chat's or a group's, after what that line already says (`AILabelledSubtitle`).
+/// Bot's chat's or a group's, after what that line already says (`AILabelledSubtitle`). Mainland
+/// edition only (`AIMark.applies`): nothing in the global edition.
 struct AIContentLabel: View {
     var body: some View {
-        Text("内容由 AI 生成")
-            .font(.caption2)
-            .foregroundStyle(Palette.secondary)
-            .lineLimit(1)
+        if AIMark.applies {
+            Text("内容由 AI 生成")
+                .font(.caption2)
+                .foregroundStyle(Palette.secondary)
+                .lineLimit(1)
+        }
     }
 }
 
 /// A title's second line that already says something (what a Bot is doing, a group's members),
 /// with the AI label after it. The label never gives way: what comes before it is cut first.
+/// The global edition shows only what it says.
 struct AILabelledSubtitle<Lead: View>: View {
     @ViewBuilder var lead: Lead
 
     var body: some View {
         HStack(spacing: 4) {
             lead.lineLimit(1)
-            Text(verbatim: "·").font(.caption2).foregroundStyle(Palette.secondary)
-            AIContentLabel().fixedSize()
+            if AIMark.applies {
+                Text(verbatim: "·").font(.caption2).foregroundStyle(Palette.secondary)
+                AIContentLabel().fixedSize()
+            }
         }
     }
 }

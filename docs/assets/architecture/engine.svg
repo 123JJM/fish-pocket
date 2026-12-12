@@ -42,9 +42,10 @@
 <text x="283.6" y="391.0" text-anchor="middle" font-size="12.5" style="fill:#59636e">ios-call · ios-speech …</text>
 </g>
 <g class="n"><rect x="372.8" y="300" width="154.4" height="112" rx="12" fill="#ddf4ff" stroke="#54aeff" stroke-width="1.5"/>
-<text x="450.0" y="343.0" text-anchor="middle" font-size="15" font-weight="600" style="fill:#1f2328">内置第三方插件</text>
-<text x="450.0" y="364.0" text-anchor="middle" font-size="12.5" style="fill:#59636e">DS Bot · 生图</text>
-<text x="450.0" y="382.0" text-anchor="middle" font-size="12.5" style="fill:#59636e">版本锁在 pins.json</text>
+<text x="450.0" y="334.0" text-anchor="middle" font-size="15" font-weight="600" style="fill:#1f2328">内置第三方插件</text>
+<text x="450.0" y="355.0" text-anchor="middle" font-size="12.5" style="fill:#59636e">DS Bot · 生图</text>
+<text x="450.0" y="373.0" text-anchor="middle" font-size="12.5" style="fill:#59636e">永久删除会话</text>
+<text x="450.0" y="391.0" text-anchor="middle" font-size="12.5" style="fill:#59636e">版本锁在 pins.json</text>
 </g>
 <g class="n"><rect x="539.2" y="300" width="154.4" height="112" rx="12" fill="#ddf4ff" stroke="#54aeff" stroke-width="1.5"/>
 <text x="616.4" y="343.0" text-anchor="middle" font-size="15" font-weight="600" style="fill:#1f2328">用户装的插件</text>

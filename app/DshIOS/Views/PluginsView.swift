@@ -454,6 +454,7 @@ private struct PluginCard: View {
         .swipeActions {
             if package.removable && package.readOnlyReason == nil {
                 Button("卸载", role: .destructive) { confirmingUninstall = true }
+                    .tint(Palette.swipeDestructive)
             }
         }
         .confirmUninstall(package, isPresented: $confirmingUninstall)

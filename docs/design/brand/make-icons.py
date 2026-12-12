@@ -110,10 +110,18 @@ for name, hue, saturation in [("Pink", 335, 0.9), ("Mint", 165, 0.85), ("Violet"
 # Fish Pocket Global's main icon (app/project.yml, DSH_APP_ICON): the mascot in coral, a colour none of
 # the icons above has, so it stands apart from the mainland app on the same home screen. The watch app
 # shows the same picture.
-global_icon = recolored(icon, 12, 0.75)
+GLOBAL_COLOUR = (12, 0.75)
+global_icon = recolored(icon, *GLOBAL_COLOUR)
 save_appearances(global_icon, mascot_mask, CATALOG + "AppIconGlobal.appiconset/")
 global_icon.save("app/Watch/Assets.xcassets/AppIconGlobal.appiconset/AppIcon.png", optimize=True)
 preview(global_icon, "Global")
+
+# The share poster's mascot (app/DshIOS/Views/ShareAppPage.swift), a cut-out of the same picture:
+# Fish Pocket Global's in the same coral, its transparency kept.
+share_mascot = Image.open(CATALOG + "ShareMascot.imageset/share-mascot.png").convert("RGBA")
+global_mascot = recolored(share_mascot.convert("RGB"), *GLOBAL_COLOUR).convert("RGBA")
+global_mascot.putalpha(share_mascot.getchannel("A"))
+global_mascot.save(CATALOG + "ShareMascotGlobal.imageset/share-mascot-global.png", optimize=True)
 
 # Drawn by make-drawn-icons.swift and make-wordmark-icons.swift, run first.
 for name in ["Whale", "WordPixel", "WordPoster", "WordMono"]:
@@ -134,7 +142,10 @@ for name, source in [("Geometric", "geometric"), ("Pixel", "pixel"), ("Sticker",
         save_appearances(picture, subject_mask(source), folder, flat=name == "Geometric")
     preview(picture, name)
 
-for scale, suffix in [(2, "@2x"), (3, "@3x")]:
-    mark = rounded(icon, 72 * scale)
-    mark.save(CATALOG + f"LaunchMark.imageset/LaunchMark{suffix}.png", optimize=True)
-    mark.save(CATALOG + f"LaunchMark.imageset/LaunchMark-Dark{suffix}.png", optimize=True)
+# The launch screen's mark, which the engine start-up screen keeps in place (app/project.yml,
+# DSH_LAUNCH_MARK): each edition's main icon, so Fish Pocket Global opens on its coral one.
+for name, picture in [("LaunchMark", icon), ("LaunchMarkGlobal", global_icon)]:
+    for scale, suffix in [(2, "@2x"), (3, "@3x")]:
+        mark = rounded(picture, 72 * scale)
+        mark.save(CATALOG + f"{name}.imageset/{name}{suffix}.png", optimize=True)
+        mark.save(CATALOG + f"{name}.imageset/{name}-Dark{suffix}.png", optimize=True)

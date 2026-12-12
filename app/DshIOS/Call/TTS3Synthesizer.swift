@@ -111,10 +111,9 @@ final class TTS3Synthesizer: CallSpeechSynthesizer, @unchecked Sendable {
 
     private func run(_ reply: Reply, stream: AsyncStream<Input>) async {
         let socket = reply.socket
+        socket.resume()
         defer { reply.stop() }
         do {
-            guard await VolcSpeech.synthesisAllowed(credential) else { throw CallError.realNameRequired }
-            socket.resume()
             try await prepare(socket)
             try await withThrowingTaskGroup(of: Void.self) { group in
                 group.addTask { try await self.write(stream, to: socket) }

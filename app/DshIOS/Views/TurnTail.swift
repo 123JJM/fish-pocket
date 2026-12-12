@@ -33,7 +33,7 @@ struct TurnMenu: ViewModifier {
     @ViewBuilder
     private var items: some View {
         if !closing.isEmpty {
-            Button { copyToPasteboard(AIMark.after(closing)) } label: { Label("复制", systemImage: "doc.on.doc") }
+            Button { copyToPasteboard(closing) } label: { Label("复制", systemImage: "doc.on.doc") }
             Button { actions.present(.text(closing, markdown: true)) } label: { Label("选择文本", systemImage: "selection.pin.in.out") }
         }
         // A reply cut short (stopped, interrupted, failed) is not one to quote, as on the web.
@@ -42,8 +42,8 @@ struct TurnMenu: ViewModifier {
         }
         if bot != nil, !closing.isEmpty {
             if let botTimeline, let turn { BotReactionMenu(key: BotReactions.key(session: botTimeline.sessionId, turn: turn)) }
-            Button { presentShareSheet([AIMark.after(closing)]) } label: { Label("分享", systemImage: "square.and.arrow.up") }
-            Button { presentShareSheet(MarkdownFile(name: String(closing.prefix(24)), text: AIMark.after(closing)).shareItems) } label: {
+            Button { presentShareSheet([closing]) } label: { Label("分享", systemImage: "square.and.arrow.up") }
+            Button { presentShareSheet(MarkdownFile(name: String(closing.prefix(24)), text: closing).shareItems) } label: {
                 Label("存为 Markdown 文件", systemImage: "arrow.down.doc")
             }
         }
@@ -63,7 +63,10 @@ struct TurnMenu: ViewModifier {
         }
         if !closing.isEmpty {
             let kind: ContentReports.Kind = switch bot { case nil: .chat; case .bot?: .bot; case .room?: .group }
-            ContentReportButton { ContentReports.Subject(kind: kind, text: closing) }
+            // The provider and model the turn ran on, as its usage names them, so a report says
+            // what made it (a picture's report already does).
+            let model = info?.usage?.routes.joined(separator: ", ").nonEmpty
+            ContentReportButton { ContentReports.Subject(kind: kind, text: closing, model: model) }
         }
         if let usage {
             Section(info?.closingTime.map { TimelineFormat.clock($0) } ?? "") {
@@ -79,7 +82,13 @@ struct TurnMenu: ViewModifier {
             if closing.isEmpty {
                 Text("这一轮没有文字回复").font(.callout).foregroundStyle(Palette.secondary)
             } else {
-                MarkdownView(text: String(closing.prefix(500)), selectable: false)
+                // Laid out at its own height and cut by the frame below. Held to the preview's height, its
+                // paragraphs share that out and one is cut short (`RoomMessage`); even a two-line reply came
+                // out as one line and an ellipsis over a blank line. More text than the frame can show,
+                // so it's the frame that cuts it: cut short of that, the cut shows, and one inside inline
+                // code or a link leaves its opening mark standing (「、`pytho」).
+                MarkdownView(text: String(closing.prefix(2000)), selectable: false)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(16)
@@ -125,7 +134,16 @@ private struct SelectableTextView: UIViewRepresentable {
     func makeCoordinator() -> Coordinator { Coordinator() }
 
     func makeUIView(context: Context) -> PickingTextView {
-        let view = PickingTextView()
+        // TextKit 1, as a reply picked from in place: its `PickingLayoutManager` leaves inline
+        // code's shade out of what is selected (TextKit 2 draws it over the selection).
+        let storage = NSTextStorage()
+        let manager = PickingLayoutManager()
+        manager.shadesGlyphs = true
+        storage.addLayoutManager(manager)
+        let container = NSTextContainer(size: CGSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
+        container.widthTracksTextView = true
+        manager.addTextContainer(container)
+        let view = PickingTextView(frame: .zero, textContainer: container)
         view.delegate = context.coordinator
         view.isEditable = false
         view.backgroundColor = .clear
@@ -146,6 +164,10 @@ private struct SelectableTextView: UIViewRepresentable {
         func textView(_ textView: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
             guard let view = textView as? PickingTextView, range.length > 0 else { return nil }
             return UIMenu(children: view.quoteActions(quote: quote) + suggestedActions)
+        }
+
+        func textViewDidChangeSelection(_ textView: UITextView) {
+            (textView as? PickingTextView)?.selectionMoved()
         }
     }
 }

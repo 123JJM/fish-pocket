@@ -10,7 +10,7 @@ import path from 'node:path';
 import { createRequire } from 'node:module';
 import { Context } from '@deepseek-ai/cordis';
 import { SystemPrompt, renderContextSections } from '@deepseek-ai/dsh-system-prompt';
-import { BOT_SECTION, CONTEXT, MINOR_CONTEXT, MINOR_NOTE, MINOR_TEXT, NOTE, addBotCare, careText, installBotCare, minorModeOn } from '../plugins/ios-host/bot-care.mjs';
+import { BOT_SECTION, CONTEXT, MINOR_CONTEXT, MINOR_NOTE, MINOR_OFF_CONTEXT, MINOR_OFF_NOTE, MINOR_OFF_TEXT, MINOR_TEXT, NOTE, addBotCare, careText, installBotCare, minorModeOn, toldMinorMode } from '../plugins/ios-host/bot-care.mjs';
 
 test('ds-bot still renders its team rules for Bots\' Sessions alone', () => {
   const require = createRequire(import.meta.url);
@@ -92,4 +92,77 @@ test('the note holds through the per-request refresh and follows the switch', as
   // A grown-up's conversation is left as it was.
   minor = false;
   assert.deepEqual(names(await ctx.systemPrompt.assemble({})), ['working-directory']);
+});
+
+test('DSH still keeps the latest runtime-context snapshot on the agent it assembles for', () => {
+  // The off line is decided by what the Session's latest snapshot said; a DSH upgrade that moves
+  // it would quietly stop telling Sessions that minor mode was turned off.
+  const require = createRequire(import.meta.url);
+  const read = (name) => fs.readFileSync(require.resolve(name), 'utf8');
+  const agent = read('@deepseek-ai/dsh-agent');
+  assert.match(agent, /function assembleContextFor\(agent, signal\) \{\s*return \{\s*agent,/, 'assemble no longer gets the agent: find where the Session is now');
+  const loop = read('@deepseek-ai/dsh-agent-loop');
+  assert.match(loop, /this\.runtimeContext = new RuntimeContextProjection\(/, 'the agent no longer keeps runtimeContext');
+  assert.match(loop, /this\.retained = \{\s*seq: event\.seq,\s*sections: sectionsOf\(event\.data\)/, 'runtimeContext.retained.sections is gone');
+});
+
+test('a Session told the user is a minor is told once when minor mode is turned off', () => {
+  assert.equal(careText({ turnedOff: true }), `${NOTE}\n${MINOR_OFF_NOTE}`);
+  assert.equal(careText({ minor: true, turnedOff: true }), `${NOTE}\n${MINOR_NOTE}`);
+  assert.equal(MINOR_OFF_TEXT, MINOR_OFF_NOTE.slice(2));
+
+  assert.equal(toldMinorMode(undefined), false);
+  assert.equal(toldMinorMode([{ name: CONTEXT, text: NOTE }, { name: 'other', text: 'x' }]), false);
+  assert.equal(toldMinorMode([{ name: CONTEXT, text: careText({ minor: true }) }]), true);
+  assert.equal(toldMinorMode([{ name: CONTEXT, text: careText({ turnedOff: true }) }]), true);
+  assert.equal(toldMinorMode([{ name: MINOR_CONTEXT, text: MINOR_TEXT }]), true);
+  assert.equal(toldMinorMode([{ name: MINOR_OFF_CONTEXT, text: MINOR_OFF_TEXT }]), true);
+
+  const bot = addBotCare({ sections: [{ name: BOT_SECTION, text: 'rules' }], contexts: [] }, { told: true });
+  assert.equal(bot.contexts[0].text, careText({ turnedOff: true }));
+  const other = addBotCare({ sections: [], contexts: [] }, { told: true });
+  assert.deepEqual(other.contexts, [{ name: MINOR_OFF_CONTEXT, text: MINOR_OFF_TEXT, interpolate: false }]);
+  assert.equal(addBotCare(other, { told: true }).contexts.length, 1);
+  // Never told: nothing to take back.
+  assert.deepEqual(addBotCare({ sections: [], contexts: [] }, { told: false }).contexts, []);
+});
+
+test('turning minor mode off changes the snapshot once, then it holds', async () => {
+  for (const isBot of [true, false]) {
+    const ctx = new Context();
+    await ctx.plugin(SystemPrompt, {});
+    let minor = true;
+    ctx.systemPrompt.section({ name: BOT_SECTION, order: 640, interpolate: false, text: () => (isBot ? 'rules' : '') });
+    ctx.systemPrompt.context({ name: 'working-directory', order: 10, text: () => 'cwd' });
+    installBotCare(ctx, { minor: () => minor });
+    // DSH appends a snapshot only when its sections differ from the retained one.
+    let retained;
+    const step = async () => {
+      const sections = renderContextSections(await ctx.systemPrompt.assemble({ agent: { runtimeContext: { retained } } }));
+      const changed = JSON.stringify(sections) !== JSON.stringify(retained?.sections);
+      retained = { sections };
+      return { sections, changed };
+    };
+    const text = (sections) => sections.map((section) => section.text).join('\n');
+
+    assert.ok(text((await step()).sections).includes(MINOR_NOTE.slice(2)));
+    assert.equal((await step()).changed, false);
+
+    minor = false;
+    const off = await step();
+    assert.equal(off.changed, true);
+    assert.ok(text(off.sections).includes(MINOR_OFF_NOTE.slice(2)));
+    assert.ok(!text(off.sections).includes(MINOR_NOTE.slice(2)));
+    assert.equal((await step()).changed, false, 'the off line is said once, not again every turn');
+
+    minor = true;
+    const on = await step();
+    assert.ok(text(on.sections).includes(MINOR_NOTE.slice(2)));
+    assert.ok(!text(on.sections).includes(MINOR_OFF_NOTE.slice(2)));
+
+    // A summary replaced the snapshot: DSH keeps none, and there is nothing to take back.
+    minor = false;
+    retained = null;
+    assert.ok(!text((await step()).sections).includes(MINOR_OFF_NOTE.slice(2)));
+  }
 });

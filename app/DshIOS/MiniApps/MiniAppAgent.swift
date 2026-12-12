@@ -1,10 +1,11 @@
 import Foundation
+import UIKit
 
 /// A Mini App calling the agent (`fishpocket.agent`): a new session, or one of the app's own
 /// sessions again, with the message labelled with the app it came from. No limits: every app is
 /// one the user's own agent wrote. The sessions live in a workspace of their own, the Mini Apps
-/// workspace at `~/apps`, which the session lists leave out as they leave out the Bot team's
-/// (`AppModel.workspaces`); an app's ··· menu lists its sessions. Which session belongs to which
+/// workspace at `~/apps`, listed as「Mini Apps」with the user's own; an app's ··· menu lists
+/// its sessions too. Which session belongs to which
 /// app is kept here, in the app's own data folder.
 @MainActor
 final class MiniAppAgent {
@@ -100,25 +101,112 @@ final class MiniAppAgent {
     /// What the agent reads: the app's own words, then the app it came from and where that app is.
     /// The note goes last: until the agent names the conversation (and for good if that turn
     /// fails) its title is the message's first words, which should be the app's.
-    private func content(_ prompt: String, from miniApp: MiniApp) -> [JSON] {
+    /// Pictures the page sent (`images`, SDK 1.1) go before the words, as the composer sends them.
+    private func content(_ prompt: String, from miniApp: MiniApp, images: [JSON] = []) -> [JSON] {
         let label = String(localized: "（来自 Mini App「\(miniApp.name)」，文件夹 \(miniApp.enginePath)）")
-        return [["type": "text", "text": .string(prompt + "\n\n" + label)]]
+        return images + [["type": "text", "text": .string(prompt + "\n\n" + label)]]
+    }
+
+    /// A picture from a page as a prompt block: any format iOS opens, at most 2048 px on its long
+    /// side, as JPEG. Camera photos are 12 MP and HEIC; the model needs neither.
+    nonisolated static func imageBlock(base64: String, index: Int) throws -> JSON {
+        guard let data = Data(base64Encoded: base64), data.count <= 50 << 20, let image = UIImage(data: data) else {
+            throw MiniAppSDKError("invalid-argument", "Image \(index + 1) is not a picture iOS can open.")
+        }
+        let longest = max(image.size.width * image.scale, image.size.height * image.scale)
+        let scale = min(1, 2048 / max(longest, 1))
+        let size = CGSize(width: (image.size.width * image.scale * scale).rounded(), height: (image.size.height * image.scale * scale).rounded())
+        let format = UIGraphicsImageRendererFormat.default()
+        format.scale = 1
+        format.opaque = true
+        let jpeg = UIGraphicsImageRenderer(size: size, format: format).jpegData(withCompressionQuality: 0.85) { context in
+            UIColor.white.setFill()
+            context.fill(CGRect(origin: .zero, size: size))
+            image.draw(in: CGRect(origin: .zero, size: size))
+        }
+        return ["type": "image", "mediaType": "image/jpeg", "data": .string(jpeg.base64EncodedString()), "name": .string("image-\(index + 1).jpg")]
+    }
+
+    /// The model and thinking level a Mini App asked for (`model`, `effort`, SDK 1.1), for this
+    /// session only: the engine's `session/selectModel` would save it as the default new sessions
+    /// start on, so it goes through `ios-host`'s route, which records it in the session alone.
+    struct ModelPick {
+        var model: String?
+        var effort: String?
+        var isEmpty: Bool { model == nil && effort == nil }
+    }
+
+    private func choose(_ choice: ModelPick, for session: String, in app: AppModel) async throws {
+        guard !choice.isEmpty else { return }
+        var body: [String: Any] = ["sessionId": session]
+        if let model = choice.model { body["model"] = model }
+        if let effort = choice.effort { body["effort"] = effort }
+        let client = app.client
+        var request = client.request(client.origin.appendingPathComponent("api/ios-host/session-model"))
+        request.httpMethod = "POST"
+        request.setValue("application/json", forHTTPHeaderField: "content-type")
+        request.httpBody = try JSONSerialization.data(withJSONObject: body)
+        request.timeoutInterval = 30
+        let (data, response) = try await client.session.data(for: request)
+        guard let status = (response as? HTTPURLResponse)?.statusCode, status != 200 else { return }
+        let error = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+        let detail = error?["error"] as? [String: Any]
+        throw MiniAppSDKError(detail?["kind"] as? String ?? "failed", detail?["message"] as? String ?? "The model could not be set (HTTP \(status)).")
+    }
+
+    /// `agent.models` (SDK 1.1): the models the user's connections offer, in the app's order, and
+    /// the default new sessions start on.
+    func models() async throws -> JSON {
+        let app = try await engine()
+        let value = try await app.client.call("session/modelCatalog")
+        var current: JSON = .null
+        if let provider = value["default"]["provider"].string, let model = value["default"]["model"].string {
+            current = ["model": .string("\(provider)/\(model)"), "effort": value["default"]["reasoningEffort"].string.map(JSON.string) ?? .null]
+        }
+        let models: [JSON] = ModelCatalog.groups(of: value).flatMap { group in
+            group.models.map { model -> JSON in
+                [
+                    "model": .string(model.id),
+                    "name": .string(model.name),
+                    "provider": .string(group.name),
+                    "efforts": .array(model.reasoningEfforts.map { ["id": .string($0.id), "name": .string($0.name)] }),
+                    "defaultEffort": model.defaultEffort.map(JSON.string) ?? .null,
+                ]
+            }
+        }
+        return ["default": current, "models": .array(models)]
     }
 
     /// `agent.start`: the message is with the agent; the page does not wait for the answer.
-    func start(_ prompt: String, from miniApp: MiniApp, session: String?) async throws -> String {
+    func start(_ prompt: String, from miniApp: MiniApp, session: String?, images: [JSON] = [], choice: ModelPick = ModelPick()) async throws -> String {
         let app = try await engine()
         let id = try await self.session(for: miniApp.id, continuing: session, in: app)
+        try await choose(choice, for: id, in: app)
         let model = SessionModel(sessionId: id, app: app)
-        try await model.prompt(content: content(prompt, from: miniApp), steer: false, requestId: PromptRequest.id(chat: "session", form: .app))
+        try await model.prompt(content: content(prompt, from: miniApp, images: images), steer: false, requestId: PromptRequest.id(chat: "session", form: .app))
         return id
     }
 
     /// `agent.run`: the message, then the answer once the turn is over. `progress` hears the
     /// answer's text so far as it streams.
-    func run(_ prompt: String, from miniApp: MiniApp, session: String?, progress: ((String, String) -> Void)?) async throws -> (session: String, reply: String) {
+    func run(_ prompt: String, from miniApp: MiniApp, session: String?, images: [JSON] = [], choice: ModelPick = ModelPick(), progress: ((String, String) -> Void)?) async throws -> (session: String, reply: String) {
         let app = try await engine()
         let id = try await self.session(for: miniApp.id, continuing: session, in: app)
+        try await choose(choice, for: id, in: app)
+        return try await follow(id, in: app, sending: content(prompt, from: miniApp, images: images), progress: progress)
+    }
+
+    /// `agent.reply` (SDK 1.1): the answer in one of this app's sessions, waiting for the turn when
+    /// one is going or the last message has not been answered yet. A page that closed while its
+    /// `agent.run` or `agent.start` was working picks the answer up again here.
+    func reply(in session: String, of miniApp: MiniApp, progress: ((String, String) -> Void)?) async throws -> (session: String, reply: String) {
+        let app = try await engine()
+        let id = try await self.session(for: miniApp.id, continuing: session, in: app)
+        return try await follow(id, in: app, sending: nil, progress: progress)
+    }
+
+    /// Waits for a turn in `id` to end, after sending `message` when there is one, and gives its answer.
+    private func follow(_ id: String, in app: AppModel, sending message: [JSON]?, progress: ((String, String) -> Void)?) async throws -> (session: String, reply: String) {
         let model = app.localSessions.acquire(id) { SessionModel(sessionId: id, app: app) }
         defer { app.localSessions.release(id) }
         // Followed live before the message goes: a turn that starts and ends while the stream is
@@ -129,7 +217,20 @@ final class MiniAppAgent {
 
         let key = UUID()
         defer { model.turnObservers[key] = nil }
-        let turn = Turn(skipping: model.running ? 1 : 0)
+        let turn: Turn
+        if message != nil {
+            turn = Turn(skipping: model.running ? 1 : 0)
+        } else {
+            // Nothing to send: the turn going now is the one, or the next when the last message
+            // has nothing after it yet (or has not shown up yet, just after `agent.start`). A turn
+            // that failed left a notice after it.
+            var waiting = model.items.isEmpty
+            if case .user? = model.items.last { waiting = true }
+            let running = model.running || (app.sessions[id]?.running ?? false)
+            guard running || waiting else { return (id, Self.finalText(of: model.items)) }
+            turn = Turn(skipping: 0)
+            turn.started = running
+        }
         let failed: Bool = try await withCheckedThrowingContinuation { continuation in
             turn.continuation = continuation
             model.turnObservers[key] = { signal in
@@ -155,11 +256,13 @@ final class MiniAppAgent {
                 }
             }
             Task {
-                do {
-                    try await model.prompt(content: content(prompt, from: miniApp), steer: false, requestId: PromptRequest.id(chat: "session", form: .app))
-                } catch {
-                    turn.settle(.failure(error))
-                    return
+                if let message {
+                    do {
+                        try await model.prompt(content: message, steer: false, requestId: PromptRequest.id(chat: "session", form: .app))
+                    } catch {
+                        turn.settle(.failure(error))
+                        return
+                    }
                 }
                 // A dropped stream loses the events in between: the list's running flag still says
                 // when the turn is over. Without having seen it start, only after a long quiet.
@@ -202,8 +305,10 @@ final class MiniAppAgent {
     }
 
     /// The answer of the last turn: its text after its last tool call (what it said once done).
+    /// Nothing when the last message has no answer: not the one to the message before.
     private static func finalText(of items: [TimelineItem]) -> String {
         for item in items.reversed() {
+            if case .user = item { return "" }
             guard case .assistant(_, let blocks, _, _) = item else { continue }
             let lastTool = blocks.lastIndex { if case .tool = $0 { true } else { false } } ?? -1
             // Models often open with a line break (after thinking): the page gets the words alone.

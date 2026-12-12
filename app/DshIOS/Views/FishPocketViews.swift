@@ -1,27 +1,6 @@
 import AuthenticationServices
 import SwiftUI
 
-/// What the Fish Pocket service sees, shown wherever signing in to it starts.
-struct FishPocketPrivacyNote: View {
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: "lock.fill").font(.caption)
-            Group {
-                if Edition.isMainland {
-                    Text("登录信息只发给 Fish Pocket 服务器，用来识别账号和记录积分。对话、语音和生图的内容经服务器交给模型服务方处理，你发出的消息文字还会经过内容安全审核。按照法律规定，服务器保存你发出的消息文字、生图提示词和访问日志 6 个月；模型的回复、图片、文件和录音不保存。详见隐私政策。")
-                } else {
-                    Text("登录信息只发给 Fish Pocket 服务器，用来识别账号和记录积分。对话、提示词和声音经服务器转给所用模型的服务商和火山引擎，你发出的消息文字还会送阿里云、腾讯云做内容安全审核。按安全评估的规定，服务器保存你发出的消息文字、生图提示词和访问日志 6 个月；模型的回复、图片、文件和录音不保存。详见隐私政策。")
-                }
-            }
-            .font(.footnote)
-            .fixedSize(horizontal: false, vertical: true)
-        }
-        .foregroundStyle(Palette.secondary)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-    }
-}
-
 /// 「我已阅读并同意《用户服务协议》《隐私政策》」 by the sign-in buttons of the mainland edition:
 /// unticked to start with, and signing in waits for it (`FishPocketAccount.signInConsentMissing`).
 struct SignInConsent: View {
@@ -72,12 +51,33 @@ struct SignInConsent: View {
     static var missing: String { String(localized: "请先阅读并勾选同意《用户服务协议》和《隐私政策》。") }
 }
 
-/// 探索 → 模型设置 → Fish Pocket 账号, and the sheet a conversation opens. One page on both sides of
-/// signing in: before, what credits are spent on and what they cost, with signing in at the
-/// bottom; after, the balance, the subscriptions and packs with one button that buys the chosen
-/// one, what credits are spent on, and the account. One balance pays for chat, images and speech.
-/// A subscription the account holds takes the place of the subscriptions on sale, with a way to
-/// manage it through the App Store.
+/// The mainland edition, where signing in or binding a number asks for what someone outside
+/// mainland China may not have: a line linking Fish Pocket Global's App Store page. The same line
+/// on the sign-in page and the binding page; nothing in the other edition.
+struct GlobalEditionNote: View {
+    @Environment(\.openURL) private var openURL
+
+    var body: some View {
+        if Edition.isMainland, let page = AppStoreApp.globalPage {
+            let global = Text("国际版 Fish Pocket Global").underline().foregroundStyle(Palette.ink)
+            Button { openURL(page) } label: {
+                Text("非中国大陆用户，请访问\(global)。")
+                    .foregroundStyle(Palette.secondary)
+                    .multilineTextAlignment(.center)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+            .font(.footnote)
+            .buttonStyle(.plain)
+        }
+    }
+}
+
+/// 探索 → 模型设置 → Fish Pocket 账号, and the sheet a conversation opens. Signed out it is only
+/// the way in: what the account is in a line, and signing in at the bottom; nothing about credits,
+/// what they cost or what they buy. Signed in (and right after signing in, in place), the balance,
+/// the subscriptions and packs with one button that buys the chosen one, what credits are spent
+/// on, and the account. One balance pays for chat, images and speech. A subscription the account
+/// holds takes the place of the subscriptions on sale, with a way to manage it through the App Store.
 struct FishPocketPage: View {
     /// Opened because a conversation ran out of credits: the page is then about buying more.
     var topUp = false
@@ -155,13 +155,9 @@ struct FishPocketPage: View {
                     if !topUp { accountCard }
                     if account.canPurchase { subscriptionTerms }
                 } else {
+                    // Halfway down what the buttons leave of the page.
                     FishPocketIntro()
-                    FishPocketUses(models: account.chatRates)
-                    plans
-                    packs
-                    FishPocketRules(subscriptions: subscriptionsInPlay)
-                    FishPocketPrivacyNote().padding(.horizontal, 4)
-                    subscriptionTerms
+                        .containerRelativeFrame(.vertical)
                 }
             }
             .frame(maxWidth: 520)
@@ -213,9 +209,18 @@ struct FishPocketPage: View {
         }
         .alert("注销账号", isPresented: $confirmingDelete) {
             Button("取消", role: .cancel) {}
+            // An auto-renewing subscription belongs to the Apple Account, not to this one: deleting
+            // the account does not stop it, so the mainland edition says so and offers the way to.
+            if Edition.isMainland {
+                Button("管理订阅") { managingSubscription = true }
+            }
             Button("注销", role: .destructive) { Task { await deleteAccount() } }
         } message: {
-            Text("注销后账号无法恢复，剩余积分将作废。")
+            if Edition.isMainland {
+                Text("注销后账号无法恢复，剩余积分将作废。订阅了自动续期的，请先在「管理订阅」里取消，否则注销后 App Store 仍会按期扣费。")
+            } else {
+                Text("注销后账号无法恢复，剩余积分将作废。")
+            }
         }
     }
 
@@ -266,7 +271,7 @@ struct FishPocketPage: View {
                     ForEach(account.packs) { pack in
                         FishPocketPackTile(
                             pack: pack,
-                            selected: account.signedIn ? chosenID == pack.id : nil
+                            selected: chosenID == pack.id
                         ) {
                             Haptics.tap()
                             withAnimation(.snappy) { selected = pack.id }
@@ -292,7 +297,7 @@ struct FishPocketPage: View {
                     ForEach(plansOnSale) { plan in
                         FishPocketPlanTile(
                             plan: plan,
-                            selected: account.signedIn ? chosenID == plan.id : nil
+                            selected: chosenID == plan.id
                         ) {
                             Haptics.tap()
                             withAnimation(.snappy) { selected = plan.id }
@@ -524,6 +529,8 @@ struct FishPocketPage: View {
                 .buttonStyle(.plain)
             }
             if account.offersInviteAtSignIn { SignInInviteCode() }
+            // The mainland edition links both in the box above, and the edition for everyone else.
+            if Edition.isMainland { GlobalEditionNote().padding(.top, 2) } else { legalLinks.padding(.top, 2) }
         }
     }
 
@@ -751,6 +758,8 @@ struct PhoneSignInSheet: View {
     @State private var sending = false
     @State private var signingIn = false
     @State private var failure: String?
+    /// The number the last code went to, said under the fields until it is edited.
+    @State private var sentTo: String?
     @State private var inviteUnfolded = false
     @State private var consentNudge = 0
     @FocusState private var focus: Field?
@@ -783,12 +792,7 @@ struct PhoneSignInSheet: View {
                             .keyboardType(.numberPad)
                             .textContentType(.oneTimeCode)
                             .focused($focus, equals: .code)
-                        TimelineView(.periodic(from: .now, by: 1)) { context in
-                            let wait = resendAt.map { Int($0.timeIntervalSince(context.date).rounded(.up)) } ?? 0
-                            Button(wait > 0 ? String(localized: "\(wait) 秒后重发") : String(localized: "获取验证码")) { Task { await send() } }
-                                .buttonStyle(.borderless)
-                                .disabled(e164 == nil || sending || wait > 0)
-                        }
+                        SendCodeButton(resendAt: resendAt, sending: sending, ready: e164 != nil) { Task { await send() } }
                     }
                     // The line under it starts at the row's edge, not at the button's title.
                     .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
@@ -801,7 +805,13 @@ struct PhoneSignInSheet: View {
                     }
                 } footer: {
                     VStack(alignment: .leading, spacing: 8) {
-                        if let failure { Text(failure).foregroundStyle(Palette.removed) } else { Text("目前只支持中国大陆手机号。") }
+                        if let failure {
+                            Text(failure).foregroundStyle(Palette.removed)
+                        } else if let sentTo {
+                            CodeSentNote(phone: sentTo)
+                        } else {
+                            Text("目前只支持中国大陆手机号。")
+                        }
                         if account.offersInviteAtSignIn, !showsInvite {
                             Button("有邀请码？") {
                                 inviteUnfolded = true
@@ -829,8 +839,6 @@ struct PhoneSignInSheet: View {
                             .textCase(nil)
                             .padding(.bottom, 4)
                     }
-                } footer: {
-                    FishPocketPrivacyNote().padding(.top, 12)
                 }
             }
             .groupedList()
@@ -838,6 +846,7 @@ struct PhoneSignInSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .closeButton(dismiss)
             .onAppear { focus = .phone }
+            .onChange(of: phone) { _, _ in if sentTo != nil, e164 != sentTo { sentTo = nil } }
             .onChange(of: account.signInAgreed) { _, agreed in
                 if agreed, failure == SignInConsent.missing { failure = nil }
             }
@@ -861,6 +870,8 @@ struct PhoneSignInSheet: View {
         defer { sending = false }
         do {
             resendAt = try await app.fishPocket.sendPhoneCode(e164)
+            sentTo = e164
+            Haptics.success()
             focus = .code
         } catch let error as FishPocketError {
             failure = error.message
@@ -886,7 +897,58 @@ struct PhoneSignInSheet: View {
     }
 }
 
+/// 「获取验证码」 beside the code field: a spinner while the code is on its way, then the seconds
+/// until another may be asked for.
+struct SendCodeButton: View {
+    let resendAt: Date?
+    let sending: Bool
+    /// A whole mainland number is typed.
+    let ready: Bool
+    let send: () -> Void
+
+    var body: some View {
+        if sending {
+            ProgressView().controlSize(.small)
+        } else {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let wait = resendAt.map { Int($0.timeIntervalSince(context.date).rounded(.up)) } ?? 0
+                Button(Self.title(wait: wait), action: send)
+                    .buttonStyle(.borderless)
+                    .disabled(!ready || wait > 0)
+                    .monospacedDigit()
+            }
+        }
+    }
+}
+
+extension SendCodeButton {
+    /// A minute's wait in seconds; longer ones (a day's codes used up) in minutes or hours, rounded up.
+    static func title(wait: Int) -> String {
+        if wait <= 0 { return String(localized: "获取验证码") }
+        if wait <= 60 { return String(localized: "\(wait) 秒后重发") }
+        if wait <= 3600 { return String(localized: "\((wait + 59) / 60) 分钟后重发") }
+        return String(localized: "\((wait + 3599) / 3600) 小时后重发")
+    }
+}
+
+/// Under the number once a code went to it, so sending is seen to have worked.
+struct CodeSentNote: View {
+    /// E.164, +86 and 11 digits.
+    let phone: String
+
+    var body: some View {
+        Text("验证码已发送至 \(MainlandPhone.display(phone))").foregroundStyle(Palette.ink)
+    }
+}
+
 enum MainlandPhone {
+    /// An E.164 mainland number as people write it: 138 0013 8000.
+    static func display(_ e164: String) -> String {
+        let local = Array(e164.hasPrefix("+86") ? e164.dropFirst(3) : Substring(e164))
+        guard local.count == 11 else { return e164 }
+        return "\(String(local[0..<3])) \(String(local[3..<7])) \(String(local[7..<11]))"
+    }
+
     /// E.164 for an 11-digit mainland number, as typed with or without +86.
     static func e164(_ typed: String) -> String? {
         let digits = typed.filter(\.isNumber)
@@ -901,13 +963,14 @@ enum MainlandPhone {
 struct PhoneBindingSheet: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
-    @Environment(\.openURL) private var openURL
     @State private var phone = ""
     @State private var code = ""
     @State private var resendAt: Date?
     @State private var sending = false
     @State private var binding = false
     @State private var failure: String?
+    /// The number the last code went to, said under the fields until it is edited.
+    @State private var sentTo: String?
     @FocusState private var focus: Field?
 
     enum Field { case phone, code }
@@ -933,12 +996,7 @@ struct PhoneBindingSheet: View {
                             .keyboardType(.numberPad)
                             .textContentType(.oneTimeCode)
                             .focused($focus, equals: .code)
-                        TimelineView(.periodic(from: .now, by: 1)) { context in
-                            let wait = resendAt.map { Int($0.timeIntervalSince(context.date).rounded(.up)) } ?? 0
-                            Button(wait > 0 ? String(localized: "\(wait) 秒后重发") : String(localized: "获取验证码")) { Task { await send() } }
-                                .buttonStyle(.borderless)
-                                .disabled(e164 == nil || sending || wait > 0)
-                        }
+                        SendCodeButton(resendAt: resendAt, sending: sending, ready: e164 != nil) { Task { await send() } }
                     }
                     .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                 } header: {
@@ -946,7 +1004,7 @@ struct PhoneBindingSheet: View {
                         if let current {
                             Text("现在绑定的是 \(current)。新号码验证通过后，原来的号码随即解除绑定。")
                         } else {
-                            Text("按照国家有关规定，用 Fish Pocket 积分对话、生图和语音之前，需要先绑定一个中国大陆手机号。")
+                            Text("按照国家有关规定，使用生成式人工智能服务需要绑定手机号。")
                         }
                     }
                     .font(.subheadline)
@@ -955,7 +1013,11 @@ struct PhoneBindingSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.bottom, 4)
                 } footer: {
-                    if let failure { Text(failure).foregroundStyle(Palette.removed) } else { Text("一个手机号只能绑定一个 Fish Pocket 账号。") }
+                    if let failure {
+                        Text(failure).foregroundStyle(Palette.removed)
+                    } else if let sentTo {
+                        CodeSentNote(phone: sentTo)
+                    }
                 }
                 .groupedRow()
                 Section {
@@ -977,18 +1039,7 @@ struct PhoneBindingSheet: View {
                                 .frame(minHeight: 32)
                         }
                         // Whoever is asked for a mainland number may not have one: the edition that does not ask.
-                        if current == nil, Edition.isMainland, let page = AppStoreApp.globalPage {
-                            let global = Text("国际版 Fish Pocket Global").underline().foregroundStyle(Palette.ink)
-                            Button { openURL(page) } label: {
-                                Text("非中国大陆用户，请访问\(global)。")
-                                    .foregroundStyle(Palette.secondary)
-                                    .multilineTextAlignment(.center)
-                                    .fixedSize(horizontal: false, vertical: true)
-                            }
-                            .font(.footnote)
-                            .buttonStyle(.plain)
-                            .padding(.top, 10)
-                        }
+                        if current == nil { GlobalEditionNote().padding(.top, 10) }
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.top, 12)
@@ -999,6 +1050,7 @@ struct PhoneBindingSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .closeButton(dismiss)
             .onAppear { focus = .phone }
+            .onChange(of: phone) { _, _ in if sentTo != nil, e164 != sentTo { sentTo = nil } }
         }
         .presentationDetents([.large])
     }
@@ -1010,6 +1062,8 @@ struct PhoneBindingSheet: View {
         defer { sending = false }
         do {
             resendAt = try await app.fishPocket.sendBindCode(e164)
+            sentTo = e164
+            Haptics.success()
             focus = .code
         } catch {
             failure = Self.message(error)
@@ -1057,7 +1111,7 @@ struct FishPocketPhoneNotice: View {
     var body: some View {
         HStack(spacing: 12) {
             CardIconTile(systemImage: "iphone")
-            Text("绑定手机号后，才能用 Fish Pocket 积分对话、生图和语音。")
+            Text("按照国家有关规定，使用生成式人工智能服务需要绑定手机号。")
                 .font(.subheadline)
                 .foregroundStyle(Palette.ink)
                 .fixedSize(horizontal: false, vertical: true)
@@ -1072,7 +1126,7 @@ struct FishPocketPhoneNotice: View {
     }
 }
 
-/// Before signing in: what this is, under the app's own icon.
+/// Before signing in: what this is, under the app's own icon; the whole of the page then.
 struct FishPocketIntro: View {
     var body: some View {
         VStack(spacing: 0) {
@@ -1083,7 +1137,7 @@ struct FishPocketIntro: View {
                 .foregroundStyle(Palette.ink)
                 .accessibilityAddTraits(.isHeader)
                 .padding(.top, 16)
-            Text("不用 API Key，也不用别家的账号。一份积分，对话、生图、语音都能用。")
+            Text("不用 API Key，也不用别家的账号。一个账号，对话、生图、语音都能用。")
                 .font(.subheadline)
                 .foregroundStyle(Palette.secondary)
                 .multilineTextAlignment(.center)

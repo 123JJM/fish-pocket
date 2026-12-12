@@ -298,6 +298,17 @@ h2, p, ol { margin: 0; padding: 0; }
   transition: transform 0.18s var(--spring);
 }
 .again:active { transform: scale(0.96); }
+.keep {
+  width: 100%;
+  min-height: 46px;
+  margin-top: 8px;
+  border-radius: 16px;
+  color: var(--coral-deep);
+  font-size: 16px;
+  font-weight: 700;
+}
+.keep:disabled { color: var(--muted); }
+.keep:active { opacity: 0.7; }
 
 @keyframes deal { from { opacity: 0; transform: translateY(26px) scale(0.8) rotate(-4deg); } }
 @keyframes pop { 45% { transform: scale(1.1); } }

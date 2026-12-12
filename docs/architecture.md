@@ -15,7 +15,7 @@ Fish Pocket 是一个 App 进程，里面分三层：上层是我们自己写的
 | 层 | 是什么 | 主要目录 |
 |---|---|---|
 | 上层 · App | SwiftUI 界面，以及 App 自己做的事：Mini Apps、内置浏览器、语音、远程控制、小组件、手表、Siri、分享扩展、Fish Pocket 账号。通过引擎的 HTTP 接口用引擎，和官方网页版用的是同一套接口；不少功能完全不经过引擎。 | `app/` |
-| 中层 · DSH 引擎和插件 | 官方 DSH 原样运行，源码一行不改，只用 `engine/ios.patch.yml` 关掉或换掉个别条目。插件分四类：官方插件、我们写的 iOS 插件、内置的第三方插件（DS Bot、生图）、用户从插件市场装的。 | `engine/`（入口、补丁、我们的插件和 skill） |
+| 中层 · DSH 引擎和插件 | 官方 DSH 原样运行，源码一行不改，只用 `engine/ios.patch.yml` 关掉或换掉个别条目。插件分四类：官方插件、我们写的 iOS 插件、内置的第三方插件（DS Bot、生图、永久删除会话）、用户从插件市场装的。 | `engine/`（入口、补丁、我们的插件和 skill） |
 | 底层 · iOS 兼容层 | 让 DSH 以为自己在一台普通的 Unix 机器上：命令、「进程」、文件路径、原生模块都有。iOS 不允许起子进程、不允许运行下载的二进制，所以全部在 App 进程里实现。 | `engine/runtime/`、`engine/shims/`、`native/`；`engine/plugins/subprocess-ios` 和 `sandbox-ios` 虽然是插件，作用是把底层接到 DSH 的服务接缝上，也算这一层 |
 
 ## 内嵌 CLI 和本机桥：都在底层

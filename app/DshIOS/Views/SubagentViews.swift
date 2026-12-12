@@ -12,37 +12,43 @@ struct SubagentSwitcher: View {
         let ancestors = chain.dropLast()
         let siblings = ancestors.last.map { app.subagentEntries(of: $0) } ?? []
         let children = app.subagentEntries(of: sessionId)
-        Menu {
-            if !ancestors.isEmpty {
-                Section("上级") {
-                    ForEach(Array(ancestors), id: \.self) { id in
-                        Button(app.lineageTitle(of: id)) { app.open(session: id) }
+        BarTitleRoom { capsule } content: { room in
+            Menu {
+                if !ancestors.isEmpty {
+                    Section("上级") {
+                        ForEach(Array(ancestors), id: \.self) { id in
+                            Button(app.lineageTitle(of: id)) { app.open(session: id) }
+                        }
                     }
                 }
-            }
-            if siblings.count > 1 || siblings.first?["id"].string != sessionId {
-                Section("同级子智能体") { entries(siblings) }
-            }
-            if !children.isEmpty {
-                Section("下级子智能体") { entries(children) }
-            }
-        } label: {
-            VStack(spacing: 0) {
-                HStack(spacing: 6) {
-                    Text(app.lineageTitle(of: sessionId)).font(.callout.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
-                    Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Palette.secondary)
+                if siblings.count > 1 || siblings.first?["id"].string != sessionId {
+                    Section("同级子智能体") { entries(siblings) }
                 }
-                AIContentLabel()
+                if !children.isEmpty {
+                    Section("下级子智能体") { entries(children) }
+                }
+            } label: {
+                capsule.frame(maxWidth: room)
             }
-            .padding(.horizontal, 12)
-            .frame(minHeight: 44)
-            .contentShape(Capsule())
-            .barTitleGlass()
+            .accessibilityLabel(Text("切换子智能体：\(app.lineageTitle(of: sessionId))"))
         }
-        .accessibilityLabel(Text("切换子智能体：\(app.lineageTitle(of: sessionId))"))
         .task {
             for id in ancestors { await app.refreshProjections(of: id) }
         }
+    }
+
+    private var capsule: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 6) {
+                Text(app.lineageTitle(of: sessionId)).font(.callout.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
+                Image(systemName: "chevron.up.chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Palette.secondary)
+            }
+            AIContentLabel()
+        }
+        .padding(.horizontal, 12)
+        .frame(minHeight: 44)
+        .contentShape(Capsule())
+        .barTitleGlass()
     }
 
     @ViewBuilder

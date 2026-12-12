@@ -83,6 +83,98 @@ struct DeviceOutcome: Hashable {
     }
 
     static func key(_ callId: String, _ index: Int) -> String { "\(callId)#\(index)" }
+
+    /// The refusals a conversation's agent is still waiting on, in its order. A refused agent is told
+    /// to stop and not run the capability again until the user says it is fixed (refusals.mjs), and
+    /// a card's 「继续」 is how the user says it. So a refusal waits past the turns that 「继续」 began,
+    /// until one speaks for it or the agent runs that capability again. Anything else the user or an
+    /// automation sends ends the wait for all of them: the conversation went on to something else,
+    /// and a later 「继续」 bringing up an old refusal would set the agent back on what was left.
+    /// - Parameter naming: a capability's name, as 「继续」 says it.
+    static func waiting(in steps: [DeviceStep], naming: (String) -> String) -> [DeviceRefusal] {
+        var waiting: [DeviceRefusal] = []
+        for step in steps {
+            switch step {
+            case .work(let calls):
+                for (callId, outcomes) in calls {
+                    for (index, outcome) in outcomes.enumerated() where !outcome.isConnectorOffer {
+                        // Run again, refused or not: an earlier refusal of it is past.
+                        waiting.removeAll { $0.capability == outcome.capability }
+                        if let kind = outcome.refused {
+                            waiting.append(DeviceRefusal(key: key(callId, index), capability: outcome.capability, kind: kind))
+                        }
+                    }
+                }
+            case .said(let text):
+                let answered = text.flatMap { DeviceContinue.answered(by: $0, among: waiting, naming: naming) } ?? []
+                waiting.removeAll { answered.isEmpty || answered.contains($0.key) }
+            }
+        }
+        return waiting
+    }
+}
+
+/// What a conversation did, as far as its refusals go: the native commands of a reply, or what the
+/// user or an automation sent (the text the user sent, nil for anything else).
+enum DeviceStep {
+    case work([(callId: String, outcomes: [DeviceOutcome])])
+    case said(String?)
+}
+
+/// A refusal card: which outcome it is (`DeviceOutcome.key`) and what it is about.
+struct DeviceRefusal: Hashable {
+    let key: String
+    let capability: String
+    /// As `DeviceOutcome.refused`.
+    let kind: String
+    /// What fixes it is the capability's write setting, not switching it on.
+    var writable: Bool { kind == "read-only" }
+}
+
+/// The 「继续」 for the refusals the agent is waiting on (`DeviceOutcome.waiting`). The user may fix
+/// several before going on, so one 「继续」 speaks for all that are fixed and the agent tries each
+/// again: the last fixed card offers it, the others fixed are a line saying so.
+struct DeviceContinue: Equatable {
+    /// The card that offers it.
+    let host: String
+    /// Capabilities switched on, in the conversation's order.
+    let switchedOn: [String]
+    /// Capabilities that may change things now.
+    let writable: [String]
+
+    /// Nil while none of the refusals is fixed.
+    init?(_ refusals: [DeviceRefusal], fixed: (DeviceRefusal) -> Bool) {
+        let ready = refusals.filter(fixed)
+        guard let last = ready.last else { return nil }
+        host = last.key
+        switchedOn = ready.filter { !$0.writable }.map(\.capability)
+        writable = ready.filter(\.writable).map(\.capability)
+    }
+
+    /// What 「继续」 sends: each capability it speaks for by name, so the agent tries them all again.
+    func message(naming: (String) -> String) -> String {
+        let on = switchedOn.map(naming).formatted(.list(type: .and))
+        let changes = writable.map(naming).formatted(.list(type: .and))
+        switch (switchedOn.count, writable.count) {
+        case (1, 0): return String(localized: "\(on)已开启，继续。")
+        case (_, 0): return String(localized: "\(on)都已开启，继续。")
+        case (0, 1): return String(localized: "\(changes)可以修改了，继续。")
+        case (0, _): return String(localized: "\(changes)都可以修改了，继续。")
+        default:
+            let first = switchedOn.count == 1 ? String(localized: "\(on)已开启") : String(localized: "\(on)都已开启")
+            let second = writable.count == 1 ? String(localized: "\(changes)可以修改了") : String(localized: "\(changes)都可以修改了")
+            return String(localized: "\(first)，\(second)，继续。")
+        }
+    }
+
+    /// The refusals a message the user sent spoke for, when it is what 「继续」 sends for some of
+    /// `waiting`; empty when it is anything else. Told by the words alone: the message keeps no
+    /// mark of having come from a card.
+    static func answered(by text: String, among waiting: [DeviceRefusal], naming: (String) -> String) -> Set<String> {
+        let named = waiting.filter { text.contains(naming($0.capability)) }
+        guard let going = DeviceContinue(named, fixed: { _ in true }), going.message(naming: naming) == text else { return [] }
+        return Set(named.map(\.key))
+    }
 }
 
 /// A point a card showed with a name: a place a search found, or where the phone was (`name` nil).

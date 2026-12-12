@@ -10,6 +10,10 @@ const PICK_KEY = 'days.front';
 const COLORS = ['#4F6BFF', '#FF6B4A', '#F59E0B', '#10B981', '#8B5CF6', '#0EA5B7'];
 const DAY = 86400000;
 
+/// The phone's side of the app, where Fish Pocket offers it: nothing happens elsewhere.
+const fp = window.fishpocket;
+const can = (method) => !!(fp && fp.canUse && fp.canUse(method));
+
 const today = () => {
   const now = new Date();
   return new Date(now.getFullYear(), now.getMonth(), now.getDate());
@@ -267,7 +271,42 @@ function Editor({ event, onSave, onRemove, onClose }) {
   const [shown, setShown] = useState(false);
   const [pull, setPull] = useState(0);
   const [sure, setSure] = useState(false);
+  const [found, setFound] = useState(null);
+  const [note, setNote] = useState('');
   const grab = useRef(null);
+
+  // 从日历里挑: the year ahead in the user's calendars, one row per event.
+  const browse = async () => {
+    setNote('');
+    try {
+      const from = today();
+      const list = await fp.calendar.getEvents({ from, to: new Date(from.getTime() + 366 * DAY) });
+      const seen = new Set();
+      const rows = list
+        .map((item) => ({ title: (item.title || '').trim(), date: iso(new Date(item.start)) }))
+        .filter((item) => item.title && !seen.has(item.title + item.date) && seen.add(item.title + item.date));
+      setFound(rows);
+      if (!rows.length) setNote(t.calendarEmpty);
+    } catch (error) {
+      setNote(error && error.code === 'denied' ? t.calendarDenied : t.calendarFailed);
+    }
+  };
+  const take = (item) => {
+    play('swap');
+    setTitle(item.title.slice(0, 30));
+    setDate(item.date);
+    setFound(null);
+  };
+  // 加到日历: the day as an all-day event, in the system's editor.
+  const file = async () => {
+    setNote('');
+    try {
+      const added = await fp.calendar.addEvent({ title: title.trim() || event.title, start: parse(date), allDay: true });
+      if (added) setNote(t.filed);
+    } catch (error) {
+      setNote(t.calendarFailed);
+    }
+  };
 
   useEffect(() => {
     play('open');
@@ -347,6 +386,25 @@ function Editor({ event, onSave, onRemove, onClose }) {
             <input type="date" value={date} onChange={(e) => setDate(e.target.value)} required />
           </label>
         </div>
+
+        {isNew && can('calendar.getEvents') && (
+          found && found.length ? (
+            <div className="group found">
+              {found.map((item) => (
+                <button type="button" key={item.title + item.date} className="found-row" onClick={() => take(item)}>
+                  <span>{item.title}</span>
+                  <i>{longDate.format(parse(item.date))}</i>
+                </button>
+              ))}
+            </div>
+          ) : (
+            <button type="button" className="calendar-link" onClick={browse}>{t.fromCalendar}</button>
+          )
+        )}
+        {!isNew && can('calendar.addEvent') && (
+          <button type="button" className="calendar-link" onClick={file}>{t.addToCalendar}</button>
+        )}
+        {note && <p className="calendar-note">{note}</p>}
 
         {!isNew && (
           <button type="button" className={`remove${sure ? ' sure' : ''}`} onClick={() => {

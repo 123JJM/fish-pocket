@@ -42,19 +42,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as PiAi from '@deepseek-ai/dsh-llm-pi-ai';
 import { INPUT_HEADER, InputNotes, inputMarks } from './input-marks.mjs';
-import { ownKeyGuard } from './own-keys.mjs';
 
 export const name = 'fish-pocket';
 export const inject = ['llm'];
 
 export const ROUTE = 'fish-pocket';
 export const KEY_REF = 'FISH_POCKET_RUNTIME_KEY';
-/** FISH_POCKET_EDITION of the mainland edition (the app's DSH_EDITION). */
-export const MAINLAND_EDITION = 'cn';
-/** dsh-image-gen's settings namespace. */
-const IMAGE_SETTINGS = 'image-gen';
-/** Where the hashes of runtime keys the review accepted are kept (own-keys.mjs). */
-const REVIEW_FILE = 'own-key-review.json';
 export const CLIENT_BUNDLE_HEADER = 'x-client-bundle';
 
 /** How long a listing serves before the route reads it again. */
@@ -320,24 +313,6 @@ export function apply(ctx) {
   });
 
   PiAi.apply(routeOnly(ctx, wrap, headers), { providers: { get: () => providers } });
-
-  // The mainland edition's own-key lines need a signed-in account and go through
-  // the service's review first (own-keys.mjs). Builds without the service have
-  // no account to sign in with, and other editions are not held to it.
-  if (process.env.FISH_POCKET_EDITION === MAINLAND_EDITION && origin) {
-    const guard = ownKeyGuard({
-      origin,
-      bundle,
-      notes,
-      keyOf: async () => (await ctx.get('credentials')?.resolve(KEY_REF))?.value,
-      attachments: { readImageRequest: (...args) => ctx.get('attachments').readImageRequest(...args) },
-      imageSettings: () => ctx.get('settings')?.describe({ redactSecrets: true }).find((entry) => entry.ns === IMAGE_SETTINGS)?.value,
-      keptFile: process.env.DSH_IOS_DATA ? path.join(process.env.DSH_IOS_DATA, REVIEW_FILE) : undefined,
-      logger: ctx.logger,
-    });
-    ctx.on('llm/stream', (options, next) => guard.stream(options, next));
-    ctx.on('tools/execute', (exec, next) => guard.tool(exec, next));
-  }
 }
 
 /** `stream`, each step of it run with `store` in `storage` (nothing when there is none). */

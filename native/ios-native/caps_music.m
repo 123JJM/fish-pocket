@@ -1,11 +1,14 @@
-// music: search the user's own music library, and drive the Music app's player.
+// music: search the user's own music library and the Apple Music catalogue, and
+// drive the Music app's player.
 //
-// **The library, not the catalogue.** `MPMediaQuery` answers from what is in the
-// user's library — what they bought, synced, or added from Apple Music — and
-// from nothing else. Searching the Apple Music catalogue is MusicKit, which is
-// Swift-only and needs its own app service and a developer token; that is a
-// different capability and it is not this one. So "play any song" is a promise
-// this file cannot keep, and the tool description says so before a model makes it.
+// **Two sources, kept apart.** `search`, `playlists` and `play` are the library:
+// `MPMediaQuery` answers from what the user bought, synced, or added from Apple
+// Music, and from nothing else. `catalog`, `charts` and `play-catalog` are the
+// Apple Music catalogue, through MusicKit — Swift-only, so it sits behind
+// DshMusicBridge.h. Their ids are different things (a library persistent id is
+// not a catalogue id), so the two are never mixed in one call. Searching the
+// catalogue needs no subscription; playing from it does, and `play-catalog`
+// says so rather than starting nothing.
 //
 // **Why the system player.** `systemMusicPlayer` is the Music app's own player:
 // "what is playing" and "skip this" are then about what the user is actually
@@ -20,8 +23,10 @@
 // exist or — worse — does. They cross as decimal strings in both directions, and
 // a number is refused rather than converted.
 #import "dsh_ios_native.h"
+#import "DshMusicBridge.h"
 #import "DshNativeBridge.h"
 #import <MediaPlayer/MediaPlayer.h>
+#import <UIKit/UIKit.h>
 
 /// A common word matches thousands of titles and the reply crosses into JS as
 /// one JSON string. These bound the size of the reply, not which matches are
@@ -60,7 +65,7 @@ static NSString *const kRestrictedMessage =
 static NSString *const kNotEnabledMessage =
     DSH_REFUSED("off") @"the user has not switched music access on for this app yet. Nothing was read or played. Tell "
      "them they can turn it on themselves under Device capabilities in Connectors on the app's Explore "
-     "tab (in the sidebar on an iPad before iOS 18) — only they can grant it, and iOS asks once per app, so the app will not ask on its own.";
+     "tab — only they can grant it, and iOS asks once per app, so the app will not ask on its own.";
 
 static NSString *const kPrepareTimeoutMessage =
     @"the Music app did not report the queue ready within 20 seconds, so this app stopped waiting "
@@ -221,6 +226,51 @@ static NSDictionary *collection_json(NSString *kind, MPMediaItemCollection *coll
   };
 }
 
+#pragma mark - Artwork
+
+/// The largest side `artwork` may ask for. A page shows covers at thumbnail and
+/// now-playing sizes; past this the reply grows faster than the picture improves.
+static const NSInteger kMaxArtwork = 1000;
+
+/// `artwork`, the side in pixels a caller wants covers at, or 0 for none. Only a
+/// page asks (a Mini App): to an agent a picture in the text is tokens it cannot see.
+static BOOL read_artwork(NSDictionary *args, NSInteger *side, NSString **error) {
+  id value = args[@"artwork"];
+  if (value == nil || value == NSNull.null) { *side = 0; return YES; }
+  if (![value isKindOfClass:NSNumber.class] || [value integerValue] < 0 || [value integerValue] > kMaxArtwork) {
+    *error = [NSString stringWithFormat:@"'artwork' must be a size in pixels from 0 to %ld", (long)kMaxArtwork];
+    return NO;
+  }
+  *side = [value integerValue];
+  return YES;
+}
+
+/// `json` with the cover as a JPEG data URL under `artwork` (null when there is
+/// none). The library's artwork is an image on the phone, not a link, so it has
+/// to travel as data. Drawn at scale 1 so `side` is pixels, whatever the screen.
+static NSDictionary *with_artwork(NSDictionary *json, MPMediaItemArtwork *artwork, NSInteger side) {
+  if (side <= 0) return json;
+  NSMutableDictionary *result = [json mutableCopy];
+  result[@"artwork"] = NSNull.null;
+  UIImage *image = [artwork imageWithSize:CGSizeMake(side, side)];
+  if (image != nil && image.size.width > 0 && image.size.height > 0) {
+    CGFloat scale = MIN(1, side / MAX(image.size.width, image.size.height));
+    CGSize size = CGSizeMake(round(image.size.width * scale), round(image.size.height * scale));
+    UIGraphicsImageRendererFormat *format = [UIGraphicsImageRendererFormat preferredFormat];
+    format.scale = 1;
+    format.opaque = YES;
+    UIImage *drawn = [[[UIGraphicsImageRenderer alloc] initWithSize:size format:format]
+                      imageWithActions:^(UIGraphicsImageRendererContext *context) {
+      [image drawInRect:CGRectMake(0, 0, size.width, size.height)];
+    }];
+    NSData *jpeg = UIImageJPEGRepresentation(drawn, 0.8);
+    if (jpeg.length > 0) {
+      result[@"artwork"] = [@"data:image/jpeg;base64," stringByAppendingString:[jpeg base64EncodedStringWithOptions:0]];
+    }
+  }
+  return result;
+}
+
 #pragma mark - Reading the library
 
 static void search_library(NSDictionary *args, DshNativeReply reply) {
@@ -243,6 +293,12 @@ static void search_library(NSDictionary *args, DshNativeReply reply) {
     }
     wanted = MIN((NSUInteger)limit.integerValue, kMaxSearchLimit);
   }
+  NSInteger artwork = 0;
+  NSString *invalid = nil;
+  if (!read_artwork(args, &artwork, &invalid)) {
+    reply(nil, invalid);
+    return;
+  }
   NSString *refusal = authorization_refusal();
   if (refusal != nil) {
     reply(nil, refusal);
@@ -262,7 +318,9 @@ static void search_library(NSDictionary *args, DshNativeReply reply) {
     // meant is for the caller to say, with the whole list in front of it (§4.5).
     NSMutableArray *results = [NSMutableArray arrayWithCapacity:MIN(found.count, wanted)];
     for (NSUInteger i = 0; i < found.count && results.count < wanted; i++) {
-      [results addObject:songs ? song_json(found[i]) : collection_json(kind, found[i])];
+      MPMediaItem *cover = songs ? found[i] : ((MPMediaItemCollection *)found[i]).representativeItem;
+      NSDictionary *json = songs ? song_json(found[i]) : collection_json(kind, found[i]);
+      [results addObject:with_artwork(json, cover.artwork, artwork)];
     }
     NSString *shown = needle.length > 40 ? [[needle substringToIndex:40] stringByAppendingString:@"…"] : needle;
     reply(@{
@@ -279,7 +337,13 @@ static void search_library(NSDictionary *args, DshNativeReply reply) {
   });
 }
 
-static void list_playlists(DshNativeReply reply) {
+static void list_playlists(NSDictionary *args, DshNativeReply reply) {
+  NSInteger artwork = 0;
+  NSString *invalid = nil;
+  if (!read_artwork(args, &artwork, &invalid)) {
+    reply(nil, invalid);
+    return;
+  }
   NSString *refusal = authorization_refusal();
   if (refusal != nil) {
     reply(nil, refusal);
@@ -292,7 +356,8 @@ static void list_playlists(DshNativeReply reply) {
     NSArray<MPMediaItemCollection *> *found = [MPMediaQuery playlistsQuery].collections;
     NSMutableArray *playlists = [NSMutableArray arrayWithCapacity:MIN(found.count, kMaxPlaylists)];
     for (NSUInteger i = 0; i < found.count && playlists.count < kMaxPlaylists; i++) {
-      [playlists addObject:collection_json(@"playlist", found[i])];
+      [playlists addObject:with_artwork(collection_json(@"playlist", found[i]),
+                                        found[i].representativeItem.artwork, artwork)];
     }
     reply(@{
       @"playlists": playlists,
@@ -315,7 +380,13 @@ static NSString *state_name(MPMusicPlaybackState state) {
   }
 }
 
-static void now_playing(DshNativeReply reply) {
+static void now_playing(NSDictionary *args, DshNativeReply reply) {
+  NSInteger artwork = 0;
+  NSString *invalid = nil;
+  if (!read_artwork(args, &artwork, &invalid)) {
+    reply(nil, invalid);
+    return;
+  }
   NSString *refusal = authorization_refusal();
   if (refusal != nil) {
     reply(nil, refusal);
@@ -332,7 +403,7 @@ static void now_playing(DshNativeReply reply) {
       // unguarded read would turn "what is playing" into a crash.
       NSTimeInterval position = player.currentPlaybackTime;
       json[@"position"] = isfinite(position) ? @(position) : NSNull.null;
-      current = json;
+      current = with_artwork(json, item.artwork, artwork);
     }
     reply(@{
       @"state": state_name(player.playbackState),
@@ -522,6 +593,8 @@ static void start_queue(DshMusicQueue *queue, NSNumber *shuffle, DshNativeReply 
             return;
           }
           [player play];
+          // The app's 正在播放 (NowPlaying.swift) shows what Fish Pocket put on, not the Music app's own.
+          [NSNotificationCenter.defaultCenter postNotificationName:@"DshMusicStarted" object:nil];
           NSMutableDictionary *result = [@{
             @"action": DshNativeActionSaved,
             @"played": @YES,
@@ -621,6 +694,7 @@ static void play(NSDictionary *args, DshNativeReply reply) {
         reply(result, error);
         return;
       }
+      [NSNotificationCenter.defaultCenter postNotificationName:@"DshMusicStarted" object:nil];
       NSMutableDictionary *resumed = [result mutableCopy];
       resumed[@"kind"] = @"resume";
       reply(resumed, nil);
@@ -645,7 +719,20 @@ static void play(NSDictionary *args, DshNativeReply reply) {
   });
 }
 
-static void transport(NSString *op, DshNativeReply reply) {
+/// What "previous" does with `restart` set, as the Music app's own back button:
+/// a few seconds into a song, or on the first in the queue, back to its start;
+/// otherwise the song before. Reads the player as the button is pressed.
+static void step_back(MPMusicPlayerController *player) {
+  NSTimeInterval at = player.currentPlaybackTime;
+  BOOL first = player.indexOfNowPlayingItem == 0;
+  if ((isfinite(at) && at > 3) || first) {
+    [player skipToBeginning];
+  } else {
+    [player skipToPreviousItem];
+  }
+}
+
+static void transport(NSString *op, NSDictionary *args, DshNativeReply reply) {
   NSString *refusal = authorization_refusal();
   if (refusal != nil) {
     reply(nil, refusal);
@@ -656,20 +743,323 @@ static void transport(NSString *op, DshNativeReply reply) {
   } else if ([op isEqualToString:@"next"]) {
     send_command(op, @"skipped", @"from", reply, ^(MPMusicPlayerController *player) { [player skipToNextItem]; });
   } else {
-    // Not `skipToBeginning`: "previous" asked for the song before this one, and
-    // restarting the current one is a different request with the same sound for
-    // the first second.
-    send_command(op, @"skipped", @"from", reply, ^(MPMusicPlayerController *player) { [player skipToPreviousItem]; });
+    // Not `skipToBeginning` by default: the agent's "previous" asked for the song
+    // before this one, and restarting the current one is a different request
+    // with the same sound for the first second. A page's back button asks for
+    // `restart` instead: there, a press that leaves the song where it is (the
+    // first in the queue) reads as a broken button.
+    BOOL restart = [args[@"restart"] isKindOfClass:NSNumber.class] && [args[@"restart"] boolValue];
+    send_command(op, @"skipped", @"from", reply, ^(MPMusicPlayerController *player) {
+      if (restart) step_back(player); else [player skipToPreviousItem];
+    });
   }
 }
 
+#pragma mark - The Apple Music catalogue
+
+NSString *const DshMusicCatalogErrorDomain = @"DshMusicCatalog";
+
+/// Each type MusicKit's search pages by. Its own limit per request is 25.
+static const NSInteger kDefaultCatalogLimit = 10;
+static const NSInteger kMaxCatalogLimit = 25;
+
+/// A list of catalogue songs is one request, and MusicKit takes up to this many ids at once.
+static const NSUInteger kMaxCatalogSongs = 100;
+
+static NSString *const kNoCatalogProviderMessage =
+    @"the app has not registered its Apple Music service, so the catalogue was not searched";
+
+static NSString *const kCatalogNotEnabledMessage =
+    DSH_REFUSED("unavailable") @"the Apple Music catalogue is not enabled for this build of the app: Apple would not "
+     "issue it a MusicKit token. That is a setup step on the developer's side — nothing the user can switch "
+     "on, and retrying will not help. Their own library (`search`, `playlists`, `play`) still works";
+
+static NSString *const kCatalogNotSignedInMessage =
+    DSH_REFUSED("signed-out") @"no Apple Account is signed in for media on this device, so the Apple Music catalogue "
+     "cannot be reached. The user can sign in under Settings > [their name] > Media & Purchases";
+
+static NSString *const kCatalogPrivacyMessage =
+    DSH_REFUSED("privacy") @"the user has not yet accepted Apple Music's privacy notice on this device. Opening the "
+     "Music app once shows it; after that the catalogue can be reached";
+
+static NSString *const kNoSubscriptionMessage =
+    DSH_REFUSED("no-subscription") @"playing from the Apple Music catalogue needs an Apple Music subscription, and this "
+     "account has none, so nothing was played and the queue in Music was left as it was. Searching the catalogue "
+     "and its 30-second previews (`preview`) work without one";
+
+static dispatch_queue_t catalog_provider_queue(void) {
+  static dispatch_queue_t queue;
+  static dispatch_once_t once;
+  dispatch_once(&once, ^{
+    queue = dispatch_queue_create("com.wsw.dsh-ios.music-catalog-provider", DISPATCH_QUEUE_SERIAL);
+  });
+  return queue;
+}
+
+static id<DshMusicCatalogProviding> sCatalogProvider;
+
+void DshMusicSetCatalogProvider(id<DshMusicCatalogProviding> provider) {
+  dispatch_sync(catalog_provider_queue(), ^{ sCatalogProvider = provider; });
+}
+
+id<DshMusicCatalogProviding> DshMusicCurrentCatalogProvider(void) {
+  __block id<DshMusicCatalogProviding> provider;
+  dispatch_sync(catalog_provider_queue(), ^{ provider = sCatalogProvider; });
+  return provider;
+}
+
+/// The sentence a failed catalogue request is reported with: one of ours for the
+/// cases the provider recognised, MusicKit's own text for everything else.
+static NSString *catalog_failure(NSError *error) {
+  if ([error.domain isEqualToString:DshMusicCatalogErrorDomain]) {
+    switch ((DshMusicCatalogError)error.code) {
+      case DshMusicCatalogErrorNotEnabled: return kCatalogNotEnabledMessage;
+      case DshMusicCatalogErrorNotSignedIn: return kCatalogNotSignedInMessage;
+      case DshMusicCatalogErrorPrivacyAcknowledgement: return kCatalogPrivacyMessage;
+      case DshMusicCatalogErrorNoSubscription:
+        return [error.userInfo[@"canSubscribe"] boolValue]
+          ? [kNoSubscriptionMessage stringByAppendingString:@". This account can start one in the Music app"]
+          : kNoSubscriptionMessage;
+      case DshMusicCatalogErrorNotFound: {
+        NSArray *missing = error.userInfo[@"missing"];
+        return [NSString stringWithFormat:
+                @"nothing in the Apple Music catalogue has id %@, so nothing was played. Catalogue ids come "
+                 "from `catalog` or `charts`; a library id from `search` is a different thing",
+                [missing isKindOfClass:NSArray.class] ? [missing componentsJoinedByString:@", "] : @"given"];
+      }
+    }
+  }
+  return error.localizedDescription.length > 0 ? error.localizedDescription : @"the Apple Music request failed";
+}
+
+/// `types`: the catalogue kinds asked for, plural as MusicKit names its results.
+/// Absent means songs. Charts have no artists.
+static NSArray<NSString *> *read_types(NSDictionary *args, BOOL charts, NSString **error) {
+  NSArray *allowed = charts ? @[@"songs", @"albums", @"playlists"] : @[@"songs", @"albums", @"artists", @"playlists"];
+  id value = args[@"types"];
+  if (value == nil || value == NSNull.null) return @[@"songs"];
+  if ([value isKindOfClass:NSString.class]) value = @[value];
+  if (![value isKindOfClass:NSArray.class] || [value count] == 0) {
+    *error = [NSString stringWithFormat:@"'types' must be a non-empty list of %@", [allowed componentsJoinedByString:@", "]];
+    return nil;
+  }
+  NSMutableArray *types = [NSMutableArray array];
+  for (id type in value) {
+    if (![type isKindOfClass:NSString.class] || ![allowed containsObject:type]) {
+      *error = [NSString stringWithFormat:@"'%@' is not a type here; 'types' takes %@", type,
+                [allowed componentsJoinedByString:@", "]];
+      return nil;
+    }
+    if (![types containsObject:type]) [types addObject:type];
+  }
+  return types;
+}
+
+static BOOL read_catalog_limit(NSDictionary *args, NSInteger *limit, NSString **error) {
+  NSNumber *value = args[@"limit"];
+  if (value == nil || (id)value == NSNull.null) { *limit = kDefaultCatalogLimit; return YES; }
+  if (![value isKindOfClass:NSNumber.class] || value.integerValue < 1) {
+    *error = @"'limit' must be at least 1";
+    return NO;
+  }
+  *limit = MIN(value.integerValue, kMaxCatalogLimit);
+  return YES;
+}
+
+/// MusicKit's catalogue calls go through a system daemon and the network, and
+/// there are setups where they never come back: on a Simulator with no Apple
+/// Account the developer-token request took a minute to fail. The deadline is
+/// past that, so MusicKit's own reason (not enabled, signed out) still arrives.
+/// Reads (search, charts, subscription) get a deadline so a caller is never left
+/// waiting on a Promise that does not settle (§4.3.2). `play-catalog` does not:
+/// part of its wait is the user deciding in the confirmation sheet.
+static const NSTimeInterval kCatalogTimeout = 90;
+
+static NSString *const kCatalogTimeoutMessage =
+    @"Apple Music did not answer within 90 seconds, so this app stopped waiting. Nothing was played or "
+     "changed. The usual cause is a slow or absent connection; trying again later may work";
+
+/// `reply`, answered at most once: by the provider, or by the deadline.
+static DshNativeReply catalog_deadline(DshNativeReply reply) {
+  NSObject *gate = [NSObject new];
+  __block BOOL settled = NO;
+  DshNativeReply once = ^(NSDictionary *result, NSString *error) {
+    @synchronized (gate) {
+      if (settled) return;
+      settled = YES;
+    }
+    reply(result, error);
+  };
+  dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(kCatalogTimeout * NSEC_PER_SEC)),
+                 dispatch_get_global_queue(QOS_CLASS_USER_INITIATED, 0), ^{
+    once(nil, kCatalogTimeoutMessage);
+  });
+  return once;
+}
+
+/// Common to every catalogue operation: the provider is there, and the same
+/// Media & Apple Music permission as the library allows it.
+static id<DshMusicCatalogProviding> catalog_provider(DshNativeReply reply) {
+  NSString *refusal = authorization_refusal();
+  if (refusal != nil) {
+    reply(nil, refusal);
+    return nil;
+  }
+  id<DshMusicCatalogProviding> provider = DshMusicCurrentCatalogProvider();
+  if (provider == nil) reply(nil, kNoCatalogProviderMessage);
+  return provider;
+}
+
+static void search_catalog(NSDictionary *args, DshNativeReply reply) {
+  NSString *term = args[@"query"];
+  if (![term isKindOfClass:NSString.class] || [term stringByTrimmingCharactersInSet:NSCharacterSet.whitespaceCharacterSet].length == 0) {
+    reply(nil, @"catalog needs 'query', the text to look for");
+    return;
+  }
+  NSString *error = nil;
+  NSInteger limit = 0, artwork = 0;
+  NSArray *types = read_types(args, NO, &error);
+  if (types == nil || !read_catalog_limit(args, &limit, &error) || !read_artwork(args, &artwork, &error)) {
+    reply(nil, error);
+    return;
+  }
+  id<DshMusicCatalogProviding> provider = catalog_provider(reply);
+  if (provider == nil) return;
+  NSString *shown = term.length > 40 ? [[term substringToIndex:40] stringByAppendingString:@"…"] : term;
+  [provider searchCatalog:term types:types limit:limit artwork:artwork
+               completion:^(NSDictionary *answer, NSError *failure) {
+    if (failure != nil) { reply(nil, catalog_failure(failure)); return; }
+    NSMutableDictionary *result = [answer mutableCopy];
+    result[@"auditSummary"] = [NSString stringWithFormat:@"Apple Music · %@", shown];
+    reply(result, nil);
+  }];
+}
+
+static void catalog_charts(NSDictionary *args, DshNativeReply reply) {
+  NSString *error = nil;
+  NSInteger limit = 0, artwork = 0;
+  NSArray *types = read_types(args, YES, &error);
+  if (types == nil || !read_catalog_limit(args, &limit, &error) || !read_artwork(args, &artwork, &error)) {
+    reply(nil, error);
+    return;
+  }
+  id<DshMusicCatalogProviding> provider = catalog_provider(reply);
+  if (provider == nil) return;
+  [provider chartsOfTypes:types limit:limit artwork:artwork
+               completion:^(NSDictionary *answer, NSError *failure) {
+    if (failure != nil) { reply(nil, catalog_failure(failure)); return; }
+    NSMutableDictionary *result = [answer mutableCopy];
+    result[@"auditSummary"] = @"Apple Music";
+    reply(result, nil);
+  }];
+}
+
+static void catalog_subscription(DshNativeReply reply) {
+  id<DshMusicCatalogProviding> provider = catalog_provider(reply);
+  if (provider == nil) return;
+  [provider subscriptionWithCompletion:^(NSDictionary *answer, NSError *failure) {
+    if (failure != nil) { reply(nil, catalog_failure(failure)); return; }
+    reply(answer, nil);
+  }];
+}
+
+/// A catalogue id: digits (songs, albums) or `pl.` and letters (playlists), as a
+/// string. Same rule as the library's ids: a number has been through a double.
+static BOOL catalog_id(id value) {
+  if (![value isKindOfClass:NSString.class]) return NO;
+  NSString *string = value;
+  if (string.length == 0 || string.length > 64) return NO;
+  NSCharacterSet *allowed = [NSCharacterSet characterSetWithCharactersInString:
+                             @"0123456789abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ.-_"];
+  return [string rangeOfCharacterFromSet:allowed.invertedSet].location == NSNotFound;
+}
+
+static void play_catalog(NSDictionary *args, DshNativeReply reply) {
+  NSNumber *shuffle = args[@"shuffle"];
+  if (shuffle != nil && ![shuffle isKindOfClass:NSNumber.class]) {
+    reply(nil, @"'shuffle' must be true or false");
+    return;
+  }
+  NSString *kind = nil;
+  for (NSString *key in @[@"songs", @"album", @"playlist"]) {
+    if (args[key] == nil || args[key] == NSNull.null) continue;
+    if (kind != nil) {
+      reply(nil, [NSString stringWithFormat:
+                  @"play-catalog takes one of 'songs', 'album' or 'playlist', and both '%@' and '%@' "
+                   "were given, so nothing was played", kind, key]);
+      return;
+    }
+    kind = key;
+  }
+  if (kind == nil) {
+    reply(nil, @"play-catalog needs 'songs' (a list of catalogue song ids), 'album' or 'playlist' "
+                "(one catalogue id), as `catalog` or `charts` returned them");
+    return;
+  }
+  NSArray *ids = [kind isEqualToString:@"songs"] ? args[kind] : @[args[kind]];
+  if (![ids isKindOfClass:NSArray.class] || ids.count == 0) {
+    reply(nil, @"'songs' must be a non-empty list of catalogue song ids");
+    return;
+  }
+  if (ids.count > kMaxCatalogSongs) {
+    reply(nil, [NSString stringWithFormat:@"'songs' takes at most %lu ids at a time, and %lu were given, so "
+                "nothing was played", (unsigned long)kMaxCatalogSongs, (unsigned long)ids.count]);
+    return;
+  }
+  for (id value in ids) {
+    if (!catalog_id(value)) {
+      reply(nil, [NSString stringWithFormat:
+                  @"'%@' is not a catalogue id, so nothing was played. Pass ids as strings exactly as "
+                   "`catalog` or `charts` returned them", value]);
+      return;
+    }
+  }
+  // Where in `songs` to begin. Only a page sends it (a Mini App playing a list
+  // from one song on); it must be one of the ids, or nothing is played.
+  id start = args[@"start"];
+  if (start == NSNull.null) start = nil;
+  if (start != nil && (![kind isEqualToString:@"songs"] || ![ids containsObject:start])) {
+    reply(nil, @"'start' is the id of one of the 'songs' to begin with, so nothing was played");
+    return;
+  }
+  id<DshMusicCatalogProviding> provider = catalog_provider(reply);
+  if (provider == nil) return;
+  __block NSString *summary = @"";
+  [provider playCatalogKind:kind ids:ids start:start shuffle:shuffle
+                    confirm:^(NSString *described, void (^decided)(BOOL, NSString *)) {
+    summary = described;
+    DshNativeConfirmWrite(@"music", @"play-catalog", described, NO, ^(BOOL confirmed, NSString *refusal) {
+      decided(confirmed, refusal);
+    });
+  } completion:^(NSDictionary *answer, NSError *failure) {
+    if (failure != nil) { reply(nil, catalog_failure(failure)); return; }
+    NSMutableDictionary *result = [answer mutableCopy];
+    if ([result[@"played"] boolValue]) {
+      result[@"action"] = DshNativeActionSaved;
+      result[@"auditSummary"] = summary;
+    } else {
+      // The user's Cancel, or the policy's no, which the provider passed back as
+      // `refusal`: the first is an answer, the second an error, never merged.
+      NSString *refusal = result[@"refusal"];
+      if ([refusal isKindOfClass:NSString.class]) { reply(nil, refusal); return; }
+      result[@"action"] = DshNativeActionCancelled;
+    }
+    [result removeObjectForKey:@"refusal"];
+    reply(result, nil);
+  }];
+}
+
 void dsh_native_music(NSString *op, NSDictionary *args, DshNativeReply reply) {
+  if ([op isEqualToString:@"catalog"]) { search_catalog(args, catalog_deadline(reply)); return; }
+  if ([op isEqualToString:@"charts"]) { catalog_charts(args, catalog_deadline(reply)); return; }
+  if ([op isEqualToString:@"subscription"]) { catalog_subscription(catalog_deadline(reply)); return; }
+  if ([op isEqualToString:@"play-catalog"]) { play_catalog(args, reply); return; }
   if ([op isEqualToString:@"search"]) { search_library(args, reply); return; }
-  if ([op isEqualToString:@"playlists"]) { list_playlists(reply); return; }
-  if ([op isEqualToString:@"now"]) { now_playing(reply); return; }
+  if ([op isEqualToString:@"playlists"]) { list_playlists(args, reply); return; }
+  if ([op isEqualToString:@"now"]) { now_playing(args, reply); return; }
   if ([op isEqualToString:@"play"]) { play(args, reply); return; }
   if ([op isEqualToString:@"pause"] || [op isEqualToString:@"next"] || [op isEqualToString:@"previous"]) {
-    transport(op, reply);
+    transport(op, args, reply);
     return;
   }
   // Unreachable: the dispatcher checked `op` against the table first.

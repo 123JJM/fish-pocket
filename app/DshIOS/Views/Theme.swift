@@ -19,6 +19,16 @@ enum Palette {
     static let swipe = Color(uiColor: UIColor { traits in
         UIColor(named: traits.userInterfaceStyle == .dark ? "TextSecondary" : "Ink") ?? .label
     })
+    /// A swipe action beside one in `secondary` (置顶 beside 隐藏 on the Bot list): the ink in light
+    /// mode, and in dark mode a deeper grey than the secondary, so the two do not run together.
+    static let swipeBeside = Color(uiColor: UIColor { traits in
+        UIColor(named: traits.userInterfaceStyle == .dark ? "TextFaint" : "Ink") ?? .label
+    })
+    /// A swipe action that deletes, removes or stops. The ink tint over the whole app takes the
+    /// place of the system's red for one with the destructive role too (white on near white in dark
+    /// mode), so each names it: the system's red, as it would be. Not `removed`, a colour for text:
+    /// in dark mode it is too light under the white label.
+    static let swipeDestructive = Color(uiColor: .systemRed)
     static let faint = named("TextFaint")
     /// Composer and command blocks.
     static let field = named("Field")
@@ -93,7 +103,9 @@ struct WindowAppearance: UIViewRepresentable {
 
 /// Pill buttons: `.primary` is ink on the page, `.secondary` the grey control fill.
 struct CapsuleButtonStyle: ButtonStyle {
-    enum Kind { case primary, secondary, outline }
+    /// `destructive`: white on the system's red, both set here; the app's ink tint would make a
+    /// destructive button's own colours white on near white in dark mode.
+    enum Kind { case primary, secondary, outline, destructive }
     var kind: Kind = .primary
     var height: CGFloat = 52
     var fill = true
@@ -101,7 +113,7 @@ struct CapsuleButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(height >= 44 ? .callout.weight(.semibold) : .subheadline.weight(.semibold))
-            .foregroundStyle(kind == .primary ? Palette.onInk : Palette.ink)
+            .foregroundStyle(kind == .primary ? Palette.onInk : kind == .destructive ? Color.white : Palette.ink)
             .padding(.horizontal, 16)
             .frame(maxWidth: fill ? .infinity : nil, minHeight: height)
             .background {
@@ -109,6 +121,7 @@ struct CapsuleButtonStyle: ButtonStyle {
                 case .primary: Capsule().fill(Palette.ink)
                 case .secondary: Capsule().fill(Palette.control)
                 case .outline: Capsule().strokeBorder(Palette.stroke)
+                case .destructive: Capsule().fill(Palette.swipeDestructive)
                 }
             }
             .contentShape(Capsule())
@@ -266,6 +279,7 @@ extension View {
 
     /// A conversation's title in the bar. From iOS 26 the bar is see-through with no blur at the
     /// top, so the title sits on glass, as the bar's buttons do, to stay readable over the messages.
+    /// A title that is a menu goes in `BarTitleRoom` too, or it runs over the buttons beside it.
     @ViewBuilder
     func barTitleGlass() -> some View {
         if #available(iOS 26.0, *) {
@@ -646,6 +660,41 @@ struct DrawerButton: View {
                 .frame(width: 22, height: 22)
         }
         .accessibilityLabel("打开侧边栏")
+    }
+}
+
+/// A title in the bar that is a menu, held to the room the bar gives it. The bar makes the title's
+/// slot only as wide as the room between its buttons, and a Button's label lays out in that slot.
+/// A Menu's does not: it is a button of its own, as wide as its label at full length, and it ran
+/// over the buttons on both sides wherever the room was less than that: an iPad window narrowed
+/// to a phone's width, where the window's controls come before the back button; a narrow phone;
+/// one more icon beside the workbench. A copy of the label, hidden, asks the bar for the full
+/// width, so the bar sizes and centres the slot as before; it is laid out at the width the slot
+/// has, and where that is less than the label's full length, `content` gets it as the room to
+/// hold the label to (`.frame(maxWidth: room)`). The copy's ask never follows the room, so the
+/// room grows back when the bar has more of it. The menu goes over the copy, not beside it in a
+/// stack: a stack is as wide as the menu, and lays the copy out at that width, not the slot's.
+struct BarTitleRoom<Label: View, Content: View>: View {
+    /// The title as it is drawn, at its full length.
+    @ViewBuilder var label: () -> Label
+    /// The menu around the label, given the room (nil when the label fits).
+    @ViewBuilder var content: (_ room: CGFloat?) -> Content
+    @State private var full: CGFloat = 0
+    @State private var given: CGFloat = 0
+
+    var body: some View {
+        // Within half a point it is the full width, as the bar rounded it: nothing to cut.
+        let room = given > 0 && given < full - 0.5 ? given : nil
+        label()
+            .hidden()
+            .frame(maxWidth: .infinity)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { LayoutLoopGuard.tick("BarTitleRoom.given"); given = $0 }
+            .background {
+                label().fixedSize().hidden()
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { LayoutLoopGuard.tick("BarTitleRoom.full"); full = $0 }
+            }
+            .accessibilityHidden(true)
+            .overlay { content(room) }
     }
 }
 

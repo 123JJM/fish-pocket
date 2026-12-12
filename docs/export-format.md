@@ -15,7 +15,7 @@
   "format": "fish-pocket-export",
   "version": 1,
   "exportedAt": "2026-12-01T08:00:00.000Z",          // ISO 8601，UTC
-  "notice": "内容由 AI 生成",                          // 给打开文件的人看的一句话，随导出时的界面语言；读的一方不用解析
+  "notice": "内容由 AI 生成",                          // 给打开文件的人看的一句话，随导出时的界面语言；读的一方不用解析。可能没有（国际版不写）
   "app": { "name": "Fish Pocket", "version": "1.1.0", "build": "30" },
 
   "bots": [

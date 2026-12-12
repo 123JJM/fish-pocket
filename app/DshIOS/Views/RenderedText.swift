@@ -125,9 +125,9 @@ enum RenderedText {
                 } else {
                     add(inline(MarkdownCache.inline(text), body))
                 }
-            case .list(let items, let ordered):
+            case .list(let items):
                 for (index, item) in items.enumerated() {
-                    let mark = item.checked.map { $0 ? "☑︎" : "☐" } ?? (ordered ? "\(item.number ?? index + 1)." : "•")
+                    let mark = item.mark
                     let line = NSMutableAttributedString(string: mark + " ", attributes: [.font: body.font, .foregroundColor: secondary, drawnOnly: true])
                     line.append(inline(MarkdownCache.inline(item.text), body))
                     let markWidth = (mark + " " as NSString).size(withAttributes: [.font: body.font]).width
@@ -159,6 +159,19 @@ enum RenderedText {
             }
         }
         return result
+    }
+
+    /// A table as a copy gives it: its cells as written, a tab between them, a line for each row.
+    static func table(_ rows: [[String]], dark: Bool) -> String {
+        let style = Style(font: font(.callout), color: .label, lineSpacing: 4, dark: dark, linkMarks: false)
+        return rows.map { row in
+            row.map { cell in
+                let shown = inline(MarkdownCache.inline(cell), style)
+                return written(shown, range: NSRange(location: 0, length: shown.length))
+            }
+            .joined(separator: "\t")
+        }
+        .joined(separator: "\n")
     }
 
     /// The text of a range as written: a formula as its source, icons left out.

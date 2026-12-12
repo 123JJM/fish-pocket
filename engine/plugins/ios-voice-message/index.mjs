@@ -4,7 +4,7 @@
 // the speech service the user set up (Volcengine or DeepSeek).
 //
 //   POST /api/ios-voice-message/settings
-//     { allowSessions, allowBots, ready, guidance, bots: [sessionId], groups: [sessionId] }
+//     { allowSessions, allowBots, ready, guidance, bots: [sessionId], groups: [sessionId], botIds: [botId] }
 //     → { ok: true }
 //
 // The user decides where voice messages are allowed (ordinary sessions and Bot chats apart);
@@ -22,6 +22,18 @@
 // - to a subagent: what it says goes to its parent, not to the user;
 // - when the app has no speech service to read it with (`ready`), or the user switched it off.
 //
+// Which Sessions are Bot chats and which are groups' comes from the app, and so lags: ds-bot
+// moves a Bot on to a fresh part (a new Session id) when its chat grows long, its Agent preset
+// or working folder changes, and so on, and the app lists the new id only once it has read the
+// team again, a turn or so later. The first request of that part must already have the tool
+// list the rest will have, so a Session the app does not list yet is asked of ds-bot itself:
+// - a Bot's own chat, through its `dsBotRoster` service, which gives a Bot's current part by
+//   the Bot's id (the app lists those, `botIds`). A new Bot's id is its first part's;
+// - any other Session ds-bot runs (a member's part in a group, a group's relay, a Bot's
+//   background task) carries ds-bot's own tools, which it adds to those Sessions alone
+//   (`TEAM_TOOLS`), and is never offered the tool.
+// ds-bot records a part and adds its tools before that part's first request.
+//
 // Offered but refused for one turn (`turnRefusal`), since these change from turn to turn:
 // - on a voice call: everything is spoken already;
 // - in a turn an IM chat started (WeChat, Telegram…): ds-bot relays the reply's text there,
@@ -33,6 +45,8 @@ import { onCall } from '../ios-call/index.mjs';
 
 export const ROUTE = '/api/ios-voice-message';
 export const TOOL = 'send_voice_message';
+/** ds-bot's tools that it adds only to the Sessions it runs: every Bot's, and a group's relay. */
+export const TEAM_TOOLS = ['list_bots', 'group_relay'];
 /** Longer than a voice message should ever be; the description asks for far less. */
 export const MAX_CHARACTERS = 1_000;
 
@@ -64,8 +78,8 @@ export function applySettings(body) {
   if (body === null || typeof body !== 'object'
     || typeof body.allowSessions !== 'boolean' || typeof body.allowBots !== 'boolean'
     || typeof body.ready !== 'boolean' || (body.guidance !== undefined && typeof body.guidance !== 'string')
-    || !ids(body.bots ?? []) || !ids(body.groups ?? [])) {
-    return 'expected { allowSessions, allowBots, ready, guidance?, bots?, groups? }';
+    || !ids(body.bots ?? []) || !ids(body.groups ?? []) || !ids(body.botIds ?? [])) {
+    return 'expected { allowSessions, allowBots, ready, guidance?, bots?, groups?, botIds? }';
   }
   settings = {
     allowSessions: body.allowSessions,
@@ -74,6 +88,7 @@ export function applySettings(body) {
     guidance: body.guidance ?? '',
     bots: new Set(body.bots ?? []),
     groups: new Set(body.groups ?? []),
+    botIds: new Set(body.botIds ?? []),
   };
   return undefined;
 }
@@ -129,14 +144,35 @@ export function fromIm(session) {
   return entry.im;
 }
 
-/** Whether the tool is offered to the agent of this step: only what stays put for a conversation. */
-export function allowed(agent) {
+/** Whether ds-bot has `id` as the current part of a Bot's own chat (`roster`: its `dsBotRoster`). */
+export function botChat(id, roster) {
+  if (typeof roster?.botOf !== 'function') return false;
+  if (roster.botOf(id) === id) return true;
+  for (const botId of settings?.botIds ?? []) {
+    if (roster.botOf(botId) === id) return true;
+  }
+  return false;
+}
+
+/** Whether ds-bot runs this agent's Session: its tools are there (`tools`: the tool registry). */
+export function teamSession(agent, tools) {
+  if (typeof tools?.get !== 'function') return false;
+  return TEAM_TOOLS.some((name) => tools.get(name, agent) !== undefined);
+}
+
+/**
+ * Whether the tool is offered to the agent of this step: only what stays put for a conversation.
+ * `tools` and `roster` answer for a Session the app has not listed yet (see the top of this file).
+ */
+export function allowed(agent, { tools, roster } = {}) {
   const session = agent?.session;
   if (settings === undefined || !settings.ready || session === undefined) return false;
   if (session.header?.origin === 'subagent') return false;
   const id = session.id;
   if (settings.groups.has(id)) return false;
-  return settings.bots.has(id) ? settings.allowBots : settings.allowSessions;
+  if (settings.bots.has(id) || botChat(id, roster)) return settings.allowBots;
+  if (teamSession(agent, tools)) return false;
+  return settings.allowSessions;
 }
 
 /** Why this turn cannot have a voice message, or undefined when it can. */
@@ -192,7 +228,9 @@ export default class IosVoiceMessage {
       if (registered === guidance) return;
       disposeTool?.();
       registered = guidance;
-      disposeTool = ctx.tools.register(voiceTool(guidance), { when: ({ agent }) => allowed(agent) });
+      disposeTool = ctx.tools.register(voiceTool(guidance), {
+        when: ({ agent }) => allowed(agent, { tools: ctx.tools, roster: ctx.get('dsBotRoster') }),
+      });
     };
     restoreSettings();
     install(settings?.guidance ?? '');

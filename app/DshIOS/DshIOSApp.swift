@@ -18,6 +18,10 @@ struct DshIOSApp: App {
         WatchLink.shared.activate()
         // 我的应用: the compiler is ready before the first app opens.
         MiniAppCompiler.shared.warmUp()
+        // 正在播放: what an agent or a Mini App put on in the Music app.
+        NowPlaying.shared.start()
+        // Mini Apps' background scripts that ran before go on.
+        MiniAppBackground.shared.resume()
     }
 
     var body: some Scene {
@@ -47,6 +51,9 @@ struct DshIOSApp: App {
 /// A `fishpocket://` (or old `dsh://`) link a window received; the token tells a repeat of the same link apart.
 struct LinkRequest: Equatable {
     let link: DshLink
+    /// Files for the composer a `new` link opens, from inside the app (a link from outside has none):
+    /// a chat that hands the user's request over to Agent mode (`AgentHandoffCard`).
+    var files: SharedFiles? = nil
     let token = UUID()
 }
 
@@ -91,7 +98,6 @@ struct RootView: View {
     /// The session this window opened on.
     let session: String?
     @EnvironmentObject private var engine: NodeEngine
-    @Environment(\.scenePhase) private var scenePhase
     @AppStorage(ThemePreference.key) private var themePreference = ThemePreference.system
     /// A `fishpocket://` link, held here because a widget can launch the app: the main view
     /// is not up until the engine is, and follows it then.
@@ -128,10 +134,9 @@ struct RootView: View {
                     follow(request)
                 }
             }
-            // A widget or Shortcuts may offer an app the agent made since the list was last written.
-            .onChange(of: scenePhase) { _, phase in
-                if phase == .background { MiniAppStore.shared.refresh() }
-            }
+            // The Mini Apps, read once for the widget and Shortcuts as much as for the pages; an
+            // agent's turn ending reads them again (AppModel.reportRunning).
+            .task { MiniAppStore.shared.loadIfNeeded() }
             // A `fishpocket://` link, or an old `dsh://` one, goes to a window that is already open. Any
             // window may also take a plain launch: unless one allows it, iPadOS opens another window on
             // every tap of the app's icon. `preferring` stays narrow, so `openWindow` still gets its new window.
@@ -211,7 +216,7 @@ struct RootView: View {
 private struct UnsupportedDevice: View {
     var body: some View {
         VStack(spacing: 20) {
-            Image("LaunchMark").accessibilityHidden(true)
+            Image(AppStoreApp.launchMark).accessibilityHidden(true)
             VStack(spacing: 10) {
                 Text("这台设备暂时用不了 Fish Pocket")
                     .font(.title3.weight(.semibold))
@@ -235,7 +240,7 @@ private struct StartupView: View {
     let message: String
 
     var body: some View {
-        Image("LaunchMark")
+        Image(AppStoreApp.launchMark)
             .accessibilityHidden(true)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay {

@@ -22,6 +22,8 @@
 	<string>$(CURRENT_PROJECT_VERSION)</string>
 	<key>DshAppGroup</key>
 	<string>$(DSH_APP_GROUP)</string>
+	<key>DshEdition</key>
+	<string>$(DSH_EDITION)</string>
 	<key>DshURLScheme</key>
 	<string>$(DSH_URL_SCHEME)</string>
 	<key>NSExtension</key>

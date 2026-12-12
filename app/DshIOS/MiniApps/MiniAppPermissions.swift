@@ -3,6 +3,7 @@ import AVFoundation
 import CoreLocation
 import EventKit
 import ImageIO
+import MediaPlayer
 import Photos
 import SwiftUI
 import UniformTypeIdentifiers
@@ -13,7 +14,7 @@ import WebKit
 /// (`permissions`, with its reason); the first time it uses one, the app's own card asks the user,
 /// and the answer is kept for that app. Whoever wrote the app, the user's own agent included.
 enum MiniAppPermission: String, CaseIterable, Identifiable {
-    case location, calendar, camera, microphone, photos
+    case location, calendar, camera, microphone, photos, music, background
 
     var id: String { rawValue }
 
@@ -24,6 +25,8 @@ enum MiniAppPermission: String, CaseIterable, Identifiable {
         case .camera: String(localized: "相机")
         case .microphone: String(localized: "麦克风")
         case .photos: String(localized: "存到相册")
+        case .music: String(localized: "音乐")
+        case .background: String(localized: "后台运行")
         }
     }
 
@@ -34,6 +37,8 @@ enum MiniAppPermission: String, CaseIterable, Identifiable {
         case .camera: "camera.fill"
         case .microphone: "mic.fill"
         case .photos: "photo.badge.plus"
+        case .music: "music.note"
+        case .background: "clock.arrow.circlepath"
         }
     }
 
@@ -45,6 +50,22 @@ enum MiniAppPermission: String, CaseIterable, Identifiable {
         case .camera: String(localized: "「\(app.name)」想使用相机")
         case .microphone: String(localized: "「\(app.name)」想使用麦克风")
         case .photos: String(localized: "「\(app.name)」想把图片存到你的相册")
+        case .music: String(localized: "「\(app.name)」想使用你的音乐资料库和 Apple Music")
+        case .background: String(localized: "「\(app.name)」想在后台运行")
+        }
+    }
+
+    /// iOS says no for the whole app (Settings, or Screen Time): allowing it here is not enough.
+    /// Not asked yet is not a no: the first call asks.
+    var refusedByIOS: Bool {
+        switch self {
+        case .location: [.denied, .restricted].contains(CLLocationManager().authorizationStatus)
+        case .calendar: [.denied, .restricted].contains(EKEventStore.authorizationStatus(for: .event))
+        case .camera: [.denied, .restricted].contains(AVCaptureDevice.authorizationStatus(for: .video))
+        case .microphone: AVAudioApplication.shared.recordPermission == .denied
+        case .photos: [.denied, .restricted].contains(PHPhotoLibrary.authorizationStatus(for: .addOnly))
+        case .music: [.denied, .restricted].contains(MPMediaLibrary.authorizationStatus())
+        case .background: false
         }
     }
 
@@ -56,6 +77,8 @@ enum MiniAppPermission: String, CaseIterable, Identifiable {
         case .camera: String(localized: "允许后，它可以在页面里打开相机，看到相机拍到的画面。")
         case .microphone: String(localized: "允许后，它可以在页面里打开麦克风，听到并录下你说的话。")
         case .photos: String(localized: "允许后，它可以把图片和视频存进你的相册，但看不到相册里原有的照片。")
+        case .music: String(localized: "允许后，它可以查看你资料库里的歌和歌单、正在播放什么，在 Apple Music 里搜歌，并在「音乐」App 里播放和切歌。")
+        case .background: String(localized: "允许后，关掉页面它也会接着运行，可以联网、读写自己的数据、用你允许过的能力，直到你在「活动」里停掉它。它运行时 Fish Pocket 会在后台保持运行，更耗电。")
         }
     }
 }
@@ -80,6 +103,7 @@ final class MiniAppGrants {
         answers[appId, default: [:]][permission.rawValue] = answer
         if answers[appId]?.isEmpty == true { answers[appId] = nil }
         save()
+        if permission == .background, answer != .allowed { MiniAppBackground.shared.stop(appId) }
     }
 
     func forget(_ appId: String) {
@@ -136,6 +160,19 @@ enum MiniAppNative {
                 "altitude": .number(result["altitudeMeters"] as? Double ?? 0),
                 "timestamp": .number(((result["at"] as? Double ?? Date().timeIntervalSince1970) * 1000).rounded()),
             ]
+        case "location.reverse":
+            // No card: naming a point the page already has says nothing new about the user.
+            guard let latitude = args["latitude"].double, let longitude = args["longitude"].double else {
+                throw MiniAppSDKError("invalid-argument", "reverse needs 'latitude' and 'longitude' as numbers.")
+            }
+            let result = try await invoke("location", "reverse", ["latitude": latitude, "longitude": longitude], app: app)
+            // The geocoder's best guess; a page shows one name.
+            guard let place = (result["places"] as? [[String: Any]])?.first else { return .null }
+            var named: [String: JSON] = [:]
+            for key in ["name", "thoroughfare", "subLocality", "locality", "administrativeArea", "country", "postalCode"] {
+                if let value = place[key] as? String, !value.isEmpty { named[key] = .string(value) }
+            }
+            return .object(named)
         case "calendar.getEvents":
             guard let from = args["from"].double, let to = args["to"].double, to > from else {
                 throw MiniAppSDKError("invalid-argument", "getEvents needs 'from' before 'to'.")
@@ -176,6 +213,10 @@ enum MiniAppNative {
             guard let page else { throw MiniAppSDKError("unavailable", "The app is not on screen.") }
             page.keepScreenOn(args["on"].bool ?? true)
             return .null
+        case _ where method.hasPrefix("music."):
+            return try await music(method, args, app: app, page: page)
+        case _ where method.hasPrefix("weather."):
+            return try await weather(method, args, app: app)
         default:
             throw MiniAppSDKError("unsupported", "fishpocket.\(method) is not in this version of Fish Pocket.")
         }
@@ -237,6 +278,15 @@ enum MiniAppNative {
             case .notDetermined: guard await PHPhotoLibrary.requestAuthorization(for: .addOnly) == .authorized else { throw refused }
             default: throw refused
             }
+        case .background:
+            return
+        case .music:
+            // One switch for the library and Apple Music (Media & Apple Music).
+            switch MPMediaLibrary.authorizationStatus() {
+            case .authorized: return
+            case .notDetermined: guard await request("music") else { throw refused }
+            default: throw refused
+            }
         }
     }
 
@@ -273,7 +323,7 @@ enum MiniAppNative {
         return ["id": .string(result["id"] as? String ?? "")]
     }
 
-    private static func invoke(_ capability: String, _ op: String, _ args: [String: Any], app: MiniApp) async throws -> [String: Any] {
+    static func invoke(_ capability: String, _ op: String, _ args: [String: Any], app: MiniApp) async throws -> [String: Any] {
         try await withCheckedThrowingContinuation { continuation in
             DshNativeInvokeFromApp(capability, op, args, source(app)) { result, error in
                 if let error { continuation.resume(throwing: MiniAppSDKError("failed", error)) }
@@ -418,6 +468,9 @@ struct MiniAppPermissionCard: View {
 struct MiniAppPermissionsView: View {
     let app: MiniApp
     private var grants: MiniAppGrants { .shared }
+    @Environment(\.scenePhase) private var scenePhase
+    /// Read again on coming back from Settings: iOS says nothing when its answer changes there.
+    @State private var refused: Set<MiniAppPermission> = []
 
     private var declared: [MiniAppPermission] { MiniAppPermission.allCases.filter { app.permissions[$0.rawValue] != nil } }
 
@@ -451,6 +504,17 @@ struct MiniAppPermissionsView: View {
                                 }
                                 if answer == nil {
                                     Text("还没问过").font(.footnote).foregroundStyle(Palette.secondary)
+                                } else if answer == .allowed, refused.contains(permission) {
+                                    // Allowed here, but iOS has the last word: the app still gets a no.
+                                    Button {
+                                        if let url = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(url) }
+                                    } label: {
+                                        Text("iOS「设置」里没有打开，应用还用不了。去设置 ›")
+                                            .font(.footnote)
+                                            .foregroundStyle(Palette.spot)
+                                            .multilineTextAlignment(.leading)
+                                    }
+                                    .buttonStyle(.plain)
                                 }
                             }
                             Spacer(minLength: 8)
@@ -477,6 +541,12 @@ struct MiniAppPermissionsView: View {
         }
         .navigationTitle("miniapp.permissions")
         .toolbarTitleDisplayMode(.inline)
+        .onAppear(perform: readIOS)
+        .onChange(of: scenePhase) { _, phase in if phase == .active { readIOS() } }
+    }
+
+    private func readIOS() {
+        refused = Set(declared.filter(\.refusedByIOS))
     }
 }
 

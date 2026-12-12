@@ -208,7 +208,12 @@ struct SharePoster: View {
     private static let body = Color(red: 0.333, green: 0.333, blue: 0.361)
     private static let muted = Color(red: 0.420, green: 0.420, blue: 0.447)
     private static let pocketMuted = Color(red: 0.639, green: 0.639, blue: 0.667)
-    private static let halo = Color(red: 0.906, green: 0.929, blue: 0.976)
+    /// The mascot and the circle behind it, in the edition's colours. Fish Pocket Global's are its
+    /// icon's coral: docs/design/brand/make-icons.py recolours the mascot, and the circle is the
+    /// mainland colour put through the same recolouring (`recolored`).
+    private static let mascot = AppStoreApp.isGlobal ? "ShareMascotGlobal" : "ShareMascot"
+    private static let halo = AppStoreApp.isGlobal
+        ? Color(red: 0.976, green: 0.929, blue: 0.922) : Color(red: 0.906, green: 0.929, blue: 0.976)
     private static let dot = Color(red: 0.863, green: 0.863, blue: 0.878)
 
     private static let width: CGFloat = 360
@@ -226,7 +231,7 @@ struct SharePoster: View {
                 .fill(Self.halo)
                 .frame(width: 184, height: 184)
                 .offset(x: 88, y: 232)
-            Image("ShareMascot")
+            Image(Self.mascot)
                 .resizable()
                 .frame(width: 220, height: 220)
                 .offset(x: 70, y: 214)
@@ -266,7 +271,7 @@ struct SharePoster: View {
                 if let image = AppStoreApp.iconImage {
                     Image(uiImage: image).resizable()
                 } else {
-                    Image("LaunchMark").resizable().scaledToFit()
+                    Image(AppStoreApp.launchMark).resizable().scaledToFit()
                 }
             }
             .frame(width: 26, height: 26)

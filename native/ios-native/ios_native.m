@@ -17,15 +17,16 @@
 #import "DshNativeCapabilities.h"
 #import "DshNativeAudit.h"
 #import "eventkit_shared.h"
-// alarm, weather, browser, call and deskpet are the capabilities implemented in Swift (AlarmKit
-// and WeatherKit have no ObjC surface; the browser, the voice call and the desk pets are the
-// app's), so their declarations live with their bridges, not in the shared header the other
+// alarm, weather, browser, call, deskpet and miniapp are the capabilities implemented in Swift
+// (AlarmKit and WeatherKit have no ObjC surface; the browser, the voice call, the desk pets and
+// the Mini Apps' tab are the app's), so their declarations live with their bridges, not in the shared header the other
 // capabilities use.
 #import "DshAlarmBridge.h"
 #import "DshWeatherBridge.h"
 #import "DshBrowserBridge.h"
 #import "DshCallBridge.h"
 #import "DshDeskPetBridge.h"
+#import "DshMiniAppBridge.h"
 #import <node_api.h>
 
 /// A capability may put a one-line account of what it did under this key. The
@@ -137,11 +138,13 @@ static const dsh_capability CAPABILITIES[] = {
   // The system picker is the consent: the engine sees only what the user picks,
   // as a copy, and `export` only reaches where the user points it.
   {"files",    dsh_native_files,    {"pick", "export", NULL}, NULL, {NULL}, false},
-  // The user's own library and the system player. Searching Apple Music's
-  // catalogue is MusicKit, a different service, and is not here. Starting or
-  // stopping playback is audible to the whole room, so it obeys the write policy.
-  {"music",    dsh_native_music,    {"search", "playlists", "play", "pause", "next", "previous", "now", NULL},
-   "music", {"play", "pause", "next", "previous", NULL}, false},
+  // The user's own library, the Apple Music catalogue (MusicKit, Swift behind
+  // DshMusicBridge.h) and the system player. One iOS permission covers both
+  // sources. Starting or stopping playback is audible to the whole room, so it
+  // obeys the write policy.
+  {"music",    dsh_native_music,    {"search", "playlists", "play", "pause", "next", "previous", "now",
+                                     "catalog", "charts", "subscription", "play-catalog", NULL},
+   "music", {"play", "pause", "next", "previous", "play-catalog", NULL}, false},
   // Apple's forecast for a coordinate the caller already has. It never reads
   // the user's position — "weather here" is `location` first, then this — so
   // there is no permission to grant. Swift behind DshWeatherBridge.h.
@@ -160,6 +163,9 @@ static const dsh_capability CAPABILITIES[] = {
   // the agent wrote, switch to one. Only this app's own pet list, which the user
   // manages in the desk pet settings. Swift behind DshDeskPetBridge.h.
   {"deskpet",  dsh_native_deskpet, {"list", "add", "use", "keyboard", NULL}, NULL, {NULL}, false},
+  // The Mini App pinned to the tab bar (the `mini-app` command): which, pin one, take it off. Only
+  // the app's own tab, which the user changes from any Mini App's menu. Swift behind DshMiniAppBridge.h.
+  {"miniapp",  dsh_native_miniapp, {"pinned", "pin", "unpin", NULL}, NULL, {NULL}, false},
 };
 static const size_t CAPABILITY_COUNT = sizeof(CAPABILITIES) / sizeof(CAPABILITIES[0]);
 
@@ -542,7 +548,7 @@ static napi_value invoke(napi_env env, napi_callback_info info) {
            [NSString stringWithFormat:
             DSH_REFUSED("off") @"the user has not switched '%@' on for this app yet. Nothing was read or changed. Tell "
              "them they can turn it on themselves under Device capabilities in Connectors on the app's Explore "
-             "tab (in the sidebar on an iPad before iOS 18) — only they can do it.", capabilityName]);
+             "tab — only they can do it.", capabilityName]);
     return promise;
   }
 

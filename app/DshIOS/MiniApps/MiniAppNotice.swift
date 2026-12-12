@@ -1,0 +1,77 @@
+import SwiftUI
+
+/// Before the first Mini App runs, examples included, the person agrees to what Mini Apps are:
+/// made by their own Agent on this phone and run here, with nothing in Fish Pocket to publish,
+/// share or download one. Nothing loads before they agree; once agreed, never asked again.
+///
+/// It says so because a Mini App is not a mini program of a platform that hands them out, and
+/// nobody looking at the app should take it for one.
+@MainActor @Observable
+final class MiniAppNotice {
+    static let shared = MiniAppNotice()
+    /// A launch argument `-dsh.miniApp.noticeAccepted NO` shows it again for a test.
+    private static let key = "dsh.miniApp.noticeAccepted"
+
+    private(set) var accepted = UserDefaults.standard.bool(forKey: key)
+
+    func accept() {
+        accepted = true
+        UserDefaults.standard.set(true, forKey: Self.key)
+    }
+}
+
+/// In place of the app until the person agrees. `decline` is nil in the tab the app is pinned
+/// to, which has nothing to go back to.
+struct MiniAppNoticeView: View {
+    let app: MiniApp
+    let decline: (() -> Void)?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ScrollView {
+                VStack(spacing: 22) {
+                    MiniAppIcon(app, size: 64)
+                    Text("Mini App 只在你的手机上运行")
+                        .font(.title3.weight(.semibold))
+                        .multilineTextAlignment(.center)
+                        .accessibilityAddTraits(.isHeader)
+                    VStack(alignment: .leading, spacing: 18) {
+                        point("iphone", "Mini App 是你让 Agent 在这台手机上做的小工具，文件存在本机，也在本机运行。自带的示例同样是拷进你手机里、在本机运行的。")
+                        point("person.crop.circle.badge.xmark", "Fish Pocket 不提供 Mini App 的发布、分享和下载，Mini App 不能分发给别人使用。")
+                        point("checkmark.shield", "Mini App 的内容和功能由 Agent 按你的要求生成，使用前请自己确认。")
+                    }
+                }
+                .frame(maxWidth: 440)
+                .padding(EdgeInsets(top: 40, leading: 24, bottom: 24, trailing: 24))
+                .frame(maxWidth: .infinity)
+            }
+            HStack(spacing: 10) {
+                if let decline {
+                    Button("不同意") { Haptics.tap(); decline() }.buttonStyle(.capsule(.secondary))
+                }
+                Button("同意并继续") {
+                    Haptics.success()
+                    MiniAppNotice.shared.accept()
+                }
+                .buttonStyle(.capsule())
+            }
+            .frame(maxWidth: 440)
+            .padding(EdgeInsets(top: 10, leading: 24, bottom: 22, trailing: 24))
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color(uiColor: .systemBackground))
+    }
+
+    private func point(_ symbol: String, _ text: LocalizedStringKey) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: symbol)
+                .font(.title3)
+                .foregroundStyle(Palette.ink)
+                .frame(width: 28)
+            Text(text)
+                .font(.subheadline)
+                .foregroundStyle(Palette.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+        }
+    }
+}

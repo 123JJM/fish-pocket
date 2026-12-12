@@ -974,6 +974,86 @@ final class ComposerModel {
         libraryAssets[id] = nil
     }
 
+    // MARK: A draft sent from another conversation (`ChatWorkspace`)
+
+    /// A draft on its way to the conversation that sends it: the words, quotes and attachments
+    /// (their private copies: an upload only counts in the conversation that took it, so each goes
+    /// up again there), how it was written, and the model it was to go with.
+    final class CarriedDraft: Equatable {
+        let text: String
+        let quotes: [String]
+        let attachments: [DraftAttachment]
+        let spoken: Bool
+        let model: (provider: String, model: String, effort: String?)?
+
+        init(text: String, quotes: [String], attachments: [DraftAttachment], spoken: Bool, model: (provider: String, model: String, effort: String?)?) {
+            self.text = text
+            self.quotes = quotes
+            self.attachments = attachments
+            self.spoken = spoken
+            self.model = model
+        }
+
+        static func == (lhs: CarriedDraft, rhs: CarriedDraft) -> Bool { lhs === rhs }
+
+        /// It went nowhere: its copies go.
+        func discard() { for attachment in attachments { attachment.removeCopy() } }
+    }
+
+    /// The draft, taken out of this input to be sent from another conversation; nil when there is
+    /// nothing to send or a video is still being read (said, as sending here says it).
+    func carryOut(model: (provider: String, model: String, effort: String?)?) -> CarriedDraft? {
+        guard !executing, !isEmpty else { return nil }
+        if attachments.contains(where: { if case .reading = $0.kind { true } else { false } }) {
+            app.showToast(String(localized: "视频还在读取，请稍候再发送"))
+            return nil
+        }
+        // Uploads here are of no use there: stopped, the copies kept for the next one.
+        for attachment in attachments {
+            uploadTasks[attachment.id]?.cancel()
+            uploadTasks[attachment.id] = nil
+        }
+        uploadQueue.removeAll()
+        let draft = CarriedDraft(text: text, quotes: quotes, attachments: attachments, spoken: spoken, model: model)
+        text = ""
+        quotes = []
+        attachments = []
+        libraryAssets = [:]
+        return draft
+    }
+
+    /// A draft carried here (`carryOut`): in the input, its attachments uploading again, and sent as
+    /// soon as they are up. One that fails to upload stays with its reason, to send again by hand.
+    func adopt(_ draft: CarriedDraft) {
+        text = draft.text
+        quotes = draft.quotes
+        spoken = draft.spoken
+        for var attachment in draft.attachments {
+            attachment.stored = nil
+            if attachment.upload != nil { attachment.upload = .uploading(loaded: 0, total: Int64(attachment.bytes)) }
+            attachments.append(attachment)
+            if attachment.upload != nil { enqueueUpload(attachment.id) }
+        }
+        sendsWhenReady = true
+        sendIfReady()
+    }
+
+    /// A carried draft waits for its uploads (`adopt`).
+    @ObservationIgnored private var sendsWhenReady = false
+
+    private func sendIfReady() {
+        guard sendsWhenReady else { return }
+        if attachments.contains(where: { if case .failed = $0.upload { true } else { false } }) {
+            sendsWhenReady = false
+            app.showToast(String(localized: "文件尚未上传成功，请重新添加后再试"))
+            return
+        }
+        guard !uploadsPending else { return }
+        sendsWhenReady = false
+        guard !isEmpty else { return }
+        sendMessage(text, quotes: quotes, steer: false, running: session?.running ?? false)
+    }
+
     func retryUpload(_ id: UUID) {
         guard let index = attachments.firstIndex(where: { $0.id == id }), case .failed = attachments[index].upload else { return }
         attachments[index].upload = .uploading(loaded: 0, total: Int64(attachments[index].bytes))
@@ -1021,6 +1101,7 @@ final class ComposerModel {
                 uploadTasks[id] = nil
                 activeUploads -= 1
                 pumpUploads()
+                sendIfReady()
             }
         }
     }

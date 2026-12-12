@@ -168,7 +168,7 @@ struct JobsSheet: View {
         .swipeActions {
             if job.status == "running" {
                 Button { stopping = job } label: { Label("停止", systemImage: "stop.fill") }
-                    .tint(Palette.removed)
+                    .tint(Palette.swipeDestructive)
             }
         }
         .contextMenu {

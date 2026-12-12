@@ -11,8 +11,11 @@ struct BotNoticeSheet: View {
     @State private var name = ""
     @State private var phone = ""
     @State private var path: [Step] = []
+    /// Bumped by 「先选择你的年龄」: the page goes to the choice and shakes it, as the consent page does.
+    @State private var ageNudge = 0
 
     private enum Step: Hashable { case minor }
+    private static let ageAnchor = "age"
 
     private let asksAge = Wellbeing.shared.settings.adult == nil
 
@@ -27,42 +30,56 @@ struct BotNoticeSheet: View {
 
     var body: some View {
         NavigationStack(path: $path) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 28) {
-                    BotNoticeContent()
-                    if asksAge {
-                        AgeChoice(adult: $adult)
-                        if adult == false { EmergencyContactFields(name: $name, phone: $phone) }
+            ScrollViewReader { scroller in
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 28) {
+                        BotNoticeContent()
+                        if asksAge {
+                            AgeChoice(adult: $adult)
+                                .id(Self.ageAnchor)
+                                .modifier(Shake(times: CGFloat(ageNudge)))
+                                .animation(.default, value: ageNudge)
+                            if adult == false { EmergencyContactFields(name: $name, phone: $phone) }
+                        }
+                        Link("隐私政策", destination: AppLinks.privacyPolicy)
+                            .font(.footnote.weight(.medium))
+                            .foregroundStyle(Palette.ink)
+                            .frame(maxWidth: .infinity)
                     }
-                    Link("隐私政策", destination: AppLinks.privacyPolicy)
-                        .font(.footnote.weight(.medium))
-                        .foregroundStyle(Palette.ink)
-                        .frame(maxWidth: .infinity)
+                    .frame(maxWidth: 520)
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 24)
+                    .frame(maxWidth: .infinity)
                 }
-                .frame(maxWidth: 520)
-                .padding(.horizontal, 20)
-                .padding(.bottom, 24)
-                .frame(maxWidth: .infinity)
-            }
-            .scrollDismissesKeyboard(.interactively)
-            .background(Palette.grouped)
-            .safeAreaInset(edge: .bottom) { start }
-            .closeButton { Wellbeing.shared.closeNotice() }
-            .navigationDestination(for: Step.self) { _ in
-                MinorSetupPage(guardianFirst: true) {
-                    Wellbeing.shared.setAge(adult: false, contact: contact)
-                    Wellbeing.shared.acceptNotice()
-                    Wellbeing.shared.closeNotice()
+                .scrollDismissesKeyboard(.interactively)
+                .background(Palette.grouped)
+                .safeAreaInset(edge: .bottom) { start(scroller) }
+                .closeButton { Wellbeing.shared.closeNotice() }
+                .navigationDestination(for: Step.self) { _ in
+                    MinorSetupPage(guardianFirst: true) {
+                        Wellbeing.shared.setAge(adult: false, contact: contact)
+                        Wellbeing.shared.acceptNotice()
+                        Wellbeing.shared.closeNotice()
+                    }
+                    .settingsStyle()
                 }
-                .settingsStyle()
             }
         }
     }
 
-    private var start: some View {
-        Button(asksAge && adult == false ? "下一步：请监护人设置" : "我已了解，开始使用") {
+    private var startTitle: LocalizedStringKey {
+        if !ready { return "先选择你的年龄" }
+        return asksAge && adult == false ? "下一步：请监护人设置" : "我已了解，开始使用"
+    }
+
+    /// Until an age is picked the button says so, in the quiet style, and takes the reader to the
+    /// choices: on an iPad, or in a large text size, the sheet ends above them.
+    private func start(_ scroller: ScrollViewProxy) -> some View {
+        Button(startTitle) {
             Haptics.tap()
-            if asksAge, adult == false {
+            if !ready {
+                showAge(scroller)
+            } else if asksAge, adult == false {
                 path.append(.minor)
             } else {
                 if asksAge { Wellbeing.shared.setAge(adult: true, contact: nil) }
@@ -70,10 +87,7 @@ struct BotNoticeSheet: View {
                 Wellbeing.shared.closeNotice()
             }
         }
-        .buttonStyle(.capsule())
-        .disabled(!ready)
-        // The capsule style looks the same disabled: until an age is picked it is faded.
-        .opacity(ready ? 1 : 0.35)
+        .buttonStyle(.capsule(ready ? .primary : .secondary))
         .frame(maxWidth: 440)
         .padding(.horizontal, 24)
         .padding(.top, 28)
@@ -86,6 +100,11 @@ struct BotNoticeSheet: View {
                            startPoint: .top, endPoint: .bottom)
                 .ignoresSafeArea()
         }
+    }
+
+    private func showAge(_ scroller: ScrollViewProxy) {
+        withAnimation(.smooth) { scroller.scrollTo(Self.ageAnchor, anchor: .center) }
+        ageNudge += 1
     }
 }
 
@@ -108,23 +127,16 @@ struct BotNoticePage: View {
 private struct BotNoticeContent: View {
     var body: some View {
         VStack(spacing: 24) {
-            VStack(spacing: 8) {
-                Text("使用 Bot 之前")
-                    .font(.largeTitle.bold())
-                    .foregroundStyle(Palette.ink)
-                    .accessibilityAddTraits(.isHeader)
-                Text("Bot 是你在 Fish Pocket 里创建的 AI 角色，会记得你们聊过的事。")
-                    .font(.subheadline)
-                    .foregroundStyle(Palette.secondary)
-                    .multilineTextAlignment(.center)
-            }
-            .padding(.top, 8)
+            Text("使用 Bot 之前")
+                .font(.largeTitle.bold())
+                .foregroundStyle(Palette.ink)
+                .accessibilityAddTraits(.isHeader)
+                .padding(.top, 8)
+            // Kept to three short points.
             VStack(spacing: 12) {
-                NoticePoint(symbol: "sparkles", title: "它是 AI，不是真人", detail: "Bot 的文字、语音消息和通话都由 AI 生成。它会犯错，说的话不一定对。")
-                NoticePoint(symbol: "person.2", title: "别让它代替身边的人", detail: "有心事也和家人朋友说说。连续使用 2 小时，或聊得很久、很晚时，App 会提醒你休息。")
-                NoticePoint(symbol: "banknote", title: "钱和大事自己拿主意", detail: "不要因为 Bot 的话转账、借钱或投资；看病、法律上的事请找专业人士。")
-                NoticePoint(symbol: "exclamationmark.shield", title: "防诈骗，先问家人", detail: "AI 的声音和说话方式可能很像真人，但它不是真人。凡是让你转账、借钱，或者要身份证号、银行卡、验证码的，先停下来问问家人。")
-                NoticePoint(symbol: "phone", title: "难受的时候，打个电话", detail: "全国心理援助热线 12356，反诈专线 96110，紧急情况拨 110、120。")
+                NoticePoint(symbol: "sparkles", title: "它是 AI，不是真人", detail: "说的话不一定对，也别让它代替身边的人。")
+                NoticePoint(symbol: "exclamationmark.shield", title: "转账、借钱，先问家人", detail: "钱、看病和法律上的大事，自己拿主意。")
+                NoticePoint(symbol: "phone", title: "难受的时候，打个电话", detail: "心理援助热线 \(HelpLine.mentalHealth.number)，反诈专线 \(HelpLine.antiFraud.number)。")
             }
         }
     }
@@ -141,7 +153,11 @@ struct WellbeingPage: View {
                 NavigationLink { BotNoticePage() } label: { Label("Bot 使用须知", systemImage: "doc.text") }
                 NavigationLink { MinorModePage() } label: {
                     LabeledContent {
-                        Text(wellbeing.minorOn ? "已开启" : "未开启")
+                        if wellbeing.newAlerts > 0 {
+                            Text("\(wellbeing.newAlerts) 条新提醒").foregroundStyle(Palette.spot)
+                        } else {
+                            Text(wellbeing.minorOn ? "已开启" : "未开启")
+                        }
                     } label: {
                         Label("未成年人模式", systemImage: "figure.and.child.holdinghands")
                     }
@@ -192,7 +208,7 @@ struct EmergencyContactPage: View {
                 TextField("称呼，比如妈妈", text: $name).textContentType(.name)
                 TextField("手机号", text: $phone).keyboardType(.phonePad).textContentType(.telephoneNumber)
             } footer: {
-                Text("只保存在这台手机上。遇到危险时，可以在聊天里一键拨打。")
+                Text("出现安全风险时方便联系：在聊天里说到想伤害自己或被骗时，可以一键拨打。只保存在这台手机上。")
             }
             if Wellbeing.shared.settings.contact != nil {
                 Section {
@@ -222,6 +238,8 @@ struct EmergencyContactPage: View {
 
 // MARK: - The help lines
 
+/// The numbers, in one place: the notice, 设置 → 安全使用 and the card over the composer all list
+/// them from here, in the order of `all`.
 struct HelpLine: Identifiable {
     let number: String
     let name: LocalizedStringKey
@@ -235,11 +253,13 @@ struct HelpLine: Identifiable {
     static let ambulance = HelpLine(number: "120", name: "急救", symbol: "cross.case")
     static let all = [mentalHealth, antiFraud, police, ambulance]
 
+    /// Those that fit what was said, in the same order as the list in Settings.
     static func lines(for help: Wellbeing.Help) -> [HelpLine] {
-        switch help {
-        case .crisis: [mentalHealth, ambulance, police]
+        let fitting: [HelpLine] = switch help {
+        case .crisis: [mentalHealth, police, ambulance]
         case .fraud: [antiFraud, police]
         }
+        return all.filter { line in fitting.contains { $0.id == line.id } }
     }
 }
 
@@ -321,7 +341,7 @@ struct HelpLinesCard: View {
 // MARK: - A closed chat
 
 /// Over a Bot's chat or a group while the notice is unread or the guardian blocked the Bot, and over
-/// any conversation or Mini App once minor mode's time for the day is used up.
+/// any conversation or Mini App once minor mode's time for the day is used up, or at night.
 struct WellbeingGate: View {
     @Environment(AppModel.self) private var app: AppModel?
     /// The conversation it covers; nil over a Mini App.
@@ -364,6 +384,7 @@ struct WellbeingGate: View {
         switch gate {
         case .notice: "doc.text"
         case .limit: "moon.zzz"
+        case .night: "moon.stars"
         case .blocked: "hand.raised"
         }
     }
@@ -372,6 +393,7 @@ struct WellbeingGate: View {
         switch gate {
         case .notice: "先看一下使用须知"
         case .limit: "今天的使用时间到了"
+        case .night: "现在是休息时间"
         case .blocked: "监护人屏蔽了这个聊天"
         }
     }
@@ -380,6 +402,7 @@ struct WellbeingGate: View {
         switch gate {
         case .notice: String(localized: "Bot 的回复由 AI 生成，它不是真人。读完须知就可以开始聊了。")
         case .limit: String(localized: "未成年人模式下，每天可以用 \(Wellbeing.shared.settings.minor?.limit ?? 0) 分钟。明天再来吧。")
+        case .night: String(localized: "未成年人模式下，22:00 到第二天 6:00 不能使用。早上 6 点以后再来吧。")
         case .blocked: String(localized: "未成年人模式下，监护人屏蔽的 Bot 和有它的群聊都不能使用。")
         }
     }

@@ -170,7 +170,7 @@ function commands() {
 
 function bridge() {
   const tools = { x: 40, y: 30, w: 240, h: 76, kind: 'eng', title: 'ios-native 插件登记的定义', lines: ['模型只看到常驻的 notify', '其余经下面的命令调用'] };
-  const cmd = { x: 40, y: 128, w: 240, h: 76, kind: 'low', title: 'device · browser · open', lines: ['just-bash 里的命令', '还有 desk-pet · end-call'] };
+  const cmd = { x: 40, y: 128, w: 240, h: 76, kind: 'low', title: 'device · browser · open', lines: ['just-bash 里的命令', '还有 desk-pet · mini-app · end-call'] };
   const third = { x: 40, y: 226, w: 240, h: 60, kind: 'ext', title: '第三方插件', lines: ['够得到，但不承诺'] };
   const addon = { x: 340, y: 96, w: 230, h: 120, kind: 'bridge', title: '原生 addon', lines: ['`native/ios-native`', '权限 · 写策略 · 使用记录', '检查全在这里，JS 不做决定'] };
   const page = { x: 340, y: 270, w: 230, h: 76, kind: 'app', title: '「本机能力」页 · 聊天卡片', lines: ['开关 · 使用记录', '拒绝时的开启卡 · 结果卡'] };
@@ -178,7 +178,7 @@ function bridge() {
   const app = { x: 630, y: 150, w: 230, h: 118, kind: 'app', title: 'App（Swift）', lines: ['要界面或 Swift 框架的交给它', '浏览器 BrowserAgent', '写操作确认 NativeBridge', '闹钟 · 天气 · 通话 · 桌宠'] };
   return {
     h: 380,
-    label: '本机桥：device、browser、desk-pet、open 等命令和常驻的 notify 工具都经过原生 addon，addon 管权限和记录，再调 iOS 系统框架，要界面的交给 App；命令的结果和拒绝由插件经会话事件交给 App，画成聊天卡片',
+    label: '本机桥：device、browser、desk-pet、mini-app、open 等命令和常驻的 notify 工具都经过原生 addon，addon 管权限和记录，再调 iOS 系统框架，要界面的交给 App；命令的结果和拒绝由插件经会话事件交给 App，画成聊天卡片',
     boxes: [tools, cmd, third, addon, page, fw, app],
     edges: [
       edge(tools, addon, { from: 'r', to: 'l', toAt: 0.2, via: 310 }),
@@ -203,7 +203,7 @@ function engine() {
   const h = 112;
   const official = { x: col(0), y, w: w5, h, kind: 'eng', title: '官方插件', lines: ['随 DSH 发布', '个别在补丁里关掉'] };
   const ours = { x: col(1), y, w: w5, h, kind: 'eng', title: '我们的 iOS 插件', lines: ['`engine/plugins`', 'ios-host · ios-native', 'ios-call · ios-speech …'] };
-  const builtin = { x: col(2), y, w: w5, h, kind: 'eng', title: '内置第三方插件', lines: ['DS Bot · 生图', '版本锁在 pins.json'] };
+  const builtin = { x: col(2), y, w: w5, h, kind: 'eng', title: '内置第三方插件', lines: ['DS Bot · 生图', '永久删除会话', '版本锁在 pins.json'] };
   const market = { x: col(3), y, w: w5, h, kind: 'eng', title: '用户装的插件', lines: ['来自插件市场', '装进 profile'] };
   const skills = { x: col(4), y, w: w5, h, kind: 'eng', title: '内置 skill', lines: ['`engine/skills`', 'ios-environment', 'mini-apps'] };
   return {
@@ -236,12 +236,12 @@ function appLayer() {
   const web = { x: col(3), y: rowY, w: w4, h: 60, kind: 'app', title: '网页版（备用入口）', lines: ['WKWebView'] };
   const engY = 468;
   const api = { x: col(0), y: engY, w: w4, h: 64, kind: 'eng', title: 'DSH Web 接口', lines: ['`/api/<方法>`', '`/api/remote.mux`'] };
-  const bot = { x: col(1), y: engY, w: w4, h: 64, kind: 'eng', title: 'DS Bot', lines: ['`/api/bot`'] };
+  const bot = { x: col(1), y: engY, w: w4, h: 64, kind: 'eng', title: '内置第三方插件接口', lines: ['DS Bot · 永久删除会话'] };
   const ios = { x: col(2), y: engY, w: w4, h: 64, kind: 'eng', title: '我们的 iOS 插件接口', lines: ['/api/ios-call 等'] };
   const webui = { x: col(3), y: engY, w: w4, h: 64, kind: 'eng', title: '官方网页界面', lines: ['引擎自己提供'] };
   return {
     h: 570,
-    label: '上层：SwiftUI 界面经状态模型和 EngineClient 调引擎的接口、DS Bot 和我们的 iOS 插件；状态经 App Group 和 WatchConnectivity 交给小组件、分享扩展、Siri 和手表',
+    label: '上层：SwiftUI 界面经状态模型和 EngineClient 调引擎的接口、内置第三方插件和我们的 iOS 插件；状态经 App Group 和 WatchConnectivity 交给小组件、分享扩展、Siri 和手表',
     groups: [
       { x: 40, y: 20, w: 820, h: 124, title: '系统里的扩展（各自是独立进程，不跑引擎）' },
       { x: 40, y: 184, w: 820, h: 200, title: '上层 · App' },
@@ -274,11 +274,12 @@ function miniApps() {
   const sdk = { x: 690, y: 460, w: 170, h: 76, kind: 'app', title: 'MiniAppBridge', lines: ['`window.fishpocket`', '只认本应用的主框架'] };
   const data = { x: 470, y: 460, w: 180, h: 76, kind: 'data', title: '应用数据', lines: ['`~/apps/<id>/.data/`', '一个键一个 JSON 文件'] };
   const native = { x: 690, y: 600, w: 170, h: 76, kind: 'bridge', title: '本机能力', lines: ['先过 App 的授权卡片', '和 Agent 同一张能力表'] };
-  const sessions = { x: 470, y: 600, w: 180, h: 76, kind: 'eng', title: 'Mini App 的会话', lines: ['单独的工作区', '会话列表里不显示'] };
+  const sessions = { x: 470, y: 600, w: 180, h: 76, kind: 'eng', title: 'Mini App 的会话', lines: ['单独的工作区', '列表里叫「Mini Apps」'] };
+  const bg = { x: 230, y: 460, w: 200, h: 76, kind: 'app', title: '后台脚本', lines: ['页面关了也在跑', 'JavaScriptCore · 同一份 SDK'] };
   return {
     h: 740,
-    label: 'Mini Apps：Agent 写开发版，App 发布成快照，由 MiniAppServer 提供给全屏页面；页面经 MiniAppBridge 读写应用数据、调 Agent、在用户允许后用本机能力',
-    boxes: [agent, dev, pub, build, preview, server, browser, entries, screen, sdk, data, native, sessions],
+    label: 'Mini Apps：Agent 写开发版，App 发布成快照，由 MiniAppServer 提供给全屏页面；页面经 MiniAppBridge 读写应用数据、调 Agent、在用户允许后用本机能力；用户允许后台运行的，另有后台脚本接着跑',
+    boxes: [agent, dev, pub, build, preview, server, browser, entries, screen, sdk, data, native, sessions, bg],
     edges: [
       edge(agent, dev, { from: 'r', to: 'l' }),
       edge(dev, pub, { from: 'r', to: 'l' }),
@@ -293,6 +294,7 @@ function miniApps() {
       edge(sdk, data, { from: 'l', to: 'r', fromAt: 0.3, toAt: 0.3 }),
       edge(sdk, sessions, { from: 'l', to: 'r', fromAt: 0.8, toAt: 0.5, via: 670 }),
       edge(sdk, native),
+      edge(bg, data, { from: 'r', to: 'l' }),
       edge(sessions, data, { from: 't', to: 'b', dashed: true, label: 'Agent 直接读写', labelAt: [560, 572] }),
     ],
     notes: [{ x: 450, y: 720, anchor: 'middle', text: '打开 Mini App 不需要引擎：发布、提供文件、编译都在 App 里；页面调 Agent 时才用到引擎' }],
@@ -331,7 +333,7 @@ function voice() {
 function external() {
   const aa = { x: 40, y: 64, w: 230, h: 64, kind: 'ext', title: 'Agents Anywhere 服务器', lines: ['远程控制：管电脑上的 Agent'] };
   const volc = { x: 40, y: 148, w: 230, h: 64, kind: 'ext', title: '火山引擎', lines: ['语音（用自己的 Key 时）'] };
-  const fp = { x: 40, y: 264, w: 230, h: 82, kind: 'ext', title: 'Fish Pocket 服务（可选）', lines: ['App：登录 · 购买 · 语音中转', '引擎：模型线路 · 生图 · 审核'] };
+  const fp = { x: 40, y: 264, w: 230, h: 82, kind: 'ext', title: 'Fish Pocket 服务（可选）', lines: ['App：登录 · 购买 · 语音 · 连接器清单', '引擎：模型线路 · 生图 · 审核'] };
   const app = { x: 340, y: 64, w: 220, h: 160, kind: 'app', title: 'App' };
   const engine = { x: 340, y: 256, w: 220, h: 180, kind: 'eng', title: '引擎' };
   const models = { x: 630, y: 256, w: 230, h: 56, kind: 'ext', title: '模型服务商', lines: ['DeepSeek 账号 · 自己的 API Key'] };

@@ -354,6 +354,7 @@ struct BrowserTabsSheet: View {
                     row(tab)
                         .swipeActions(edge: .trailing) {
                             Button(role: .destructive) { close(tab) } label: { Label("关闭", systemImage: "xmark") }
+                                .tint(Palette.swipeDestructive)
                         }
                 }
             }

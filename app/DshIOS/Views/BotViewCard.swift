@@ -267,11 +267,11 @@ struct BotViewBody: View {
     }
 
     /// The chart as the picture to save or share: on white, with the AI label in its bottom right
-    /// corner. The picture comes out about 670 × 440 points; its height is the shorter side.
+    /// corner. The picture comes out about 670 × 420 points.
     private static func picture(of chart: ChartPicture) -> some View {
-        VStack(alignment: .trailing, spacing: 12) {
+        VStack(alignment: .trailing, spacing: 10) {
             chart.frame(width: 640, height: 360)
-            AIPictureMark(shorterSide: 440)
+            AIPictureMark()
         }
         .padding(16)
         .background(Color.white)

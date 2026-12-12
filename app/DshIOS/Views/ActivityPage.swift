@@ -6,15 +6,14 @@ import SwiftUI
 /// `BackgroundKeeper`. Running sessions are only counted there (the conversation list and the Bot
 /// tab show them) and connected chat apps are chips on it. Next is what the Bots wait on the user
 /// for (ds-bot's inbox: an approval, a question, a model to pick), which needs no running app and
-/// so does not count to the card. Below come the alarms the agent set (the
+/// so does not count to the card, and the music an agent or a Mini App put on in the Music app
+/// (`NowPlaying`), which plays on without it. Below come the alarms the agent set (the
 /// Clock app does not show them), the switched-on automations, the open browsers and, last, the
 /// background jobs, which come and go. Each list shows its next three and a row to all of them, and
 /// the browsers scroll sideways, so the page stays about one screen however much there is. No
 /// explanations around them: the card is a title, the empty page one line; the 后台保活 switches
 /// are in 设置 only (`KeepAliveSection`).
 struct ActivityPage: View {
-    /// The 活动 tab; otherwise a sheet (`SheetStack`, an iPad before iOS 18).
-    var asTab = false
     /// Opens a conversation, a Bot's chat or a group where the shell shows them.
     let open: (RunningWork.Place) -> Void
 
@@ -22,7 +21,7 @@ struct ActivityPage: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// 静音音频 and 仅在有未完成任务或计划时, for the top card (`KeepAliveSection` in 设置 sets them).
     @AppStorage(BackgroundKeeper.enabledKey) private var keepAlive = true
-    @AppStorage(BackgroundKeeper.onDemandKey) private var onDemand = true
+    @AppStorage(BackgroundKeeper.onDemandKey) private var onDemand = BackgroundKeeper.onDemandDefault
     @State private var stopping: JobRow?
     @State private var output: JobRow?
     @State private var catalog = ScheduleCatalog()
@@ -31,6 +30,9 @@ struct ActivityPage: View {
     @State private var removingAlarm: AppAlarm?
     @State private var jobs = ShownJobs()
     @State private var showingChatApps = false
+    @State private var nowPlaying = NowPlaying.shared
+    @State private var playingOpen = false
+    @State private var background = MiniAppBackground.shared
 
     /// How many of a kind the page lists before the row to all of them.
     fileprivate static let first = 3
@@ -43,11 +45,35 @@ struct ActivityPage: View {
         let browsers = app.openBrowsers
         let jobList = jobs.items(app.liveJobs)
         let inbox = app.botTeam.inbox
-        let holds = sessions > 0 || jobList.contains { !$0.over } || !schedules.isEmpty || !chatApps.isEmpty
-        let listed = !inbox.isEmpty || !alarmList.isEmpty || !schedules.isEmpty || !browsers.isEmpty || !jobList.isEmpty
+        let backgroundApps = background.apps
+        let holds = sessions > 0 || jobList.contains { !$0.over } || !schedules.isEmpty || !chatApps.isEmpty || background.keepsAppAlive
+        let listed = !backgroundApps.isEmpty || !inbox.isEmpty || nowPlaying.shown || !alarmList.isEmpty || !schedules.isEmpty || !browsers.isEmpty || !jobList.isEmpty
         List {
             Section {
-                status(sessions: sessions, chatApps: chatApps, holds: holds)
+                status(sessions: sessions, chatApps: chatApps, backgroundApps: background.active.count, holds: holds)
+            }
+
+            // Always here, whatever else there is: the apps are what the agent made to keep.
+            Section {
+                ActivityMiniApps()
+                NavigationLink { MiniAppsPage() } label: { more(Text("全部 Mini Apps")) }
+            } header: {
+                Text(MiniAppsPage.tabTitle)
+            } footer: {
+                ActivityMiniApps.ExamplesNote()
+            }
+
+            if !backgroundApps.isEmpty {
+                Section {
+                    ForEach(backgroundApps.prefix(Self.first), id: \.app.id) { item in BackgroundAppLine(app: item.app, entry: item.entry) }
+                    if backgroundApps.count > Self.first {
+                        NavigationLink { ActivityBackgroundApps() } label: { more(Text("全部 \(backgroundApps.count) 个")) }
+                    }
+                } header: {
+                    Text("后台运行的 Mini App")
+                } footer: {
+                    Text("关掉页面后仍在运行，要 App 在运行。左滑停止。")
+                }
             }
 
             if !inbox.isEmpty {
@@ -60,6 +86,19 @@ struct ActivityPage: View {
                     Text("等你处理")
                 } footer: {
                     Text("Bot 和群聊停下来等你的事，点一下去处理。")
+                }
+            }
+
+            if nowPlaying.shown {
+                Section {
+                    NowPlayingRow { playingOpen = true }
+                        .swipeActions {
+                            Button("不显示") { nowPlaying.close() }.tint(Palette.swipe)
+                        }
+                } header: {
+                    Text("正在播放")
+                } footer: {
+                    Text("Agent 或 Mini App 让「音乐」App 放的歌，不需要 App 在运行。")
                 }
             }
 
@@ -128,7 +167,7 @@ struct ActivityPage: View {
 
             if !listed {
                 Section {
-                    Text("等你处理的事、闹钟、自动化、打开的浏览器和后台任务，都会列在这里。")
+                    Text("等你处理的事、正在播放的音乐、闹钟、自动化、打开的浏览器和后台任务，都会列在这里。")
                         .font(.footnote)
                         .foregroundStyle(Palette.faint)
                         .multilineTextAlignment(.center)
@@ -139,12 +178,13 @@ struct ActivityPage: View {
                 }
             }
         }
-        .modifier(TabEdges(on: asTab))
+        .tabEdgesSoftened()
         .navigationTitle(Self.title)
         .navigationBarTitleDisplayMode(.inline)
         .inkTint()
         .navigationDestination(item: $output) { job in ActivityJobOutput(sessionId: job.owner ?? "", job: job) }
         .navigationDestination(isPresented: $showingChatApps) { BotIMPage() }
+        .sheet(isPresented: $playingOpen) { NowPlayingSheet() }
         .onChange(of: app.liveJobs) { old, new in jobs.follow(from: old, to: new) }
         .onAppear { jobs.wake(app.liveJobs) }
         .stopJobDialog($stopping) { job in Task { await stop(job, app: app) } }
@@ -172,7 +212,7 @@ struct ActivityPage: View {
     /// chips, how many conversations are at work and the chat apps that need the app to hear them.
     /// As `BackgroundKeeper` decides: kept going while 静音音频 is on and there is work, or always
     /// with 仅在有未完成任务或计划时 off.
-    private func status(sessions: Int, chatApps: [ChatAppLink], holds: Bool) -> some View {
+    private func status(sessions: Int, chatApps: [ChatAppLink], backgroundApps: Int, holds: Bool) -> some View {
         let (glyph, title): (ExploreGlyph.Kind, String) =
             if keepAlive && (holds || !onDemand) {
                 (.awake, String(localized: "离开 App 后会保持运行"))
@@ -181,7 +221,7 @@ struct ActivityPage: View {
             } else {
                 (.paused, String(localized: "静音音频已关闭"))
             }
-        let chips = sessions > 0 || !chatApps.isEmpty
+        let chips = sessions > 0 || !chatApps.isEmpty || backgroundApps > 0
         // The title alone sits level with the glyph; with chips under it, it starts at the glyph's top.
         return HStack(alignment: chips ? .top : .center, spacing: 16) {
             TimelineView(.animation(minimumInterval: 1.0 / 30, paused: glyph != .awake || reduceMotion)) { context in
@@ -196,6 +236,9 @@ struct ActivityPage: View {
                     ChipFlow(spacing: 6) {
                         if sessions > 0 {
                             chip { Text("\(sessions) 个会话进行中") }
+                        }
+                        if backgroundApps > 0 {
+                            chip { Text("\(backgroundApps) 个 Mini App 在后台运行") }
                         }
                         ForEach(chatApps) { link in
                             Button { showingChatApps = true } label: {
@@ -495,7 +538,7 @@ private struct JobLine: View {
         .swipeActions {
             if !item.over, job.status == "running", job.owner != nil {
                 Button { stopping = job } label: { Label("停止", systemImage: "stop.fill") }
-                    .tint(Palette.removed)
+                    .tint(Palette.swipeDestructive)
             }
         }
         .contextMenu {
@@ -504,6 +547,137 @@ private struct JobLine: View {
                 Button(role: .destructive) { stopping = job } label: { Label("停止", systemImage: "stop.fill") }
             }
         }
+    }
+}
+
+/// The Mini Apps as a row of their icons: the person's own, the newest first; only while they
+/// have none of their own, the examples, which the section's footer then says they are. A tap
+/// opens one. Last, a tile to have the agent make another.
+private struct ActivityMiniApps: View {
+    @State private var store = MiniAppStore.shared
+
+    /// What the row shows: the person's own, or while there are none, the examples.
+    @MainActor
+    private static func shown(_ store: MiniAppStore) -> (apps: [MiniApp], examples: Bool) {
+        let examples = MiniAppExamples.ids
+        let mine = store.mine
+        guard mine.isEmpty else { return (mine, false) }
+        let samples = MiniAppExamples.Kind.allCases.flatMap { kind in
+            store.apps.filter { examples.contains($0.id) && MiniAppExamples.kind(of: $0.id) == kind }
+        }
+        return (samples, !samples.isEmpty)
+    }
+
+    /// Under the row while it shows the examples.
+    struct ExamplesNote: View {
+        @State private var store = MiniAppStore.shared
+
+        var body: some View {
+            if ActivityMiniApps.shown(store).examples {
+                Text("这些是示例，可能随版本更新或下架。点「新建」，让 Agent 做一个你自己的。")
+            }
+        }
+    }
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(alignment: .top, spacing: 14) {
+                ForEach(Self.shown(store).apps) { app in
+                    Button {
+                        Haptics.tap()
+                        MiniAppPresenter.open(app.id)
+                    } label: {
+                        tile { MiniAppIcon(app, size: 56) } name: { Text(app.name) }
+                    }
+                    .buttonStyle(.plain)
+                }
+                Button {
+                    Haptics.tap()
+                    LinkInbox.shared.request = LinkRequest(link: .new(draft: String(localized: "帮我做一个 Mini App：")))
+                } label: {
+                    tile {
+                        RoundedRectangle(cornerRadius: 56 * 0.225, style: .continuous)
+                            .strokeBorder(Palette.stroke, style: StrokeStyle(lineWidth: 1.2, dash: [4, 3]))
+                            .overlay { Image(systemName: "plus").font(.title3.weight(.medium)).foregroundStyle(Palette.secondary) }
+                            .frame(width: 56, height: 56)
+                    } name: {
+                        Text("新建")
+                    }
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("做一个新的 Mini App")
+            }
+            .padding(.vertical, 12)
+        }
+        .contentMargins(.horizontal, 20, for: .scrollContent)
+        .scrollClipDisabled()
+        .listRowInsets(EdgeInsets())
+        .onAppear { store.loadIfNeeded() }
+    }
+
+    private func tile(@ViewBuilder _ icon: () -> some View, @ViewBuilder name: () -> Text) -> some View {
+        VStack(spacing: 6) {
+            icon()
+            name().font(.caption2).foregroundStyle(Palette.ink).lineLimit(1)
+        }
+        .frame(width: 64)
+        .contentShape(Rectangle())
+    }
+}
+
+/// A Mini App whose background script runs (MiniAppBackground.swift): since when, or its last
+/// error. A tap opens the app; a swipe stops the script.
+private struct BackgroundAppLine: View {
+    let app: MiniApp
+    let entry: MiniAppBackground.Entry
+    @State private var background = MiniAppBackground.shared
+
+    var body: some View {
+        Button {
+            Haptics.tap()
+            MiniAppPresenter.open(app.id)
+        } label: {
+            HStack(spacing: 12) {
+                MiniAppIcon(app, size: 36)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: app.name).foregroundStyle(Palette.ink).lineLimit(1)
+                    if let error = background.errors[app.id] {
+                        Text(background.active.contains(app.id) ? "上次出错：\(error)" : "没能运行：\(error)")
+                            .font(.footnote)
+                            .foregroundStyle(Palette.spot)
+                            .lineLimit(2)
+                    } else {
+                        Text("\(entry.since, format: .relative(presentation: .named))开始运行")
+                            .font(.footnote)
+                            .foregroundStyle(Palette.secondary)
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+            .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .swipeActions {
+            Button("停止") { background.stop(app.id) }.tint(Palette.swipe)
+        }
+        .contextMenu {
+            Button("停止", systemImage: "stop.circle") { background.stop(app.id) }
+        }
+    }
+}
+
+/// Every Mini App running in the background, past the 活动 tab's first three.
+private struct ActivityBackgroundApps: View {
+    @State private var background = MiniAppBackground.shared
+
+    var body: some View {
+        List {
+            Section {
+                ForEach(background.apps, id: \.app.id) { item in BackgroundAppLine(app: item.app, entry: item.entry) }
+            }
+        }
+        .navigationTitle("后台运行的 Mini App")
+        .toolbarTitleDisplayMode(.inline)
     }
 }
 
@@ -676,7 +850,7 @@ private extension View {
     func alarmActions(_ alarm: AppAlarm, removing: Binding<AppAlarm?>, alarms: AppAlarms) -> some View {
         swipeActions {
             Button { removing.wrappedValue = alarm } label: { Label("删除", systemImage: "trash") }
-                .tint(Palette.removed)
+                .tint(Palette.swipeDestructive)
         }
         .contextMenu {
             Button(role: .destructive) { removing.wrappedValue = alarm } label: { Label("删除", systemImage: "trash") }
@@ -903,10 +1077,3 @@ private struct SearchWhenLong: ViewModifier {
     }
 }
 
-/// The soft edge 探索 has under the tab bar, on the tab only (not in the sheet).
-private struct TabEdges: ViewModifier {
-    let on: Bool
-    func body(content: Content) -> some View {
-        if on { content.tabEdgesSoftened() } else { content }
-    }
-}

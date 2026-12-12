@@ -178,6 +178,32 @@ extension View {
     }
 }
 
+/// The pet over a conversation stays clear of the cards and chips marked as obstacles; the rows of
+/// the timeline scroll, and it cannot step off them. So the timeline's foot leaves it room instead:
+/// at the end of the timeline, the last reply, the line saying it is still thinking, a card with a
+/// button to tap, all rise above where the pet rests. One per conversation page.
+@MainActor @Observable
+final class DeskPetRoom {
+    /// The pet's visible part where it rests (not while dragged), in the window. Kept while the pet
+    /// hides for a moment (a sheet over the composer, the app in the background): the rows would
+    /// jump down and back. Nil when it does not fit.
+    var pet: CGRect?
+    /// The top of the dock, in the window: where the timeline's visible part ends.
+    var floor: CGFloat?
+
+    /// The room the timeline's foot leaves the pet, past the chips' own (`ConversationActivity.room`).
+    /// Only for a pet resting at the foot, on the dock or on the chips, over the column the rows are
+    /// in: on a wide page it can sit in the margin beside them, and one put up among the rows floats
+    /// over them as they go by, as it would over any other place it is dragged to.
+    func depth(chips: CGFloat, column: ClosedRange<CGFloat>?) -> CGFloat {
+        guard let pet, let floor, !pet.isEmpty else { return 0 }
+        if let column, pet.maxX <= column.lowerBound || pet.minX >= column.upperBound { return 0 }
+        guard floor - pet.maxY <= chips + pet.height else { return 0 }
+        // The rows keep their own bottom padding above it.
+        return max(0, (floor - pet.minY).rounded(.up))
+    }
+}
+
 /// Persist a fraction of the travel, and project it onto the nearest clear spot.
 private struct PetBounds {
     let area: CGSize
@@ -246,6 +272,7 @@ struct DeskPetLayer: View {
     let model: SessionModel
     let obstacles: [Anchor<CGRect>]
     let covered: Bool
+    let room: DeskPetRoom
     @Environment(\.scenePhase) private var scenePhase
     @AppStorage(PetDefaults.enabled) private var enabled = PetDefaults.initiallyEnabled
     @AppStorage(PetDefaults.style) private var style = PetDefaults.initialStyle
@@ -253,7 +280,7 @@ struct DeskPetLayer: View {
     var body: some View {
         if enabled && scenePhase == .active && !covered,
            let selected = DeskPetStyle(id: style, library: .shared) {
-            ActiveDeskPet(model: model, obstacles: obstacles, style: selected)
+            ActiveDeskPet(model: model, obstacles: obstacles, style: selected, room: room)
         }
     }
 }
@@ -262,6 +289,7 @@ private struct ActiveDeskPet: View {
     let model: SessionModel
     let obstacles: [Anchor<CGRect>]
     let style: DeskPetStyle
+    let room: DeskPetRoom
     @Environment(AppModel.self) private var app
     @Environment(\.botTimeline) private var bot
     @AppStorage(PetDefaults.size) private var size = PetDefaults.initialSize
@@ -390,6 +418,20 @@ private struct ActiveDeskPet: View {
                     .accessibilityLabel(Text("桌宠"))
                     .accessibilityValue(Text(current.title))
                     .position(center)
+                // Where it rests, for the timeline's foot (`DeskPetRoom`): measured, so the window's
+                // own offsets come with it. Not where a drag holds it, or the rows would follow the finger.
+                let footprint = bounds.footprint
+                Color.clear
+                    .frame(width: footprint.width * bounds.dimensions.width, height: footprint.height * bounds.dimensions.height)
+                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { rest in
+                        if room.pet != rest { room.pet = rest }
+                    }
+                    .position(x: origin.x + footprint.midX * bounds.dimensions.width,
+                              y: origin.y + footprint.midY * bounds.dimensions.height)
+                    .allowsHitTesting(false)
+                    .accessibilityHidden(true)
+            } else {
+                Color.clear.onAppear { room.pet = nil }
             }
         }
         .coordinateSpace(name: canvas)

@@ -44,6 +44,12 @@ if [ -n "${FISH_POCKET_API_URL:-}" ]; then
   sed -i '' -E "s|^( *FISH_POCKET_API_URL: ).*|\\1\"$FISH_POCKET_API_URL\"|" project.yml
   grep -q "FISH_POCKET_API_URL: \"$FISH_POCKET_API_URL\"" project.yml || { echo "project.yml: FISH_POCKET_API_URL not found" >&2; exit 1; }
 fi
+# Apple Music's affiliate token for the subscription offer Mini Apps show
+# (DSH_APPLE_MUSIC_AFFILIATE_TOKEN). Without it the offer is made without one.
+if [ -n "${DSH_APPLE_MUSIC_AFFILIATE_TOKEN:-}" ]; then
+  sed -i '' -E "s|^( *DSH_APPLE_MUSIC_AFFILIATE_TOKEN: ).*|\\1\"$DSH_APPLE_MUSIC_AFFILIATE_TOKEN\"|" project.yml
+  grep -q "DSH_APPLE_MUSIC_AFFILIATE_TOKEN: \"$DSH_APPLE_MUSIC_AFFILIATE_TOKEN\"" project.yml || { echo "project.yml: DSH_APPLE_MUSIC_AFFILIATE_TOKEN not found" >&2; exit 1; }
+fi
 # Who made the pictures the app draws, written into their metadata (FISH_POCKET_CONTENT_PRODUCER).
 # Without it they name the app.
 if [ -n "${FISH_POCKET_CONTENT_PRODUCER:-}" ]; then

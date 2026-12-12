@@ -12,6 +12,7 @@ import { nativeShellCommands } from './native-programs.mjs';
 import { openAvailable, openShellCommands } from './open-url.mjs';
 import { endCallCommand } from './end-call.mjs';
 import { deskPetAvailable, deskPetCommand } from './desk-pet.mjs';
+import { miniAppCommand } from './mini-app.mjs';
 import { browserAvailable, browserCommand } from './browser-cli.mjs';
 import { deviceAvailable, deviceCommand } from './device-cli.mjs';
 import { connectorsCommand } from './connectors-cli.mjs';
@@ -21,31 +22,34 @@ export const BIN = '/bin';
 
 /** A JavaScript CLI as a shell command; `script` fixed for pnpm-like CLIs, parsed for node. */
 function nodeLikeCommand(name, script) {
-  return defineCommand(name, async (args, ctx) => {
-    // just-bash can hand commands a root-relative cwd ("private/tmp/x").
-    const cwd = path.resolve('/', ctx.cwd);
-    const input = decodeBytesToUtf8(ctx.stdin ?? '');
-    const parsed = script ? { script: script(), args } : parseNodeArgv(args, cwd);
-    if (parsed.version) return { stdout: `${process.version}\n`, stderr: '', exitCode: 0 };
-    // `node` with neither a script nor -e runs its stdin.
-    if (parsed.script === undefined && parsed.code === undefined) parsed.code = input;
-    const child = startNodeWorker({ ...parsed, cwd, env: ctx.exportedEnv ?? Object.fromEntries(ctx.env), stdin: true });
-    child.stdin.end(parsed.code === input ? '' : input);
-    let stdout = '';
-    let stderr = '';
-    child.stdout.on('data', (chunk) => { stdout += chunk; });
-    child.stderr.on('data', (chunk) => { stderr += chunk; });
-    const stop = () => child.worker.terminate();
-    ctx.signal?.addEventListener('abort', stop, { once: true });
-    const exitCode = await child.exited;
-    ctx.signal?.removeEventListener('abort', stop);
-    return { stdout, stderr, exitCode };
-  });
+  return defineCommand(name, (args, ctx) => runNode(script ? { script: script(), args } : undefined, args, ctx));
+}
+
+/** Run a script (`parsed`), or a `node` argv, in a Node child of the shell's command. */
+async function runNode(parsed, args, ctx) {
+  // just-bash can hand commands a root-relative cwd ("private/tmp/x").
+  const cwd = path.resolve('/', ctx.cwd);
+  const input = decodeBytesToUtf8(ctx.stdin ?? '');
+  parsed ??= parseNodeArgv(args, cwd);
+  if (parsed.version) return { stdout: `${process.version}\n`, stderr: '', exitCode: 0 };
+  // `node` with neither a script nor -e runs its stdin.
+  if (parsed.script === undefined && parsed.code === undefined) parsed.code = input;
+  const child = startNodeWorker({ ...parsed, cwd, env: ctx.exportedEnv ?? Object.fromEntries(ctx.env), stdin: true });
+  child.stdin.end(parsed.code === input ? '' : input);
+  let stdout = '';
+  let stderr = '';
+  child.stdout.on('data', (chunk) => { stdout += chunk; });
+  child.stderr.on('data', (chunk) => { stderr += chunk; });
+  const stop = () => child.worker.terminate();
+  ctx.signal?.addEventListener('abort', stop, { once: true });
+  const exitCode = await child.exited;
+  ctx.signal?.removeEventListener('abort', stop);
+  return { stdout, stderr, exitCode };
 }
 
 /**
  * The commands that need the engine's thread: the action commands (device,
- * connectors, browser, desk-pet, end-call) act for the conversation that runs them, the
+ * connectors, browser, desk-pet, mini-app, end-call) act for the conversation that runs them, the
  * JavaScript CLIs start Node workers, the linked programs (git, Python,
  * ffmpeg, open) reach the app's native addons. A shell worker
  * (shell-worker.mjs) runs each of them back on the engine's thread
@@ -59,6 +63,8 @@ function engineCommands(writable) {
     connectorsCommand(defineCommand),
     ...(browserAvailable() ? [browserCommand(defineCommand)] : []),
     ...(deskPetAvailable() ? [deskPetCommand(defineCommand)] : []),
+    // Always there: `check` runs anywhere; pinning answers that it needs the app where there is none.
+    miniAppCommand(defineCommand, (script, args, ctx) => runNode({ script, args }, args, ctx)),
     nodeLikeCommand('node'),
     ...Object.entries(NODE_CLIS).map(([name, script]) => nodeLikeCommand(name, script)),
     // git writes through libgit2, not the interpreter's filesystem, so it gets the confinement itself.

@@ -56,16 +56,13 @@ private struct GlobalEditionContent: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @State private var appeared = false
 
+    // The two editions' Fish Pocket accounts are separate (each edition has its own service), so
+    // the page does not offer the account or its credits as a reason to move.
     private var features: [WhatsNew.Feature] {
-        var features = [WhatsNew.Feature(symbol: "globe", title: "能用国外模型",
-                                         detail: "更多模型和生图服务，海外的新功能以后也在这里更新")]
-        if FishPocketAPI.available {
-            features.append(WhatsNew.Feature(symbol: "person.crop.circle", title: "账号和积分通用",
-                                             detail: "登录同一个 Fish Pocket 账号，余额和订阅两边都能用"))
-        }
-        features.append(WhatsNew.Feature(symbol: "square.on.square", title: "可以和这个 App 一起装",
-                                         detail: "两个 App 互不影响，这里的会话和 Bot 都还在"))
-        return features
+        [WhatsNew.Feature(symbol: "globe", title: "能用国外模型",
+                          detail: "更多模型和生图服务，海外的新功能以后也在这里更新"),
+         WhatsNew.Feature(symbol: "square.on.square", title: "可以和这个 App 一起装",
+                          detail: "两个 App 互不影响，这里的会话和 Bot 都还在")]
     }
 
     /// Under the last card, for when the page scrolls; the sheet's height leaves it out.
