@@ -76,9 +76,10 @@ for name in "${screens[@]}"; do
   xcrun simctl terminate "$device" "$bundle" >/dev/null 2>&1 || true
   args=()
   [ "$name" = home ] || args+=(-dshOpen "$name")
-  # These two are a tab and a page of a tab: the conversation the app would
-  # restore on top of the tabs hides them, so it starts on the session list.
-  case "$name" in store|miniapps) args+=(-dsh.lastPlace sessions) ;; esac
+  # These are pages of the 探索 tab: the place the app restores at launch (a
+  # Bot's chat, a conversation) would take the tab back, so it starts on the
+  # session list.
+  case "$name" in settings|store|miniapps) args+=(-dsh.lastPlace sessions) ;; esac
   # The first launch after a cold boot of an older runtime can fail with "the
   # system shell probably crashed"; the next attempt finds it up.
   for attempt in 1 2 3; do

@@ -30792,42 +30792,42 @@
         }
       }
     },
-    "对 Siri 说「用 Fish Pocket 打开大肥鱼」，就能直接进入和这个 Bot 的聊天；也能在「快捷指令」里设成自动化，到点打开某个 Bot 或 Mini App。怎么设置见探索 → 快捷指令（iOS 17 的 iPad 上在侧边栏）。" : {
+    "对 Siri 说「用 Fish Pocket 打开大肥鱼」，就能直接进入和这个 Bot 的聊天；也能在「快捷指令」里设成自动化，到点打开某个 Bot 或 Mini App。怎么设置见探索 → 快捷指令。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Say “Open 大肥鱼 in Fish Pocket” to Siri to go straight to your chat with that Bot, or set up an automation in Shortcuts to open a Bot or mini app at a set time. See Explore → Shortcuts for how (in the sidebar on an iPad before iOS 18)."
+            "value" : "Say “Open 大肥鱼 in Fish Pocket” to Siri to go straight to your chat with that Bot, or set up an automation in Shortcuts to open a Bot or mini app at a set time. See Explore → Shortcuts for how."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dile a Siri «Abre 大肥鱼 en Fish Pocket» para ir directo al chat con ese Bot, o crea una automatización en Atajos para abrir un Bot o una miniapp a una hora fija. Consulta cómo en Explorar → Atajos (en la barra lateral en un iPad con una versión anterior a iOS 18)."
+            "value" : "Dile a Siri «Abre 大肥鱼 en Fish Pocket» para ir directo al chat con ese Bot, o crea una automatización en Atajos para abrir un Bot o una miniapp a una hora fija. Consulta cómo en Explorar → Atajos."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Siri に「Fish Pocket で 大肥鱼 を開いて」と話しかけると、その Bot とのチャットに直接入れます。ショートカットでオートメーションを作れば、決まった時間に Bot やミニアプリを開くこともできます。設定方法は 探索 → ショートカット（iOS 18 より前の iPad ではサイドバー）をご覧ください。"
+            "value" : "Siri に「Fish Pocket で 大肥鱼 を開いて」と話しかけると、その Bot とのチャットに直接入れます。ショートカットでオートメーションを作れば、決まった時間に Bot やミニアプリを開くこともできます。設定方法は 探索 → ショートカットをご覧ください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Siri에게 “Fish Pocket에서 大肥鱼 열기”라고 말하면 그 Bot과의 채팅으로 바로 들어가요. 단축어에서 자동화를 만들면 정해진 시간에 Bot이나 미니 앱을 열 수도 있어요. 설정 방법은 탐색 → 단축어에서 확인하세요(iOS 18 이전 iPad에서는 사이드바)."
+            "value" : "Siri에게 “Fish Pocket에서 大肥鱼 열기”라고 말하면 그 Bot과의 채팅으로 바로 들어가요. 단축어에서 자동화를 만들면 정해진 시간에 Bot이나 미니 앱을 열 수도 있어요. 설정 방법은 탐색 → 단축어에서 확인하세요."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "对 Siri 说「用 Fish Pocket 打开大肥鱼」，就能直接进入和这个 Bot 的聊天；也能在「快捷指令」里设成自动化，到点打开某个 Bot 或 Mini App。怎么设置见探索 → 快捷指令（iOS 17 的 iPad 上在侧边栏）。"
+            "value" : "对 Siri 说「用 Fish Pocket 打开大肥鱼」，就能直接进入和这个 Bot 的聊天；也能在「快捷指令」里设成自动化，到点打开某个 Bot 或 Mini App。怎么设置见探索 → 快捷指令。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "對 Siri 說「用 Fish Pocket 打開大肥魚」，就能直接進入和這個 Bot 的聊天；也能在「捷徑」裡設成自動化，到點開啟某個 Bot 或 Mini App。怎麼設定見探索 → 捷徑（iOS 17 的 iPad 上在側邊欄）。"
+            "value" : "對 Siri 說「用 Fish Pocket 打開大肥魚」，就能直接進入和這個 Bot 的聊天；也能在「捷徑」裡設成自動化，到點開啟某個 Bot 或 Mini App。怎麼設定見探索 → 捷徑。"
           }
         }
       }
@@ -158156,42 +158156,42 @@
         }
       }
     },
-    "会话和 Bot 聊天里多了只小黑猫，AI 干活时它也在敲键盘。猫咪外观和键盘可以让 AI 帮你做，也能装工坊里的作品。在探索 → 桌宠里设置（iOS 17 的 iPad 上在侧边栏）" : {
+    "会话和 Bot 聊天里多了只小黑猫，AI 干活时它也在敲键盘。猫咪外观和键盘可以让 AI 帮你做，也能装工坊里的作品。在探索 → 桌宠里设置" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A little black cat now keeps you company in sessions and Bot chats, typing away while the AI works. Ask the AI to make it a new cat skin or keyboard, or install creations from the Workshop. Set it up in Explore → Desk Pet (in the sidebar on an iPad before iOS 18)"
+            "value" : "A little black cat now keeps you company in sessions and Bot chats, typing away while the AI works. Ask the AI to make it a new cat skin or keyboard, or install creations from the Workshop. Set it up in Explore → Desk Pet"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Un gatito negro te acompaña en las sesiones y los chats con Bots, y teclea mientras la IA trabaja. Pide a la IA que le haga un nuevo aspecto de gato o un teclado, o instala creaciones del taller. Configúralo en Explorar → Mascota de escritorio (en la barra lateral en un iPad con una versión anterior a iOS 18)"
+            "value" : "Un gatito negro te acompaña en las sesiones y los chats con Bots, y teclea mientras la IA trabaja. Pide a la IA que le haga un nuevo aspecto de gato o un teclado, o instala creaciones del taller. Configúralo en Explorar → Mascota de escritorio"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "セッションや Bot チャットに小さな黒猫が登場。AI が作業している間、一緒にキーボードを叩きます。猫のスキンやキーボードは AI に作ってもらえるほか、ワークショップの作品もインストールできます。設定は 探索 → デスクペット から（iOS 18 より前の iPad ではサイドバー）"
+            "value" : "セッションや Bot チャットに小さな黒猫が登場。AI が作業している間、一緒にキーボードを叩きます。猫のスキンやキーボードは AI に作ってもらえるほか、ワークショップの作品もインストールできます。設定は 探索 → デスクペット から"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "세션과 Bot 채팅에 작은 검은 고양이가 함께해요. AI가 일하는 동안 고양이도 키보드를 두드려요. 고양이 스킨과 키보드는 AI에게 만들어 달라고 하거나 워크숍 작품을 설치할 수 있어요. 설정은 탐색 → 데스크톱 펫에서 하세요(iOS 18 이전 iPad에서는 사이드바)"
+            "value" : "세션과 Bot 채팅에 작은 검은 고양이가 함께해요. AI가 일하는 동안 고양이도 키보드를 두드려요. 고양이 스킨과 키보드는 AI에게 만들어 달라고 하거나 워크숍 작품을 설치할 수 있어요. 설정은 탐색 → 데스크톱 펫에서 하세요"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "会话和 Bot 聊天里多了只小黑猫，AI 干活时它也在敲键盘。猫咪外观和键盘可以让 AI 帮你做，也能装工坊里的作品。在探索 → 桌宠里设置（iOS 17 的 iPad 上在侧边栏）"
+            "value" : "会话和 Bot 聊天里多了只小黑猫，AI 干活时它也在敲键盘。猫咪外观和键盘可以让 AI 帮你做，也能装工坊里的作品。在探索 → 桌宠里设置"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "對話和 Bot 聊天裡多了隻小黑貓，AI 工作時牠也在敲鍵盤。貓咪外觀和鍵盤可以讓 AI 幫你做，也能安裝工坊裡的作品。在探索 → 桌寵裡設定（iOS 17 的 iPad 上在側邊欄）"
+            "value" : "對話和 Bot 聊天裡多了隻小黑貓，AI 工作時牠也在敲鍵盤。貓咪外觀和鍵盤可以讓 AI 幫你做，也能安裝工坊裡的作品。在探索 → 桌寵裡設定"
           }
         }
       }
