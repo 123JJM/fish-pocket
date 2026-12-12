@@ -77,6 +77,8 @@ final class MiniAppServer: NSObject, WKURLSchemeHandler {
         let path = url.path(percentEncoded: false)
         let asModule = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.contains { $0.name == "module" } == true
 
+        // The agent's look at the icon it drew, as the app draws it (`MiniAppIconArt.swift`).
+        if appId == nil, path == "/__fishapp/icon" { return Self.iconPreview(in: folder) }
         if path.hasPrefix("/__fishapp/") { return runtime(String(path.dropFirst("/__fishapp/".count))) }
         if path == "/" || path.isEmpty {
             // The agent's browser opens the page on a copy of the user's data.
@@ -114,6 +116,50 @@ final class MiniAppServer: NSObject, WKURLSchemeHandler {
             let type = UTType(filenameExtension: ext)?.preferredMIMEType ?? "application/octet-stream"
             return Response(type: type, body: data)
         }
+    }
+
+    /// `icon.svg` as it shows: the icon, and the tab bar's looks on a light and a dark bar, coloured
+    /// as `"tabIcon"` in `app.json` says (`MiniAppTabMark`): not chosen, a grey shape; chosen, an
+    /// ink one, or as drawn for `"color"`. About the tab bar's own colours, which vary by system.
+    private static func iconPreview(in folder: URL) -> Response {
+        guard let data = try? Data(contentsOf: folder.appending(path: MiniAppIconBook.svgFile)) else {
+            return .text("This app has no icon.svg.", type: "text/plain", status: 404)
+        }
+        let svg = String(decoding: data, as: UTF8.self)
+        let json = (try? Data(contentsOf: folder.appending(path: "app.json"))).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        let mark = (json?["tabIcon"] as? String).flatMap(MiniAppTabMark.init(rawValue:))
+        /// The page in a frame, coloured as the tab bar colours it (`filter`: none for as drawn).
+        func frame(_ classes: String, _ size: CGFloat, _ filter: String = "none") -> String {
+            let page = MiniAppIconRenderer.page(svg, classes: classes, color: "#000", size: size)
+                .replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "\"", with: "&quot;")
+            return "<iframe sandbox srcdoc=\"\(page)\" style=\"width:\(Int(size))px;height:\(Int(size))px;filter:\(filter)\"></iframe>"
+        }
+        let grey = "brightness(0) invert(0.55)", ink = "brightness(0)", inkDark = "brightness(0) invert(1)"
+        let chosenLight = mark == .color ? "none" : ink, chosenDark = mark == .color ? "none" : inkDark
+        let icon = MiniAppIconRenderer.iconSize, tab = MiniAppIconRenderer.tabSize
+        let said = switch mark {
+        case .tint?: #"app.json: "tabIcon": "tint". The tab bar colours the mark, chosen or not."#
+        case .color?: #"app.json: "tabIcon": "color". Not chosen, the tab bar colours the mark; chosen, it shows as drawn."#
+        case nil: #"app.json has no "tabIcon": the tab bar shows the default Mini App mark, not these."#
+        }
+        let html = """
+        <!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+        <style>body{margin:0;padding:20px;font:14px -apple-system,system-ui,sans-serif;background:#f2f2f7;color:#1c1c1e}
+        h2{font-size:13px;font-weight:600;margin:20px 0 8px}iframe{border:0;display:block;background:transparent}
+        .icon{width:\(Int(icon))px;height:\(Int(icon))px;border-radius:\(Int(icon * 0.225))px;overflow:hidden}
+        .bar{display:flex;gap:28px;align-items:center;padding:14px 24px;border-radius:30px;width:max-content}
+        .light{background:#fff}.dark{background:#1c1c1e}.cell{display:flex;flex-direction:column;align-items:center;gap:6px;font-size:11px;color:#8e8e93}
+        p{color:#6e6e73;font-size:12px;max-width:520px}</style>
+        </head><body>
+        <h2>Icon</h2><div class="icon">\(frame("", icon))</div>
+        <h2>Tab bar</h2>
+        <div class="bar light"><div class="cell">\(frame("tab", tab, grey))not chosen</div><div class="cell">\(frame("tab selected", tab, chosenLight))chosen</div></div>
+        <div style="height:10px"></div>
+        <div class="bar dark"><div class="cell">\(frame("tab dark", tab, grey))not chosen</div><div class="cell">\(frame("tab selected dark", tab, chosenDark))chosen</div></div>
+        <p>\(said)</p>
+        </body></html>
+        """
+        return .text(html, type: "text/html")
     }
 
     /// A path inside the app's folder; nil for anything that leaves it, symbolic links included.

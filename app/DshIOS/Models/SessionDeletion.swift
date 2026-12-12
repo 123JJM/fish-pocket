@@ -168,7 +168,7 @@ struct SessionDeletion {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         // The route is the plugin's: without it (switched off) the engine has none.
         if status == 404 {
-            throw Refusal(errorDescription: String(localized: "永久删除用的插件没有开启，可以在「探索 → 插件」里打开（iOS 17 的 iPad 上在侧边栏）"))
+            throw Refusal(errorDescription: String(localized: "永久删除用的插件没有开启，可以在「探索 → 插件」里打开"))
         }
         guard let reply = try? JSON.parse(data), let ok = reply["ok"].bool else {
             throw EngineError(code: "HTTP_\(status)", message: String(localized: "永久删除失败（HTTP \(status)）"), detail: .null)

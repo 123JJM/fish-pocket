@@ -164,7 +164,7 @@ DS Bot 从 0.3.8 到 0.4.6，接口从 161 个增到 213 个。Bot 和群聊做�
 | 自动记忆（`memoryReview`，默认开）：每段对话停下后用模型读一遍新说的话，自动记下、更新或删除记忆，可以另选模型 | 已对齐。团队设置多一节「记忆」，有开关和模型。默认照上游开着：每次停下多调一次模型，升级后第一次启动还会给每个 Bot 当前的私聊和每个群补审一次最近几句 |
 | 新工具，含上面五个交接工具和 `group_todo`、`group_task`、`read_own_chat`、`retry_connector`、`attach_capability`、`detach_capability`、`use_pack`、`drop_pack`、`read_browser`、`read_document`、`prepare_ds_bot_issue`、`bot_remember`、`bot_forget`、`bot_recall` | 卡片标题已对齐，DS Bot 的 40 个工具都有 |
 | 网页获取的默认改成它自己的 `auto`：桌面上读不了的页面改用浏览器打开。它把假 IP 代理（198.18.0.0/15，实测 Shadowrocket）给出的 IPv6 形式地址当成内网地址，在这类代理后面每次获取都失败 | 不跟。iOS 上没有浏览器可退，在常见的代理下还会全部失败。引擎第一次启动时把配置里的获取提供方写成 `http`「本机直接获取」（`engine/runtime/web-fetch-default.mjs`），配置里已经有用户自己设的就不动；之后在设置里照样能改 |
-| 使用统计（`telemetry`，用户在它的弹窗里同意后上报） | 关闭（`engine/ios.patch.yml`），和官方的数据收集一样不做 |
+| 使用统计（`telemetry`，用户在它的弹窗里同意后上报） | 关闭（`engine/plugins/ios-host/bot-config.mjs`），和官方的数据收集一样不做 |
 | 新的全局技能 `ds-bot-manual`、`ds-bot-maintenance`、`ds-bot-plugin-dev`、`report-ds-bot-issue`，普通会话的技能目录里也有（0.3.8 只登记了 `goal-grill`） | 照旧，不改 DS Bot 的机制。其中 `ds-bot-maintenance` 讲的是桌面版、Docker 和源码部署的维护，`report-ds-bot-issue` 要用 Bot 才有的工具，在 App 里用处不大 |
 
 另外按网页版补了两处旧缺口：私有 Bot 的资料页不再给「设为主 Bot」「复制一份」，DS Bot 本来就拒绝这两件事；Bot 页列表的时间和先后取当前段的 `updatedAt` 和 DS Bot 记下的最后一句（`lastAt`）里较晚的一个，和网页版一样。DSH 的 `updatedAt` 是用户最后一次发话的时间，只看它的话，点「重试」续上的回复不会让列表上的时间变。

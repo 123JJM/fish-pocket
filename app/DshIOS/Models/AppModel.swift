@@ -16,9 +16,10 @@ struct Workspace: Identifiable, Hashable {
     }
 
     /// The first-use workspace keeps its fixed directory name as title; show it in the reader's language.
-    /// The one Mini Apps' conversations go to (`MiniAppAgent`) is named for them.
+    /// The ones Mini Apps' conversations (`MiniAppAgent`) and the chat mode's (`ChatWorkspace`) go to are named for them.
     var displayTitle: String {
         if path == MiniAppStore.enginePath { return String(localized: "Mini Apps") }
+        if path == ChatWorkspace.enginePath { return String(localized: "聊天") }
         return title == "default-workspace" ? String(localized: "默认工作区") : title
     }
 }
@@ -105,6 +106,8 @@ struct NewSessionRequest: Equatable {
     var draft: String?
     /// A question written for the reader (询问 AI): sent as the conversation's first message.
     var prompt: String?
+    /// A draft sent from the chat mode's new-conversation page, to go from here (`ChatWorkspace`).
+    var carried: ComposerModel.CarriedDraft?
 }
 
 /// A rename dialog for a session (the system alert) or a workspace (a sheet).
@@ -184,6 +187,8 @@ final class AppModel {
     var pendingPrompts: [String: String] = [:]
     /// Files another app shared, waiting for a session's composer to attach them.
     var pendingFiles: [String: SharedFiles] = [:]
+    /// A draft to send from this conversation as it shows (`ChatWorkspace`), its attachments uploading here first.
+    var pendingCarried: [String: ComposerModel.CarriedDraft] = [:]
     /// Sessions whose composer takes the keyboard when it appears (`fishpocket://new`).
     var pendingFocus: Set<String> = []
     /// A session to open in the main view (set through `open(session:)`; the root view consumes it).
@@ -192,18 +197,14 @@ final class AppModel {
     var pluginStoreRequest: UUID?
     /// Open the engine's web version, where plugin interfaces live (the root view consumes it).
     var webRequest: UUID?
-    /// Open 模型设置, the sidebar's row before iOS 18 on iPad (the root view consumes it).
+    /// Open 模型设置 in a sheet, from the drawer's corner button (the root view consumes it).
     var modelSettingsRequest: UUID?
     /// Open the connectors (the root view consumes it).
     var connectorsRequest: UUID?
     /// Open 操控手机, the iCTRL switch (the root view consumes it).
     var phoneControlRequest: UUID?
-    /// Open the 快捷指令 guide, the sidebar's row before iOS 18 on iPad (the root view consumes it).
-    var shortcutsRequest: UUID?
     /// The drawer's 我的应用 row: the shell opens the page.
     var miniAppsRequest: UUID?
-    /// The drawer's 活动 row: the shell opens the page.
-    var todoRequest: UUID?
     /// A credential step to open (set through `requestCredentials`; the root view consumes it).
     var credentialRequest: (step: CredentialStep, token: UUID)?
     /// The session in the main view, kept by the root view (unread completions skip it).
@@ -271,6 +272,8 @@ final class AppModel {
         fishPocket.onRuntimeKeyChange = { [weak self] in
             guard let self else { return }
             Task { await FishPocketImageGen.sync(in: self.settings) }
+            // Icons Mini Apps drew that waited for the account.
+            MiniAppIconWork.shared.accountChanged()
         }
     }
 
@@ -779,7 +782,7 @@ final class AppModel {
         let busy = !running.isEmpty
         if MiniAppPublisher.agentBusy != busy {
             MiniAppPublisher.agentBusy = busy
-            if !busy { MiniAppStore.shared.refresh() }
+            if !busy { MiniAppStore.shared.refreshInBackground() }
         }
         BackgroundKeeper.shared.update(running: runningWork.map(\.title), keepAlive: keepsAppAlive)
     }
@@ -1028,6 +1031,7 @@ final class AppModel {
     /// A new conversation in `workspace`; a blank session already there is reused
     /// (the engine hands it back while it is still blank), so opening "new" twice adds nothing.
     /// `agentPreset` binds the new session to a preset; only a blank session already on it is reused.
+    /// Without one, a blank left on the chat mode (`ChatModeSwitch`) is not: the new one opens on Agent.
     ///
     /// As the web does, the new session goes into `sessions` as soon as the engine names it, and a
     /// second ask for the same workspace and preset while the first is out waits for it instead of
@@ -1054,7 +1058,8 @@ final class AppModel {
         let reusable = workspace.sessionIds.first { id in
             guard let summary = sessions[id], summary.blank, !archived.contains(id),
                   (summary.cwd ?? workspace.path) == workspace.path else { return false }
-            guard let agentPreset, let listed = presetId(of: id) else { return true }
+            guard let agentPreset else { return presetId(of: id) != AgentPresetCatalog.chat }
+            guard let listed = presetId(of: id) else { return true }
             return listed == agentPreset
         }
         if let reusable { request["sessionId"] = .string(reusable) }

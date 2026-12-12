@@ -14,8 +14,6 @@ import SwiftUI
 /// explanations around them: the card is a title, the empty page one line; the 后台保活 switches
 /// are in 设置 only (`KeepAliveSection`).
 struct ActivityPage: View {
-    /// The 活动 tab; otherwise a sheet (`SheetStack`, an iPad before iOS 18).
-    var asTab = false
     /// Opens a conversation, a Bot's chat or a group where the shell shows them.
     let open: (RunningWork.Place) -> Void
 
@@ -23,7 +21,7 @@ struct ActivityPage: View {
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     /// 静音音频 and 仅在有未完成任务或计划时, for the top card (`KeepAliveSection` in 设置 sets them).
     @AppStorage(BackgroundKeeper.enabledKey) private var keepAlive = true
-    @AppStorage(BackgroundKeeper.onDemandKey) private var onDemand = true
+    @AppStorage(BackgroundKeeper.onDemandKey) private var onDemand = BackgroundKeeper.onDemandDefault
     @State private var stopping: JobRow?
     @State private var output: JobRow?
     @State private var catalog = ScheduleCatalog()
@@ -180,7 +178,7 @@ struct ActivityPage: View {
                 }
             }
         }
-        .modifier(TabEdges(on: asTab))
+        .tabEdgesSoftened()
         .navigationTitle(Self.title)
         .navigationBarTitleDisplayMode(.inline)
         .inkTint()
@@ -562,7 +560,7 @@ private struct ActivityMiniApps: View {
     @MainActor
     private static func shown(_ store: MiniAppStore) -> (apps: [MiniApp], examples: Bool) {
         let examples = MiniAppExamples.ids
-        let mine = store.apps.filter { !examples.contains($0.id) }
+        let mine = store.mine
         guard mine.isEmpty else { return (mine, false) }
         let samples = MiniAppExamples.Kind.allCases.flatMap { kind in
             store.apps.filter { examples.contains($0.id) && MiniAppExamples.kind(of: $0.id) == kind }
@@ -614,7 +612,7 @@ private struct ActivityMiniApps: View {
         .contentMargins(.horizontal, 20, for: .scrollContent)
         .scrollClipDisabled()
         .listRowInsets(EdgeInsets())
-        .onAppear { store.refresh() }
+        .onAppear { store.loadIfNeeded() }
     }
 
     private func tile(@ViewBuilder _ icon: () -> some View, @ViewBuilder name: () -> Text) -> some View {
@@ -1079,10 +1077,3 @@ private struct SearchWhenLong: ViewModifier {
     }
 }
 
-/// The soft edge 探索 has under the tab bar, on the tab only (not in the sheet).
-private struct TabEdges: ViewModifier {
-    let on: Bool
-    func body(content: Content) -> some View {
-        if on { content.tabEdgesSoftened() } else { content }
-    }
-}

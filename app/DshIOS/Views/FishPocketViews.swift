@@ -1,27 +1,6 @@
 import AuthenticationServices
 import SwiftUI
 
-/// What the Fish Pocket service sees, shown wherever signing in to it starts.
-struct FishPocketPrivacyNote: View {
-    var body: some View {
-        HStack(alignment: .firstTextBaseline, spacing: 8) {
-            Image(systemName: "lock.fill").font(.caption)
-            Group {
-                if Edition.isMainland {
-                    Text("登录信息只发给 Fish Pocket 服务器，用来识别账号和记录积分。对话、语音和生图的内容经服务器交给模型服务方处理，你发出的消息文字还会经过内容安全审核。按照法律规定，服务器保存你发出的消息文字、生图提示词和访问日志 6 个月；模型的回复、图片、文件和录音不保存。详见隐私政策。")
-                } else {
-                    Text("登录信息只发给 Fish Pocket 服务器，用来识别账号和记录积分。对话、提示词和声音经服务器转给所用模型的服务商和火山引擎。详见隐私政策。")
-                }
-            }
-            .font(.footnote)
-            .fixedSize(horizontal: false, vertical: true)
-        }
-        .foregroundStyle(Palette.secondary)
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
-    }
-}
-
 /// 「我已阅读并同意《用户服务协议》《隐私政策》」 by the sign-in buttons of the mainland edition:
 /// unticked to start with, and signing in waits for it (`FishPocketAccount.signInConsentMissing`).
 struct SignInConsent: View {
@@ -779,6 +758,8 @@ struct PhoneSignInSheet: View {
     @State private var sending = false
     @State private var signingIn = false
     @State private var failure: String?
+    /// The number the last code went to, said under the fields until it is edited.
+    @State private var sentTo: String?
     @State private var inviteUnfolded = false
     @State private var consentNudge = 0
     @FocusState private var focus: Field?
@@ -811,12 +792,7 @@ struct PhoneSignInSheet: View {
                             .keyboardType(.numberPad)
                             .textContentType(.oneTimeCode)
                             .focused($focus, equals: .code)
-                        TimelineView(.periodic(from: .now, by: 1)) { context in
-                            let wait = resendAt.map { Int($0.timeIntervalSince(context.date).rounded(.up)) } ?? 0
-                            Button(wait > 0 ? String(localized: "\(wait) 秒后重发") : String(localized: "获取验证码")) { Task { await send() } }
-                                .buttonStyle(.borderless)
-                                .disabled(e164 == nil || sending || wait > 0)
-                        }
+                        SendCodeButton(resendAt: resendAt, sending: sending, ready: e164 != nil) { Task { await send() } }
                     }
                     // The line under it starts at the row's edge, not at the button's title.
                     .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
@@ -829,7 +805,13 @@ struct PhoneSignInSheet: View {
                     }
                 } footer: {
                     VStack(alignment: .leading, spacing: 8) {
-                        if let failure { Text(failure).foregroundStyle(Palette.removed) } else { Text("目前只支持中国大陆手机号。") }
+                        if let failure {
+                            Text(failure).foregroundStyle(Palette.removed)
+                        } else if let sentTo {
+                            CodeSentNote(phone: sentTo)
+                        } else {
+                            Text("目前只支持中国大陆手机号。")
+                        }
                         if account.offersInviteAtSignIn, !showsInvite {
                             Button("有邀请码？") {
                                 inviteUnfolded = true
@@ -857,8 +839,6 @@ struct PhoneSignInSheet: View {
                             .textCase(nil)
                             .padding(.bottom, 4)
                     }
-                } footer: {
-                    FishPocketPrivacyNote().padding(.top, 12)
                 }
             }
             .groupedList()
@@ -866,6 +846,7 @@ struct PhoneSignInSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .closeButton(dismiss)
             .onAppear { focus = .phone }
+            .onChange(of: phone) { _, _ in if sentTo != nil, e164 != sentTo { sentTo = nil } }
             .onChange(of: account.signInAgreed) { _, agreed in
                 if agreed, failure == SignInConsent.missing { failure = nil }
             }
@@ -889,6 +870,8 @@ struct PhoneSignInSheet: View {
         defer { sending = false }
         do {
             resendAt = try await app.fishPocket.sendPhoneCode(e164)
+            sentTo = e164
+            Haptics.success()
             focus = .code
         } catch let error as FishPocketError {
             failure = error.message
@@ -914,7 +897,58 @@ struct PhoneSignInSheet: View {
     }
 }
 
+/// 「获取验证码」 beside the code field: a spinner while the code is on its way, then the seconds
+/// until another may be asked for.
+struct SendCodeButton: View {
+    let resendAt: Date?
+    let sending: Bool
+    /// A whole mainland number is typed.
+    let ready: Bool
+    let send: () -> Void
+
+    var body: some View {
+        if sending {
+            ProgressView().controlSize(.small)
+        } else {
+            TimelineView(.periodic(from: .now, by: 1)) { context in
+                let wait = resendAt.map { Int($0.timeIntervalSince(context.date).rounded(.up)) } ?? 0
+                Button(Self.title(wait: wait), action: send)
+                    .buttonStyle(.borderless)
+                    .disabled(!ready || wait > 0)
+                    .monospacedDigit()
+            }
+        }
+    }
+}
+
+extension SendCodeButton {
+    /// A minute's wait in seconds; longer ones (a day's codes used up) in minutes or hours, rounded up.
+    static func title(wait: Int) -> String {
+        if wait <= 0 { return String(localized: "获取验证码") }
+        if wait <= 60 { return String(localized: "\(wait) 秒后重发") }
+        if wait <= 3600 { return String(localized: "\((wait + 59) / 60) 分钟后重发") }
+        return String(localized: "\((wait + 3599) / 3600) 小时后重发")
+    }
+}
+
+/// Under the number once a code went to it, so sending is seen to have worked.
+struct CodeSentNote: View {
+    /// E.164, +86 and 11 digits.
+    let phone: String
+
+    var body: some View {
+        Text("验证码已发送至 \(MainlandPhone.display(phone))").foregroundStyle(Palette.ink)
+    }
+}
+
 enum MainlandPhone {
+    /// An E.164 mainland number as people write it: 138 0013 8000.
+    static func display(_ e164: String) -> String {
+        let local = Array(e164.hasPrefix("+86") ? e164.dropFirst(3) : Substring(e164))
+        guard local.count == 11 else { return e164 }
+        return "\(String(local[0..<3])) \(String(local[3..<7])) \(String(local[7..<11]))"
+    }
+
     /// E.164 for an 11-digit mainland number, as typed with or without +86.
     static func e164(_ typed: String) -> String? {
         let digits = typed.filter(\.isNumber)
@@ -935,6 +969,8 @@ struct PhoneBindingSheet: View {
     @State private var sending = false
     @State private var binding = false
     @State private var failure: String?
+    /// The number the last code went to, said under the fields until it is edited.
+    @State private var sentTo: String?
     @FocusState private var focus: Field?
 
     enum Field { case phone, code }
@@ -960,12 +996,7 @@ struct PhoneBindingSheet: View {
                             .keyboardType(.numberPad)
                             .textContentType(.oneTimeCode)
                             .focused($focus, equals: .code)
-                        TimelineView(.periodic(from: .now, by: 1)) { context in
-                            let wait = resendAt.map { Int($0.timeIntervalSince(context.date).rounded(.up)) } ?? 0
-                            Button(wait > 0 ? String(localized: "\(wait) 秒后重发") : String(localized: "获取验证码")) { Task { await send() } }
-                                .buttonStyle(.borderless)
-                                .disabled(e164 == nil || sending || wait > 0)
-                        }
+                        SendCodeButton(resendAt: resendAt, sending: sending, ready: e164 != nil) { Task { await send() } }
                     }
                     .alignmentGuide(.listRowSeparatorLeading) { $0[.leading] }
                 } header: {
@@ -982,7 +1013,11 @@ struct PhoneBindingSheet: View {
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.bottom, 4)
                 } footer: {
-                    if let failure { Text(failure).foregroundStyle(Palette.removed) }
+                    if let failure {
+                        Text(failure).foregroundStyle(Palette.removed)
+                    } else if let sentTo {
+                        CodeSentNote(phone: sentTo)
+                    }
                 }
                 .groupedRow()
                 Section {
@@ -1015,6 +1050,7 @@ struct PhoneBindingSheet: View {
             .navigationBarTitleDisplayMode(.inline)
             .closeButton(dismiss)
             .onAppear { focus = .phone }
+            .onChange(of: phone) { _, _ in if sentTo != nil, e164 != sentTo { sentTo = nil } }
         }
         .presentationDetents([.large])
     }
@@ -1026,6 +1062,8 @@ struct PhoneBindingSheet: View {
         defer { sending = false }
         do {
             resendAt = try await app.fishPocket.sendBindCode(e164)
+            sentTo = e164
+            Haptics.success()
             focus = .code
         } catch {
             failure = Self.message(error)

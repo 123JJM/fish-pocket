@@ -1,24 +1,29 @@
 import CryptoKit
 import Foundation
 
-/// Whether a photo can be a Bot's or a group's picture, as the Fish Pocket service says
+/// Whether a photo can be a Bot's or a group's picture, or a drawing a Mini App's icon (`miniapp`,
+/// `MiniAppIconWork`), as the Fish Pocket service says
 /// (`POST /v1/avatars/check` with `{kind, image, scene}`, answered `200 {ok}`; `scene` as for texts,
 /// `ReviewScene`). Only the mainland edition
 /// asks, once the user is signed in (`FishPocketGate`).
 ///
-/// Only a plain `{ok: false}` stops a photo. Anything else lets it through: a service that does not
-/// know the call, an error, no answer within a few seconds.
+/// Only `{ok: false}` stops a photo. Anything else lets it through: a service that does not know the
+/// call, an error, no answer within a few seconds. `{ok: false, limited: true}` is no verdict: too
+/// many pictures of this account were asked about lately, so the picture is not used now and asked
+/// about again later (the service answers so rather than with a 429, which an app lets through).
 ///
 /// A photo being saved is asked about every time: the service keeps its verdicts, so asking again
 /// costs it nothing, and a review switched on there holds at once. The answers are also kept on this
 /// device, by a hash of the kind and the picture, for when the service cannot be asked.
 actor AvatarCheck {
-    enum Kind: String, Sendable { case bot, group }
+    enum Kind: String, Sendable { case bot, group, miniapp }
 
     /// What asking the service came to.
     enum Answer: Sendable, Equatable {
         /// The service answered: whether the picture can be used.
         case usable(Bool)
+        /// The service asked to wait (`limited`): no verdict.
+        case limited
         /// Nothing to ask: no account here, or not this edition.
         case unavailable
         /// The call failed or answered something else.
@@ -38,14 +43,39 @@ actor AvatarCheck {
         known = stored?.known ?? [:]
     }
 
-    /// Before saving a picture (`data:` URL, as the Bot keeps it): false only when the service says
-    /// it cannot be used, or cannot be asked now and said so before.
-    func usable(_ picture: String, kind: Kind, scene: ReviewScene) async -> Bool {
-        guard !picture.isEmpty else { return true }
+    /// What checking a picture came to.
+    enum Decision: Sendable, Equatable {
+        /// What the service says; when it cannot be asked now, what it said before.
+        case usable(Bool)
+        /// It could not be asked and was not asked before: let through, and asked about again later.
+        case unknown
+        /// It asked to wait: not used now, and asked about again later.
+        case tooMany
+    }
+
+    /// What the service says of a picture (`data:` URL, as the Bot keeps it), kept on this device.
+    func decide(_ picture: String, kind: Kind, scene: ReviewScene) async -> Decision {
+        guard !picture.isEmpty else { return .usable(true) }
         let key = Self.key(picture, kind: kind)
-        guard case .usable(let usable) = await ask(kind, picture, scene) else { return known[key] ?? true }
-        remember(key, usable)
-        return usable
+        switch await ask(kind, picture, scene) {
+        case .usable(let usable):
+            remember(key, usable)
+            return .usable(usable)
+        case .limited:
+            return .tooMany
+        case .unavailable, .failed:
+            return known[key].map(Decision.usable) ?? .unknown
+        }
+    }
+
+    /// Before saving a picture: false when the service says it cannot be used or asks to wait, or
+    /// cannot be asked now and said so before.
+    func usable(_ picture: String, kind: Kind, scene: ReviewScene) async -> Bool {
+        switch await decide(picture, kind: kind, scene: scene) {
+        case .usable(let usable): usable
+        case .unknown: true
+        case .tooMany: false
+        }
     }
 
     // MARK: Kept on this device

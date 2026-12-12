@@ -379,6 +379,10 @@ targetTemplates:
         # 本机能力「天气」和 Mini App 的 weather.*。没有它 WeatherKit 每次都拒绝
         # （App ID 上也要开 WeatherKit，Capabilities 和 App Services 两处）。
         com.apple.developer.weatherkit: true
+        # App Attest (Core/DeviceProof.swift): the Fish Pocket service counts text codes per device.
+        # Production in every build, debug ones too, so they prove themselves to the live service;
+        # the App ID needs App Attest on.
+        com.apple.developer.devicecheck.appattest-environment: production
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(DSH_BUNDLE_ID)

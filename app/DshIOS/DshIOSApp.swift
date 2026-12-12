@@ -51,6 +51,9 @@ struct DshIOSApp: App {
 /// A `fishpocket://` (or old `dsh://`) link a window received; the token tells a repeat of the same link apart.
 struct LinkRequest: Equatable {
     let link: DshLink
+    /// Files for the composer a `new` link opens, from inside the app (a link from outside has none):
+    /// a chat that hands the user's request over to Agent mode (`AgentHandoffCard`).
+    var files: SharedFiles? = nil
     let token = UUID()
 }
 
@@ -95,7 +98,6 @@ struct RootView: View {
     /// The session this window opened on.
     let session: String?
     @EnvironmentObject private var engine: NodeEngine
-    @Environment(\.scenePhase) private var scenePhase
     @AppStorage(ThemePreference.key) private var themePreference = ThemePreference.system
     /// A `fishpocket://` link, held here because a widget can launch the app: the main view
     /// is not up until the engine is, and follows it then.
@@ -132,10 +134,9 @@ struct RootView: View {
                     follow(request)
                 }
             }
-            // A widget or Shortcuts may offer an app the agent made since the list was last written.
-            .onChange(of: scenePhase) { _, phase in
-                if phase == .background { MiniAppStore.shared.refresh() }
-            }
+            // The Mini Apps, read once for the widget and Shortcuts as much as for the pages; an
+            // agent's turn ending reads them again (AppModel.reportRunning).
+            .task { MiniAppStore.shared.loadIfNeeded() }
             // A `fishpocket://` link, or an old `dsh://` one, goes to a window that is already open. Any
             // window may also take a plain launch: unless one allows it, iPadOS opens another window on
             // every tap of the app's icon. `preferring` stays narrow, so `openWindow` still gets its new window.

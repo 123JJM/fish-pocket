@@ -10,7 +10,8 @@ extension AvatarCheck {
         do {
             let body: JSON = ["kind": .string(kind.rawValue), "image": .string(image), "scene": .string(scene.rawValue)]
             let reply = try await FishPocketHTTP(base: base).send("POST", "v1/avatars/check", body: body, bearer: key, timeout: 3)
-            return reply["ok"].bool.map(AvatarCheck.Answer.usable) ?? .failed
+            guard let ok = reply["ok"].bool else { return .failed }
+            return !ok && reply["limited"].bool == true ? .limited : .usable(ok)
         } catch {
             return .failed
         }
@@ -37,14 +38,17 @@ extension AvatarCheck {
     }
 
     /// Before a photo becomes a Bot's or a group's picture: signed in first (mainland edition), then
-    /// checked. A photo the service turns down is said so and not used.
+    /// checked. A photo the service turns down, or asks to wait with, is said so and not used.
     @MainActor static func approve(_ picture: String, kind: Kind, scene: ReviewScene, app: AppModel) async -> Bool {
         guard await FishPocketGate.signedIn(app, for: .avatar) else { return false }
-        guard await shared.usable(picture, kind: kind, scene: scene) else {
-            Haptics.warning()
-            app.showToast(String(localized: "这张图片不能用，换一张吧"), tone: .warning)
-            return false
+        let refusal: String
+        switch await shared.decide(picture, kind: kind, scene: scene) {
+        case .usable(true), .unknown: return true
+        case .usable(false): refusal = String(localized: "这张图片不能用，换一张吧")
+        case .tooMany: refusal = String(localized: "操作太频繁，请稍后再试。")
         }
-        return true
+        Haptics.warning()
+        app.showToast(refusal, tone: .warning)
+        return false
     }
 }

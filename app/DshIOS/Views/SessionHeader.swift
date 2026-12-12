@@ -81,7 +81,12 @@ struct SessionTitleMenu: View {
                 Text(title).font(.callout.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
                 Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Palette.secondary)
             }
-            AIContentLabel()
+            // A chat says so, as what it cannot do is up to the mode (`ChatModeSwitch`).
+            if app.presetId(of: sessionId) == AgentPresetCatalog.chat {
+                AILabelledSubtitle { Text("聊天模式").font(.caption2).foregroundStyle(Palette.secondary) }
+            } else {
+                AIContentLabel()
+            }
         }
         .padding(.horizontal, 8)
         .frame(maxWidth: crowded && sizeClass == .compact ? 176 : 240)

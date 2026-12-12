@@ -1,6 +1,326 @@
 {
   "sourceLanguage" : "zh-Hans",
   "strings" : {
+    "登录后显示 Agent 画的图标" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign In to Show the Agent's Icon"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inicia sesión para ver el icono del agente"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "サインインするとエージェントが描いたアイコンを表示します"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "로그인하면 에이전트가 그린 아이콘이 보여요"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登录后显示 Agent 画的图标"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登入後顯示 Agent 畫的圖示"
+          }
+        }
+      }
+    },
+    "Agent 给 Mini App 画的图标要先经过 Fish Pocket 的内容审核，需要登录 Fish Pocket 账号。之前 Tab 栏显示默认图标。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Icons the agent draws for mini apps go through Fish Pocket's content review first, so you need to sign in to a Fish Pocket account. Until then, the tab bar shows the default icon."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los iconos que el agente dibuja para las miniapps pasan primero por la revisión de contenido de Fish Pocket, así que necesitas iniciar sesión en una cuenta de Fish Pocket. Hasta entonces, la barra de pestañas muestra el icono predeterminado."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントがミニアプリ用に描いたアイコンは、先に Fish Pocket の内容審査を受けます。Fish Pocket アカウントへのサインインが必要です。それまではタブバーに標準のアイコンが表示されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트가 미니 앱에 그린 아이콘은 먼저 Fish Pocket의 콘텐츠 심사를 거쳐요. Fish Pocket 계정에 로그인해야 해요. 그전까지 탭 막대에는 기본 아이콘이 보여요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 给 Mini App 画的图标要先经过 Fish Pocket 的内容审核，需要登录 Fish Pocket 账号。之前 Tab 栏显示默认图标。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 為 Mini App 畫的圖示要先經過 Fish Pocket 的內容審核，需要登入 Fish Pocket 帳號。在此之前，標籤列顯示預設圖示。"
+          }
+        }
+      }
+    },
+    "Agent 画的图标要登录 Fish Pocket 账号、通过内容审核后才显示，之前显示 emoji。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Icons the agent draws show once you sign in to a Fish Pocket account and they pass content review. Until then, mini apps show their emoji."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Los iconos que dibuja el agente aparecen cuando inicias sesión en una cuenta de Fish Pocket y pasan la revisión de contenido. Hasta entonces, las miniapps muestran su emoji."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントが描いたアイコンは、Fish Pocket アカウントにサインインして内容審査を通ると表示されます。それまでは絵文字が表示されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트가 그린 아이콘은 Fish Pocket 계정에 로그인하고 콘텐츠 심사를 통과하면 보여요. 그전까지는 이모지가 보여요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 画的图标要登录 Fish Pocket 账号、通过内容审核后才显示，之前显示 emoji。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent 畫的圖示要登入 Fish Pocket 帳號、通過內容審核後才會顯示，在此之前顯示 emoji。"
+          }
+        }
+      }
+    },
+    "%lld 个图标没有通过内容审核，显示为 emoji。" : {
+      "localizations" : {
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld icon didn't pass content review, so its mini app shows the emoji."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld icons didn't pass content review, so their mini apps show the emoji."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld icono no pasó la revisión de contenido; su miniapp muestra el emoji."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld iconos no pasaron la revisión de contenido; sus miniapps muestran el emoji."
+                }
+              }
+            }
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 個のアイコンが内容審査を通らなかったため、絵文字で表示しています。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아이콘 %lld개가 콘텐츠 심사를 통과하지 못해 이모지로 보여요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 个图标没有通过内容审核，显示为 emoji。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 個圖示沒有通過內容審核，顯示為 emoji。"
+          }
+        }
+      }
+    },
+    "登录 Fish Pocket 或 DeepSeek 账号，就能开始对话。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in to your Fish Pocket or DeepSeek account to start chatting."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inicia sesión en tu cuenta de Fish Pocket o de DeepSeek para empezar a chatear."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fish Pocket または DeepSeek アカウントにサインインすると、会話を始められます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fish Pocket 또는 DeepSeek 계정에 로그인하면 대화를 시작할 수 있어요."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登入 Fish Pocket 或 DeepSeek 帳號，就能開始對話。"
+          }
+        }
+      }
+    },
+    "登录 DeepSeek 账号，就能开始对话。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sign in to your DeepSeek account to start chatting."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Inicia sesión en tu cuenta de DeepSeek para empezar a chatear."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DeepSeek アカウントにサインインすると、会話を始められます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DeepSeek 계정에 로그인하면 대화를 시작할 수 있어요."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "登入 DeepSeek 帳號，就能開始對話。"
+          }
+        }
+      }
+    },
+    "还没有可用的模型。登录 Fish Pocket 或 DeepSeek 账号。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No model is available yet. Sign in to your Fish Pocket or DeepSeek account."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aún no hay ningún modelo disponible. Inicia sesión en tu cuenta de Fish Pocket o de DeepSeek."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "利用できるモデルがまだありません。Fish Pocket または DeepSeek アカウントにサインインしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아직 사용할 수 있는 모델이 없어요. Fish Pocket 또는 DeepSeek 계정에 로그인하세요."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "還沒有可用的模型。登入 Fish Pocket 或 DeepSeek 帳號。"
+          }
+        }
+      }
+    },
+    "还没有可用的模型。登录 DeepSeek 账号。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No model is available yet. Sign in to your DeepSeek account."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aún no hay ningún modelo disponible. Inicia sesión en tu cuenta de DeepSeek."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "利用できるモデルがまだありません。DeepSeek アカウントにサインインしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아직 사용할 수 있는 모델이 없어요. DeepSeek 계정에 로그인하세요."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "還沒有可用的模型。登入 DeepSeek 帳號。"
+          }
+        }
+      }
+    },
     "会话列表打不开" : {
       "localizations" : {
         "en" : {
@@ -650,6 +970,7 @@
       }
     },
     "已有 DeepSeek 开放平台的 API Key，填进来直接用。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1062,6 +1383,7 @@
       }
     },
     "添加 DeepSeek API Key" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1164,6 +1486,7 @@
       }
     },
     "登录 DeepSeek 或 Fish Pocket 账号，或者添加 DeepSeek API Key，就能开始对话。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1232,6 +1555,7 @@
       }
     },
     "登录 DeepSeek 账号，或添加一个 DeepSeek API Key，就能开始对话。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -1995,6 +2319,7 @@
       }
     },
     "还没有可用的模型。登录 DeepSeek 或 Fish Pocket 账号，或者添加 DeepSeek API Key。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2029,6 +2354,7 @@
       }
     },
     "还没有可用的模型。登录 DeepSeek 账号，或者添加 DeepSeek API Key。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -2541,6 +2867,7 @@
       }
     },
     "登录信息只发给 Fish Pocket 服务器，用来识别账号和记录积分。对话、语音和生图的内容经服务器交给模型服务方处理，你发出的消息文字还会经过内容安全审核。按照法律规定，服务器保存你发出的消息文字、生图提示词和访问日志 6 个月；模型的回复、图片、文件和录音不保存。详见隐私政策。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -21264,36 +21591,36 @@
         }
       }
     },
-    "和这个 Bot 通话时用这里选的声音。跟随默认时，用「探索 → 模型设置 → 语音通话」（iOS 17 的 iPad 上在侧边栏）里选的声音。" : {
+    "和这个 Bot 通话时用这里选的声音。跟随默认时，用「探索 → 模型设置 → 语音通话」里选的声音。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Calls with this Bot use the voice chosen here. With Use Default, they use the voice chosen in Explore → Model Settings → Voice Call (in the sidebar on an iPad before iOS 18)."
+            "value" : "Calls with this Bot use the voice chosen here. With Use Default, they use the voice chosen in Explore → Model Settings → Voice Call."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Las llamadas con este Bot usan la voz que elijas aquí. Con Usar la predeterminada, usan la voz elegida en Explorar → Ajustes de modelos → Llamada de voz (en la barra lateral en un iPad con una versión anterior a iOS 18)."
+            "value" : "Las llamadas con este Bot usan la voz que elijas aquí. Con Usar la predeterminada, usan la voz elegida en Explorar → Ajustes de modelos → Llamada de voz."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "この Bot との通話では、ここで選んだ声を使います。「デフォルトを使用」のときは「探索 → モデル設定 → 音声通話」（iOS 18 より前の iPad ではサイドバー）で選んだ声を使います。"
+            "value" : "この Bot との通話では、ここで選んだ声を使います。「デフォルトを使用」のときは「探索 → モデル設定 → 音声通話」で選んだ声を使います。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 Bot과 통화할 때 여기서 고른 목소리를 써요. 기본값 사용이면 「탐색 → 모델 설정 → 음성 통화」(iOS 18 이전 iPad에서는 사이드바)에서 고른 목소리를 써요."
+            "value" : "이 Bot과 통화할 때 여기서 고른 목소리를 써요. 기본값 사용이면 「탐색 → 모델 설정 → 음성 통화」에서 고른 목소리를 써요."
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "和這個 Bot 通話時用這裡選的聲音。跟隨預設時，用「探索 → 模型設定 → 語音通話」（iOS 17 的 iPad 上在側邊欄）裡選的聲音。"
+            "value" : "和這個 Bot 通話時用這裡選的聲音。跟隨預設時，用「探索 → 模型設定 → 語音通話」裡選的聲音。"
           }
         }
       }
@@ -21876,36 +22203,36 @@
         }
       }
     },
-    "在这个会话里通话时用这里选的声音。跟随默认时，用「探索 → 模型设置 → 语音通话」（iOS 17 的 iPad 上在侧边栏）里选的声音。" : {
+    "在这个会话里通话时用这里选的声音。跟随默认时，用「探索 → 模型设置 → 语音通话」里选的声音。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Calls in this session use the voice chosen here. With Use Default, they use the voice chosen in Explore → Model Settings → Voice Call (in the sidebar on an iPad before iOS 18)."
+            "value" : "Calls in this session use the voice chosen here. With Use Default, they use the voice chosen in Explore → Model Settings → Voice Call."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Las llamadas en esta sesión usan la voz que elijas aquí. Con Usar la predeterminada, usan la voz elegida en Explorar → Ajustes de modelos → Llamada de voz (en la barra lateral en un iPad con una versión anterior a iOS 18)."
+            "value" : "Las llamadas en esta sesión usan la voz que elijas aquí. Con Usar la predeterminada, usan la voz elegida en Explorar → Ajustes de modelos → Llamada de voz."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このセッションでの通話では、ここで選んだ声を使います。「デフォルトを使用」のときは「探索 → モデル設定 → 音声通話」（iOS 18 より前の iPad ではサイドバー）で選んだ声を使います。"
+            "value" : "このセッションでの通話では、ここで選んだ声を使います。「デフォルトを使用」のときは「探索 → モデル設定 → 音声通話」で選んだ声を使います。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 세션에서 통화할 때 여기서 고른 목소리를 써요. 기본값 사용이면 「탐색 → 모델 설정 → 음성 통화」(iOS 18 이전 iPad에서는 사이드바)에서 고른 목소리를 써요."
+            "value" : "이 세션에서 통화할 때 여기서 고른 목소리를 써요. 기본값 사용이면 「탐색 → 모델 설정 → 음성 통화」에서 고른 목소리를 써요."
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在這個對話裡通話時用這裡選的聲音。跟隨預設時，用「探索 → 模型設定 → 語音通話」（iOS 17 的 iPad 上在側邊欄）裡選的聲音。"
+            "value" : "在這個對話裡通話時用這裡選的聲音。跟隨預設時，用「探索 → 模型設定 → 語音通話」裡選的聲音。"
           }
         }
       }
@@ -26882,36 +27209,36 @@
         }
       }
     },
-    "朗读还没设置好，请在「探索 → 模型设置 → 朗读和语音消息」（iOS 17 的 iPad 上在侧边栏）里选择火山引擎的接入方式" : {
+    "朗读还没设置好，请在「探索 → 模型设置 → 朗读和语音消息」里选择火山引擎的接入方式" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Read Aloud isn't set up yet. Choose how to connect to Volcengine in Explore → Model Settings → Read Aloud & Voice Messages (in the sidebar on an iPad before iOS 18)."
+            "value" : "Read Aloud isn't set up yet. Choose how to connect to Volcengine in Explore → Model Settings → Read Aloud & Voice Messages."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La lectura en voz alta aún no está configurada. Elige cómo conectarte a Volcengine en Explorar → Ajustes de modelos → Lectura en voz alta y mensajes de voz (en la barra lateral en un iPad con una versión anterior a iOS 18)."
+            "value" : "La lectura en voz alta aún no está configurada. Elige cómo conectarte a Volcengine en Explorar → Ajustes de modelos → Lectura en voz alta y mensajes de voz."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "読み上げがまだ設定されていません。「探索 → モデル設定 → 読み上げと音声メッセージ」（iOS 18 より前の iPad ではサイドバー）で Volcengine への接続方法を選んでください"
+            "value" : "読み上げがまだ設定されていません。「探索 → モデル設定 → 読み上げと音声メッセージ」で Volcengine への接続方法を選んでください"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "소리 내어 읽기가 아직 설정되지 않았어요. 「탐색 → 모델 설정 → 소리 내어 읽기 및 음성 메시지」(iOS 18 이전 iPad에서는 사이드바)에서 Volcengine 연결 수단을 선택하세요"
+            "value" : "소리 내어 읽기가 아직 설정되지 않았어요. 「탐색 → 모델 설정 → 소리 내어 읽기 및 음성 메시지」에서 Volcengine 연결 수단을 선택하세요"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "朗讀還沒設定好，請在「探索 → 模型設定 → 朗讀和語音訊息」（iOS 17 的 iPad 上在側邊欄）裡選擇火山引擎的接入方式"
+            "value" : "朗讀還沒設定好，請在「探索 → 模型設定 → 朗讀和語音訊息」裡選擇火山引擎的接入方式"
           }
         }
       }
@@ -26951,36 +27278,36 @@
         }
       }
     },
-    "朗读这个 Bot 的回复时用这里选的声音，群聊里它的发言也一样。跟随默认时，用「探索 → 模型设置 → 朗读和语音消息」（iOS 17 的 iPad 上在侧边栏）里选的声音。" : {
+    "朗读这个 Bot 的回复时用这里选的声音，群聊里它的发言也一样。跟随默认时，用「探索 → 模型设置 → 朗读和语音消息」里选的声音。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This Bot's replies are read aloud in the voice chosen here, including what it says in group chats. With Use Default, they use the voice chosen in Explore → Model Settings → Read Aloud & Voice Messages (in the sidebar on an iPad before iOS 18)."
+            "value" : "This Bot's replies are read aloud in the voice chosen here, including what it says in group chats. With Use Default, they use the voice chosen in Explore → Model Settings → Read Aloud & Voice Messages."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Las respuestas de este Bot se leen en voz alta con la voz que elijas aquí, también lo que dice en los grupos. Con Usar la predeterminada, se usa la voz elegida en Explorar → Ajustes de modelos → Lectura en voz alta y mensajes de voz (en la barra lateral en un iPad con una versión anterior a iOS 18)."
+            "value" : "Las respuestas de este Bot se leen en voz alta con la voz que elijas aquí, también lo que dice en los grupos. Con Usar la predeterminada, se usa la voz elegida en Explorar → Ajustes de modelos → Lectura en voz alta y mensajes de voz."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "この Bot の返信は、ここで選んだ声で読み上げます。グループチャットでの発言も同じです。「デフォルトを使用」のときは「探索 → モデル設定 → 読み上げと音声メッセージ」（iOS 18 より前の iPad ではサイドバー）で選んだ声を使います。"
+            "value" : "この Bot の返信は、ここで選んだ声で読み上げます。グループチャットでの発言も同じです。「デフォルトを使用」のときは「探索 → モデル設定 → 読み上げと音声メッセージ」で選んだ声を使います。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 Bot의 답장은 여기서 고른 목소리로 읽어 줘요. 그룹 채팅에서 한 말도 마찬가지예요. 기본값 사용이면 「탐색 → 모델 설정 → 소리 내어 읽기 및 음성 메시지」(iOS 18 이전 iPad에서는 사이드바)에서 고른 목소리를 써요."
+            "value" : "이 Bot의 답장은 여기서 고른 목소리로 읽어 줘요. 그룹 채팅에서 한 말도 마찬가지예요. 기본값 사용이면 「탐색 → 모델 설정 → 소리 내어 읽기 및 음성 메시지」에서 고른 목소리를 써요."
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "朗讀這個 Bot 的回覆時用這裡選的聲音，群組裡它的發言也一樣。跟隨預設時，用「探索 → 模型設定 → 朗讀和語音訊息」（iOS 17 的 iPad 上在側邊欄）裡選的聲音。"
+            "value" : "朗讀這個 Bot 的回覆時用這裡選的聲音，群組裡它的發言也一樣。跟隨預設時，用「探索 → 模型設定 → 朗讀和語音訊息」裡選的聲音。"
           }
         }
       }
@@ -30054,6 +30381,7 @@
       }
     },
     "登录信息只发给 Fish Pocket 服务器，用来识别账号和记录积分。对话、提示词和声音经服务器转给所用模型的服务商和火山引擎，你发出的消息文字还会送阿里云、腾讯云做内容安全审核。按安全评估的规定，服务器保存你发出的消息文字、生图提示词和访问日志 6 个月；模型的回复、图片、文件和录音不保存。详见隐私政策。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -30088,6 +30416,7 @@
       }
     },
     "登录信息只发给 Fish Pocket 服务器，用来识别账号和记录积分。对话、提示词和声音经服务器转给所用模型的服务商和火山引擎。详见隐私政策。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -30463,42 +30792,42 @@
         }
       }
     },
-    "对 Siri 说「用 Fish Pocket 打开大肥鱼」，就能直接进入和这个 Bot 的聊天；也能在「快捷指令」里设成自动化，到点打开某个 Bot 或 Mini App。怎么设置见探索 → 快捷指令（iOS 17 的 iPad 上在侧边栏）。" : {
+    "对 Siri 说「用 Fish Pocket 打开大肥鱼」，就能直接进入和这个 Bot 的聊天；也能在「快捷指令」里设成自动化，到点打开某个 Bot 或 Mini App。怎么设置见探索 → 快捷指令。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Say “Open 大肥鱼 in Fish Pocket” to Siri to go straight to your chat with that Bot, or set up an automation in Shortcuts to open a Bot or mini app at a set time. See Explore → Shortcuts for how (in the sidebar on an iPad before iOS 18)."
+            "value" : "Say “Open 大肥鱼 in Fish Pocket” to Siri to go straight to your chat with that Bot, or set up an automation in Shortcuts to open a Bot or mini app at a set time. See Explore → Shortcuts for how."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dile a Siri «Abre 大肥鱼 en Fish Pocket» para ir directo al chat con ese Bot, o crea una automatización en Atajos para abrir un Bot o una miniapp a una hora fija. Consulta cómo en Explorar → Atajos (en la barra lateral en un iPad con una versión anterior a iOS 18)."
+            "value" : "Dile a Siri «Abre 大肥鱼 en Fish Pocket» para ir directo al chat con ese Bot, o crea una automatización en Atajos para abrir un Bot o una miniapp a una hora fija. Consulta cómo en Explorar → Atajos."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Siri に「Fish Pocket で 大肥鱼 を開いて」と話しかけると、その Bot とのチャットに直接入れます。ショートカットでオートメーションを作れば、決まった時間に Bot やミニアプリを開くこともできます。設定方法は 探索 → ショートカット（iOS 18 より前の iPad ではサイドバー）をご覧ください。"
+            "value" : "Siri に「Fish Pocket で 大肥鱼 を開いて」と話しかけると、その Bot とのチャットに直接入れます。ショートカットでオートメーションを作れば、決まった時間に Bot やミニアプリを開くこともできます。設定方法は 探索 → ショートカットをご覧ください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Siri에게 “Fish Pocket에서 大肥鱼 열기”라고 말하면 그 Bot과의 채팅으로 바로 들어가요. 단축어에서 자동화를 만들면 정해진 시간에 Bot이나 미니 앱을 열 수도 있어요. 설정 방법은 탐색 → 단축어에서 확인하세요(iOS 18 이전 iPad에서는 사이드바)."
+            "value" : "Siri에게 “Fish Pocket에서 大肥鱼 열기”라고 말하면 그 Bot과의 채팅으로 바로 들어가요. 단축어에서 자동화를 만들면 정해진 시간에 Bot이나 미니 앱을 열 수도 있어요. 설정 방법은 탐색 → 단축어에서 확인하세요."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "对 Siri 说「用 Fish Pocket 打开大肥鱼」，就能直接进入和这个 Bot 的聊天；也能在「快捷指令」里设成自动化，到点打开某个 Bot 或 Mini App。怎么设置见探索 → 快捷指令（iOS 17 的 iPad 上在侧边栏）。"
+            "value" : "对 Siri 说「用 Fish Pocket 打开大肥鱼」，就能直接进入和这个 Bot 的聊天；也能在「快捷指令」里设成自动化，到点打开某个 Bot 或 Mini App。怎么设置见探索 → 快捷指令。"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "對 Siri 說「用 Fish Pocket 打開大肥魚」，就能直接進入和這個 Bot 的聊天；也能在「捷徑」裡設成自動化，到點開啟某個 Bot 或 Mini App。怎麼設定見探索 → 捷徑（iOS 17 的 iPad 上在側邊欄）。"
+            "value" : "對 Siri 說「用 Fish Pocket 打開大肥魚」，就能直接進入和這個 Bot 的聊天；也能在「捷徑」裡設成自動化，到點開啟某個 Bot 或 Mini App。怎麼設定見探索 → 捷徑。"
           }
         }
       }
@@ -33404,36 +33733,36 @@
         }
       }
     },
-    "还没有可用的语音合成，到「探索 → 模型设置 → 朗读和语音消息」（iOS 17 的 iPad 上在侧边栏）看看怎么设置" : {
+    "还没有可用的语音合成，到「探索 → 模型设置 → 朗读和语音消息」看看怎么设置" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No speech service is set up. See Explore → Model Settings → Read Aloud & Voice Messages (in the sidebar on an iPad before iOS 18)."
+            "value" : "No speech service is set up. See Explore → Model Settings → Read Aloud & Voice Messages."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No hay ningún servicio de voz configurado. Consulta Explorar → Ajustes de modelos → Lectura en voz alta y mensajes de voz (en la barra lateral en un iPad con una versión anterior a iOS 18)."
+            "value" : "No hay ningún servicio de voz configurado. Consulta Explorar → Ajustes de modelos → Lectura en voz alta y mensajes de voz."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "使える音声合成がありません。「探索 → モデル設定 → 読み上げと音声メッセージ」（iOS 18 より前の iPad ではサイドバー）で設定方法を確認してください"
+            "value" : "使える音声合成がありません。「探索 → モデル設定 → 読み上げと音声メッセージ」で設定方法を確認してください"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "사용할 수 있는 음성 합성이 없어요. '탐색 → 모델 설정 → 소리 내어 읽기 및 음성 메시지'(iOS 18 이전 iPad에서는 사이드바)에서 설정 방법을 확인하세요"
+            "value" : "사용할 수 있는 음성 합성이 없어요. '탐색 → 모델 설정 → 소리 내어 읽기 및 음성 메시지'에서 설정 방법을 확인하세요"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "還沒有可用的語音合成，到「探索 → 模型設定 → 朗讀和語音訊息」（iOS 17 的 iPad 上在側邊欄）看看怎麼設定"
+            "value" : "還沒有可用的語音合成，到「探索 → 模型設定 → 朗讀和語音訊息」看看怎麼設定"
           }
         }
       }
@@ -34159,36 +34488,36 @@
         }
       }
     },
-    "试听和通话要先在「探索 → 模型设置 → 语音通话」（iOS 17 的 iPad 上在侧边栏）里填好火山引擎的 API Key。" : {
+    "试听和通话要先在「探索 → 模型设置 → 语音通话」里填好火山引擎的 API Key。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "To preview voices and make calls, first enter your Volcengine API Key in Explore → Model Settings → Voice Call (in the sidebar on an iPad before iOS 18)."
+            "value" : "To preview voices and make calls, first enter your Volcengine API Key in Explore → Model Settings → Voice Call."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Para escuchar voces y hacer llamadas, primero introduce tu API Key de Volcengine en Explorar → Ajustes de modelos → Llamada de voz (en la barra lateral en un iPad con una versión anterior a iOS 18)."
+            "value" : "Para escuchar voces y hacer llamadas, primero introduce tu API Key de Volcengine en Explorar → Ajustes de modelos → Llamada de voz."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "試聴や通話の前に、「探索 → モデル設定 → 音声通話」（iOS 18 より前の iPad ではサイドバー）で Volcengine の API Key を入力してください。"
+            "value" : "試聴や通話の前に、「探索 → モデル設定 → 音声通話」で Volcengine の API Key を入力してください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "미리 듣기와 통화를 하려면 먼저 「탐색 → 모델 설정 → 음성 통화」(iOS 18 이전 iPad에서는 사이드바)에서 Volcengine API Key를 입력하세요."
+            "value" : "미리 듣기와 통화를 하려면 먼저 「탐색 → 모델 설정 → 음성 통화」에서 Volcengine API Key를 입력하세요."
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "試聽和通話要先在「探索 → 模型設定 → 語音通話」（iOS 17 的 iPad 上在側邊欄）裡填好火山引擎的 API Key。"
+            "value" : "試聽和通話要先在「探索 → 模型設定 → 語音通話」裡填好火山引擎的 API Key。"
           }
         }
       }
@@ -34363,36 +34692,36 @@
         }
       }
     },
-    "语音通话还没设置好，请在探索 → 模型设置 → 语音通话里选择连接方式（iOS 17 的 iPad 上在侧边栏）" : {
+    "语音通话还没设置好，请在探索 → 模型设置 → 语音通话里选择连接方式" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Voice calls aren't set up yet. Choose how to connect in Explore → Model Settings → Voice Call (in the sidebar on an iPad before iOS 18)."
+            "value" : "Voice calls aren't set up yet. Choose how to connect in Explore → Model Settings → Voice Call."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Las llamadas de voz aún no están configuradas. Elige cómo conectarte en Explorar → Ajustes de modelos → Llamada de voz (en la barra lateral en un iPad con una versión anterior a iOS 18)."
+            "value" : "Las llamadas de voz aún no están configuradas. Elige cómo conectarte en Explorar → Ajustes de modelos → Llamada de voz."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "音声通話がまだ設定されていません。探索 → モデル設定 → 音声通話（iOS 18 より前の iPad ではサイドバー）で接続方法を選んでください"
+            "value" : "音声通話がまだ設定されていません。探索 → モデル設定 → 音声通話で接続方法を選んでください"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "음성 통화가 아직 설정되지 않았어요. 탐색 → 모델 설정 → 음성 통화에서 연결 방식을 선택하세요(iOS 18 이전 iPad에서는 사이드바)"
+            "value" : "음성 통화가 아직 설정되지 않았어요. 탐색 → 모델 설정 → 음성 통화에서 연결 방식을 선택하세요"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "語音通話還沒設定好，請在探索 → 模型設定 → 語音通話裡選擇連線方式（iOS 17 的 iPad 上在側邊欄）"
+            "value" : "語音通話還沒設定好，請在探索 → 模型設定 → 語音通話裡選擇連線方式"
           }
         }
       }
@@ -36275,36 +36604,36 @@
         }
       }
     },
-    "DeepSeek 语音暂不支持账号登录，请在「探索 → 模型设置」里填写 DeepSeek API Key（iOS 17 的 iPad 上在侧边栏）" : {
+    "DeepSeek 语音暂不支持账号登录，请在「探索 → 模型设置」里填写 DeepSeek API Key" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "DeepSeek voice doesn't support account sign-in yet. Enter a DeepSeek API key in Explore → Model Settings (in the sidebar on an iPad before iOS 18)"
+            "value" : "DeepSeek voice doesn't support account sign-in yet. Enter a DeepSeek API key in Explore → Model Settings"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La voz de DeepSeek aún no admite el inicio de sesión de cuenta. Introduce una clave de API de DeepSeek en Explorar → Ajustes de modelos (en la barra lateral en un iPad con una versión anterior a iOS 18)"
+            "value" : "La voz de DeepSeek aún no admite el inicio de sesión de cuenta. Introduce una clave de API de DeepSeek en Explorar → Ajustes de modelos"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "DeepSeek の音声はまだアカウントのログインに対応していません。「探索 → モデル設定」（iOS 18 より前の iPad ではサイドバー）で DeepSeek API キーを入力してください"
+            "value" : "DeepSeek の音声はまだアカウントのログインに対応していません。「探索 → モデル設定」で DeepSeek API キーを入力してください"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "DeepSeek 음성은 아직 계정 로그인을 지원하지 않습니다. 「탐색 → 모델 설정」에서 DeepSeek API 키를 입력하세요(iOS 18 이전 iPad에서는 사이드바)"
+            "value" : "DeepSeek 음성은 아직 계정 로그인을 지원하지 않습니다. 「탐색 → 모델 설정」에서 DeepSeek API 키를 입력하세요"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "DeepSeek 語音暫不支援帳號登入，請在「探索 → 模型設定」中填寫 DeepSeek API Key（iOS 17 的 iPad 上在側邊欄）"
+            "value" : "DeepSeek 語音暫不支援帳號登入，請在「探索 → 模型設定」中填寫 DeepSeek API Key"
           }
         }
       }
@@ -36623,36 +36952,36 @@
         }
       }
     },
-    "DeepSeek 账号需要重新登录。到探索 › 模型设置登录后再试（iOS 17 的 iPad 上在侧边栏）。" : {
+    "DeepSeek 账号需要重新登录。到探索 › 模型设置登录后再试。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Your DeepSeek account needs to sign in again. Sign in under Explore › Model Settings (in the sidebar on an iPad before iOS 18), then retry."
+            "value" : "Your DeepSeek account needs to sign in again. Sign in under Explore › Model Settings, then retry."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tu cuenta de DeepSeek debe volver a iniciar sesión. Inicia sesión en Explorar › Ajustes de modelos (en la barra lateral en un iPad con una versión anterior a iOS 18) y vuelve a intentarlo."
+            "value" : "Tu cuenta de DeepSeek debe volver a iniciar sesión. Inicia sesión en Explorar › Ajustes de modelos y vuelve a intentarlo."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "DeepSeek アカウントに再度サインインする必要があります。探索 › モデル設定（iOS 18 より前の iPad ではサイドバー）でサインインしてから、もう一度お試しください。"
+            "value" : "DeepSeek アカウントに再度サインインする必要があります。探索 › モデル設定でサインインしてから、もう一度お試しください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "DeepSeek 계정에 다시 로그인해야 해요. 탐색 › 모델 설정에서 로그인한 다음 다시 시도하세요(iOS 18 이전 iPad에서는 사이드바)."
+            "value" : "DeepSeek 계정에 다시 로그인해야 해요. 탐색 › 모델 설정에서 로그인한 다음 다시 시도하세요."
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "DeepSeek 帳號需要重新登入。到探索 › 模型設定登入後再試（iOS 17 的 iPad 上在側邊欄）。"
+            "value" : "DeepSeek 帳號需要重新登入。到探索 › 模型設定登入後再試。"
           }
         }
       }
@@ -48305,36 +48634,36 @@
         }
       }
     },
-    "先在「探索 → 模型设置 → 语音通话」（iOS 17 的 iPad 上在侧边栏）里填好火山引擎的 API Key，才能添加。" : {
+    "先在「探索 → 模型设置 → 语音通话」里填好火山引擎的 API Key，才能添加。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Enter your Volcengine API key in Explore → Model Settings → Voice Call (in the sidebar on an iPad before iOS 18) before adding one."
+            "value" : "Enter your Volcengine API key in Explore → Model Settings → Voice Call before adding one."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Para añadir una, primero introduce tu clave de API de Volcengine en Explorar → Ajustes de modelos → Llamada de voz (en la barra lateral en un iPad con una versión anterior a iOS 18)."
+            "value" : "Para añadir una, primero introduce tu clave de API de Volcengine en Explorar → Ajustes de modelos → Llamada de voz."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "追加するには、先に「探索 → モデル設定 → 音声通話」（iOS 18 より前の iPad ではサイドバー）で Volcengine の API Key を入力してください。"
+            "value" : "追加するには、先に「探索 → モデル設定 → 音声通話」で Volcengine の API Key を入力してください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "추가하려면 먼저 「탐색 → 모델 설정 → 음성 통화」(iOS 18 이전 iPad에서는 사이드바)에서 Volcengine API Key를 입력하세요."
+            "value" : "추가하려면 먼저 「탐색 → 모델 설정 → 음성 통화」에서 Volcengine API Key를 입력하세요."
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "先在「探索 → 模型設定 → 語音通話」（iOS 17 的 iPad 上在側邊欄）裡填好火山引擎的 API Key，才能新增。"
+            "value" : "先在「探索 → 模型設定 → 語音通話」裡填好火山引擎的 API Key，才能新增。"
           }
         }
       }
@@ -92095,36 +92424,36 @@
         }
       }
     },
-    "朗读这个会话的回复时用这里选的声音。跟随默认时，用「探索 → 模型设置 → 朗读和语音消息」（iOS 17 的 iPad 上在侧边栏）里选的声音。" : {
+    "朗读这个会话的回复时用这里选的声音。跟随默认时，用「探索 → 模型设置 → 朗读和语音消息」里选的声音。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Replies in this session are read aloud in the voice chosen here. With Use Default, they use the voice chosen in Explore → Model Settings → Read Aloud & Voice Messages (in the sidebar on an iPad before iOS 18)."
+            "value" : "Replies in this session are read aloud in the voice chosen here. With Use Default, they use the voice chosen in Explore → Model Settings → Read Aloud & Voice Messages."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Las respuestas de esta sesión se leen en voz alta con la voz que elijas aquí. Con Usar la predeterminada, se usa la voz elegida en Explorar → Ajustes de modelos → Lectura en voz alta y mensajes de voz (en la barra lateral en un iPad con una versión anterior a iOS 18)."
+            "value" : "Las respuestas de esta sesión se leen en voz alta con la voz que elijas aquí. Con Usar la predeterminada, se usa la voz elegida en Explorar → Ajustes de modelos → Lectura en voz alta y mensajes de voz."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "このセッションの返信は、ここで選んだ声で読み上げます。「デフォルトを使用」のときは「探索 → モデル設定 → 読み上げと音声メッセージ」（iOS 18 より前の iPad ではサイドバー）で選んだ声を使います。"
+            "value" : "このセッションの返信は、ここで選んだ声で読み上げます。「デフォルトを使用」のときは「探索 → モデル設定 → 読み上げと音声メッセージ」で選んだ声を使います。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "이 세션의 답장은 여기서 고른 목소리로 읽어 줘요. 기본값 사용이면 「탐색 → 모델 설정 → 소리 내어 읽기 및 음성 메시지」(iOS 18 이전 iPad에서는 사이드바)에서 고른 목소리를 써요."
+            "value" : "이 세션의 답장은 여기서 고른 목소리로 읽어 줘요. 기본값 사용이면 「탐색 → 모델 설정 → 소리 내어 읽기 및 음성 메시지」에서 고른 목소리를 써요."
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "朗讀這個對話的回覆時用這裡選的聲音。跟隨預設時，用「探索 → 模型設定 → 朗讀和語音訊息」（iOS 17 的 iPad 上在側邊欄）裡選的聲音。"
+            "value" : "朗讀這個對話的回覆時用這裡選的聲音。跟隨預設時，用「探索 → 模型設定 → 朗讀和語音訊息」裡選的聲音。"
           }
         }
       }
@@ -94133,6 +94462,380 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "極簡模式"
+          }
+        }
+      }
+    },
+    "聊天模式" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chat mode"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modo chat"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "チャットモード"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "채팅 모드"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聊天模式"
+          }
+        }
+      }
+    },
+    "Agent" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agente"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェント"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Agent"
+          }
+        }
+      }
+    },
+    "聊天" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chat"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chat"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "チャット"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "채팅"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聊天"
+          }
+        }
+      }
+    },
+    "用 Agent 新开一个会话" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continue in a new Agent session"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continuar en una nueva sesión con el agente"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントの新しいセッションで続ける"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트로 새 세션에서 계속하기"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用 Agent 開新對話"
+          }
+        }
+      }
+    },
+    "带上你刚才的话和文件，在 Agent 模式里继续" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Carries over your message and files and continues in Agent mode"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lleva tu mensaje y tus archivos y continúa en el modo agente"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "さっきのメッセージとファイルを引き継いで、エージェントモードで続けます"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "방금 보낸 메시지와 파일을 가져가서 에이전트 모드에서 계속해요"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "帶著你剛才的話和檔案，在 Agent 模式中繼續"
+          }
+        }
+      }
+    },
+    "换到 Agent" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch to Agent"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambiar al agente"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントに切り替え"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트로 전환"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "改用 Agent"
+          }
+        }
+      }
+    },
+    "今天有什么值得关注的新闻" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "What's worth knowing in today's news?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Qué noticias de hoy vale la pena seguir?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今日の注目ニュースは？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "오늘 주목할 만한 뉴스는 뭐야?"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天有什麼值得關注的新聞"
+          }
+        }
+      }
+    },
+    "帮我画一只在窗边看书的猫" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Draw a cat reading by the window"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dibuja un gato leyendo junto a la ventana"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "窓辺で本を読んでいる猫を描いて"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "창가에서 책 읽는 고양이를 그려 줘"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "幫我畫一隻在窗邊看書的貓"
+          }
+        }
+      }
+    },
+    "帮我写一段生日祝福" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Write me a birthday message"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escríbeme un mensaje de cumpleaños"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "誕生日のお祝いメッセージを書いて"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "생일 축하 메시지를 써 줘"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "幫我寫一段生日祝福"
+          }
+        }
+      }
+    },
+    "聊天、联网搜索和画图，也能看你发的图片和文本文件。默认关闭思考，回复更快。读不了 PDF 和 Word，也用不了本机能力、浏览器和 Mini Apps，需要时换成标准模式。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chats, searches the web and draws, and reads the pictures and text files you send. Reasoning is off by default, so replies come faster. It can't read PDF or Word files or use device capabilities, the browser or Miniapps; switch to Standard mode for those."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conversa, busca en la web y dibuja, y lee las imágenes y los archivos de texto que envías. El razonamiento está desactivado de forma predeterminada, así que responde más rápido. No puede leer archivos PDF ni Word, ni usar las funciones del dispositivo, el navegador o las Miniapps; para eso, cambia al modo estándar."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "チャット、Web 検索、画像生成ができ、送った画像やテキストファイルも読めます。思考はデフォルトでオフなので、返信が速くなります。PDF や Word は読めず、デバイス機能、ブラウザ、ミニアプリも使えません。必要なときは標準モードに切り替えてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대화, 웹 검색, 그림 그리기를 하고 보낸 이미지와 텍스트 파일도 읽어요. 기본적으로 사고가 꺼져 있어 답장이 더 빨라요. PDF와 Word 파일은 읽을 수 없고 기기 기능, 브라우저, 미니 앱도 쓸 수 없어요. 필요하면 표준 모드로 바꾸세요."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "聊天、上網搜尋和畫圖，也能看你傳的圖片和文字檔。預設關閉思考，回覆更快。無法讀取 PDF 和 Word，也無法使用本機能力、瀏覽器和 Mini Apps，需要時請改用標準模式。"
+          }
+        }
+      }
+    },
+    "能聊天、联网搜索、画图，看你发的图片和文本文件。读不了 PDF 和 Word，也用不了本机能力、浏览器和 Mini Apps。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Chats, searches the web, draws, and reads the pictures and text files you send. It can't read PDF or Word files, or use device capabilities, the browser or Mini Apps."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Conversa, busca en la web, dibuja y lee las imágenes y los archivos de texto que envías. No puede leer archivos PDF ni Word, ni usar las funciones del dispositivo, el navegador o las Miniapps."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "チャット、Web 検索、画像生成ができ、送った画像やテキストファイルも読めます。PDF や Word は読めず、デバイス機能、ブラウザ、ミニアプリも使えません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "대화, 웹 검색, 그림 그리기를 하고 보낸 이미지와 텍스트 파일도 읽어요. PDF와 Word 파일은 읽을 수 없고 기기 기능, 브라우저, 미니 앱도 쓸 수 없어요."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "能聊天、上網搜尋、畫圖，看你傳的圖片和文字檔。無法讀取 PDF 和 Word，也無法使用本機能力、瀏覽器和 Mini Apps。"
           }
         }
       }
@@ -96491,36 +97194,36 @@
         }
       }
     },
-    "模型的 API Key 缺失或无效。到探索 › 模型设置检查（iOS 17 的 iPad 上在侧边栏），或者在它的资料页换个模型。" : {
+    "模型的 API Key 缺失或无效。到探索 › 模型设置检查，或者在它的资料页换个模型。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The model's API key is missing or invalid. Check Explore › Model Settings (in the sidebar on an iPad before iOS 18), or pick another model on its profile."
+            "value" : "The model's API key is missing or invalid. Check Explore › Model Settings, or pick another model on its profile."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Falta la clave de API del modelo o no es válida. Revisa Explorar › Ajustes de modelos (en la barra lateral en un iPad con una versión anterior a iOS 18) o elige otro modelo en su perfil."
+            "value" : "Falta la clave de API del modelo o no es válida. Revisa Explorar › Ajustes de modelos o elige otro modelo en su perfil."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "モデルのAPIキーがないか無効です。探索 › モデル設定（iOS 18 より前の iPad ではサイドバー）で確認するか、プロフィールページで別のモデルを選んでください。"
+            "value" : "モデルのAPIキーがないか無効です。探索 › モデル設定で確認するか、プロフィールページで別のモデルを選んでください。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "모델의 API 키가 없거나 유효하지 않아요. 탐색 › 모델 설정에서 확인하거나(iOS 18 이전 iPad에서는 사이드바) 프로필 페이지에서 다른 모델을 선택하세요."
+            "value" : "모델의 API 키가 없거나 유효하지 않아요. 탐색 › 모델 설정에서 확인하거나 프로필 페이지에서 다른 모델을 선택하세요."
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "模型的 API Key 缺少或無效。到探索 › 模型設定檢查（iOS 17 的 iPad 上在側邊欄），或者在它的資料頁換個模型。"
+            "value" : "模型的 API Key 缺少或無效。到探索 › 模型設定檢查，或者在它的資料頁換個模型。"
           }
         }
       }
@@ -102916,6 +103619,7 @@
       }
     },
     "添加 API Key" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -105685,6 +106389,7 @@
       }
     },
     "登录 DeepSeek 账号，或添加一个 API Key，就能开始对话。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -114409,36 +115114,36 @@
         }
       }
     },
-    "自定义音色只能用自己的火山引擎 API Key。请换一个预置的声音，或在「探索 → 模型设置 → 语音通话」里把接入方式换成自己的 API Key（iOS 17 的 iPad 上在侧边栏）" : {
+    "自定义音色只能用自己的火山引擎 API Key。请换一个预置的声音，或在「探索 → 模型设置 → 语音通话」里把接入方式换成自己的 API Key" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Custom voices only work with your own Volcengine API key. Pick one of the built-in voices, or switch Connect With to My Own API Key in Explore → Model Settings → Voice Call (in the sidebar on an iPad before iOS 18)."
+            "value" : "Custom voices only work with your own Volcengine API key. Pick one of the built-in voices, or switch Connect With to My Own API Key in Explore → Model Settings → Voice Call."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Las voces personalizadas solo funcionan con tu propia clave de API de Volcengine. Elige una de las voces incluidas o cambia Conectar con a Mi propia clave de API en Explorar → Ajustes de modelos → Llamada de voz (en la barra lateral en un iPad con una versión anterior a iOS 18)."
+            "value" : "Las voces personalizadas solo funcionan con tu propia clave de API de Volcengine. Elige una de las voces incluidas o cambia Conectar con a Mi propia clave de API en Explorar → Ajustes de modelos → Llamada de voz."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "カスタムボイスは自分の Volcengine API Key でしか使えません。プリセットの声に切り替えるか、「探索 → モデル設定 → 音声通話」（iOS 18 より前の iPad ではサイドバー）で接続方法を自分の API Key に変更してください"
+            "value" : "カスタムボイスは自分の Volcengine API Key でしか使えません。プリセットの声に切り替えるか、「探索 → モデル設定 → 音声通話」で接続方法を自分の API Key に変更してください"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "사용자 지정 음색은 내 Volcengine API Key로만 쓸 수 있어요. 기본 제공 목소리로 바꾸거나, 「탐색 → 모델 설정 → 음성 통화」(iOS 18 이전 iPad에서는 사이드바)에서 연결 수단을 내 API Key로 바꾸세요"
+            "value" : "사용자 지정 음색은 내 Volcengine API Key로만 쓸 수 있어요. 기본 제공 목소리로 바꾸거나, 「탐색 → 모델 설정 → 음성 통화」에서 연결 수단을 내 API Key로 바꾸세요"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "自訂音色只能用自己的火山引擎 API Key。請換一個內建的聲音，或在「探索 → 模型設定 → 語音通話」裡把接入方式換成自己的 API Key（iOS 17 的 iPad 上在側邊欄）"
+            "value" : "自訂音色只能用自己的火山引擎 API Key。請換一個內建的聲音，或在「探索 → 模型設定 → 語音通話」裡把接入方式換成自己的 API Key"
           }
         }
       }
@@ -123616,36 +124321,36 @@
         }
       }
     },
-    "还没有可用的模型，先到探索 → 模型设置里添加（iOS 17 的 iPad 上在侧边栏）" : {
+    "还没有可用的模型，先到探索 → 模型设置里添加" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No model is available. Add one in Explore → Model Settings first (in the sidebar on an iPad before iOS 18)"
+            "value" : "No model is available. Add one in Explore → Model Settings first"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No hay ningún modelo disponible. Añade uno antes en Explorar → Ajustes de modelos (en la barra lateral en un iPad con una versión anterior a iOS 18)"
+            "value" : "No hay ningún modelo disponible. Añade uno antes en Explorar → Ajustes de modelos"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "利用できるモデルがありません。先に 探索 → モデル設定（iOS 18 より前の iPad ではサイドバー）で追加してください"
+            "value" : "利用できるモデルがありません。先に 探索 → モデル設定で追加してください"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "사용할 수 있는 모델이 없어요. 먼저 탐색 → 모델 설정에서 추가하세요(iOS 18 이전 iPad에서는 사이드바)"
+            "value" : "사용할 수 있는 모델이 없어요. 먼저 탐색 → 모델 설정에서 추가하세요"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "還沒有可用的模型，先到探索 → 模型設定裡新增（iOS 17 的 iPad 上在側邊欄）"
+            "value" : "還沒有可用的模型，先到探索 → 模型設定裡新增"
           }
         }
       }
@@ -132229,36 +132934,36 @@
         }
       }
     },
-    "需要 DeepSeek API Key：请在「探索 → 模型设置」里填写（iOS 17 的 iPad 上在侧边栏），只登录 DeepSeek 账号不能用语音" : {
+    "需要 DeepSeek API Key：请在「探索 → 模型设置」里填写，只登录 DeepSeek 账号不能用语音" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A DeepSeek API key is needed: enter one in Explore → Model Settings (in the sidebar on an iPad before iOS 18). Signing in to a DeepSeek account isn't enough for voice"
+            "value" : "A DeepSeek API key is needed: enter one in Explore → Model Settings. Signing in to a DeepSeek account isn't enough for voice"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Se necesita una clave de API de DeepSeek: introdúcela en Explorar → Ajustes de modelos (en la barra lateral en un iPad con una versión anterior a iOS 18). Iniciar sesión con una cuenta de DeepSeek no basta para la voz"
+            "value" : "Se necesita una clave de API de DeepSeek: introdúcela en Explorar → Ajustes de modelos. Iniciar sesión con una cuenta de DeepSeek no basta para la voz"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "DeepSeek API キーが必要です。「探索 → モデル設定」（iOS 18 より前の iPad ではサイドバー）で入力してください。DeepSeek アカウントのログインだけでは音声は使えません"
+            "value" : "DeepSeek API キーが必要です。「探索 → モデル設定」で入力してください。DeepSeek アカウントのログインだけでは音声は使えません"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "DeepSeek API 키가 필요합니다. 「탐색 → 모델 설정」에서 입력하세요(iOS 18 이전 iPad에서는 사이드바). DeepSeek 계정 로그인만으로는 음성을 사용할 수 없습니다"
+            "value" : "DeepSeek API 키가 필요합니다. 「탐색 → 모델 설정」에서 입력하세요. DeepSeek 계정 로그인만으로는 음성을 사용할 수 없습니다"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "需要 DeepSeek API Key：請在「探索 → 模型設定」中填寫（iOS 17 的 iPad 上在側邊欄），只登入 DeepSeek 帳號無法使用語音"
+            "value" : "需要 DeepSeek API Key：請在「探索 → 模型設定」中填寫，只登入 DeepSeek 帳號無法使用語音"
           }
         }
       }
@@ -132435,6 +133140,7 @@
       }
     },
     "需要先登录或添加 API Key" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -144396,6 +145102,74 @@
         }
       }
     },
+    "%lld 分钟后重发" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resend in %lld min"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reenviar en %lld min"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 分後に再送信"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld분 후 다시 보내기"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 分鐘後重新傳送"
+          }
+        }
+      }
+    },
+    "%lld 小时后重发" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resend in %lld h"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reenviar en %lld h"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 時間後に再送信"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld시간 후 다시 보내기"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 小時後重新傳送"
+          }
+        }
+      }
+    },
     "%lld 积分" : {
       "localizations" : {
         "en" : {
@@ -144733,36 +145507,36 @@
         }
       }
     },
-    "Fish Pocket 余额不足，请到探索 → 模型设置 → Fish Pocket 账号充值（iOS 17 的 iPad 上在侧边栏）" : {
+    "Fish Pocket 余额不足，请到探索 → 模型设置 → Fish Pocket 账号充值" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Out of Fish Pocket credits. Top up in Explore → Model Settings → Fish Pocket Account (in the sidebar on an iPad before iOS 18)."
+            "value" : "Out of Fish Pocket credits. Top up in Explore → Model Settings → Fish Pocket Account."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No te quedan créditos de Fish Pocket. Recarga en Explorar → Ajustes de modelos → Cuenta de Fish Pocket (en la barra lateral en un iPad con una versión anterior a iOS 18)."
+            "value" : "No te quedan créditos de Fish Pocket. Recarga en Explorar → Ajustes de modelos → Cuenta de Fish Pocket."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fish Pocket クレジットが不足しています。探索 → モデル設定 → Fish Pocket アカウント（iOS 18 より前の iPad ではサイドバー）で購入してください"
+            "value" : "Fish Pocket クレジットが不足しています。探索 → モデル設定 → Fish Pocket アカウントで購入してください"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fish Pocket 크레딧이 부족해요. 탐색 → 모델 설정 → Fish Pocket 계정에서 충전하세요(iOS 18 이전 iPad에서는 사이드바)"
+            "value" : "Fish Pocket 크레딧이 부족해요. 탐색 → 모델 설정 → Fish Pocket 계정에서 충전하세요"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Fish Pocket 餘額不足，請到探索 → 模型設定 → Fish Pocket 帳號儲值（iOS 17 的 iPad 上在側邊欄）"
+            "value" : "Fish Pocket 餘額不足，請到探索 → 模型設定 → Fish Pocket 帳號儲值"
           }
         }
       }
@@ -145996,6 +146770,7 @@
       }
     },
     "登录 DeepSeek 或 Fish Pocket 账号，或者添加 API Key，就能开始对话。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -157381,42 +158156,42 @@
         }
       }
     },
-    "会话和 Bot 聊天里多了只小黑猫，AI 干活时它也在敲键盘。猫咪外观和键盘可以让 AI 帮你做，也能装工坊里的作品。在探索 → 桌宠里设置（iOS 17 的 iPad 上在侧边栏）" : {
+    "会话和 Bot 聊天里多了只小黑猫，AI 干活时它也在敲键盘。猫咪外观和键盘可以让 AI 帮你做，也能装工坊里的作品。在探索 → 桌宠里设置" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A little black cat now keeps you company in sessions and Bot chats, typing away while the AI works. Ask the AI to make it a new cat skin or keyboard, or install creations from the Workshop. Set it up in Explore → Desk Pet (in the sidebar on an iPad before iOS 18)"
+            "value" : "A little black cat now keeps you company in sessions and Bot chats, typing away while the AI works. Ask the AI to make it a new cat skin or keyboard, or install creations from the Workshop. Set it up in Explore → Desk Pet"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Un gatito negro te acompaña en las sesiones y los chats con Bots, y teclea mientras la IA trabaja. Pide a la IA que le haga un nuevo aspecto de gato o un teclado, o instala creaciones del taller. Configúralo en Explorar → Mascota de escritorio (en la barra lateral en un iPad con una versión anterior a iOS 18)"
+            "value" : "Un gatito negro te acompaña en las sesiones y los chats con Bots, y teclea mientras la IA trabaja. Pide a la IA que le haga un nuevo aspecto de gato o un teclado, o instala creaciones del taller. Configúralo en Explorar → Mascota de escritorio"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "セッションや Bot チャットに小さな黒猫が登場。AI が作業している間、一緒にキーボードを叩きます。猫のスキンやキーボードは AI に作ってもらえるほか、ワークショップの作品もインストールできます。設定は 探索 → デスクペット から（iOS 18 より前の iPad ではサイドバー）"
+            "value" : "セッションや Bot チャットに小さな黒猫が登場。AI が作業している間、一緒にキーボードを叩きます。猫のスキンやキーボードは AI に作ってもらえるほか、ワークショップの作品もインストールできます。設定は 探索 → デスクペット から"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "세션과 Bot 채팅에 작은 검은 고양이가 함께해요. AI가 일하는 동안 고양이도 키보드를 두드려요. 고양이 스킨과 키보드는 AI에게 만들어 달라고 하거나 워크숍 작품을 설치할 수 있어요. 설정은 탐색 → 데스크톱 펫에서 하세요(iOS 18 이전 iPad에서는 사이드바)"
+            "value" : "세션과 Bot 채팅에 작은 검은 고양이가 함께해요. AI가 일하는 동안 고양이도 키보드를 두드려요. 고양이 스킨과 키보드는 AI에게 만들어 달라고 하거나 워크숍 작품을 설치할 수 있어요. 설정은 탐색 → 데스크톱 펫에서 하세요"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "会话和 Bot 聊天里多了只小黑猫，AI 干活时它也在敲键盘。猫咪外观和键盘可以让 AI 帮你做，也能装工坊里的作品。在探索 → 桌宠里设置（iOS 17 的 iPad 上在侧边栏）"
+            "value" : "会话和 Bot 聊天里多了只小黑猫，AI 干活时它也在敲键盘。猫咪外观和键盘可以让 AI 帮你做，也能装工坊里的作品。在探索 → 桌宠里设置"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "對話和 Bot 聊天裡多了隻小黑貓，AI 工作時牠也在敲鍵盤。貓咪外觀和鍵盤可以讓 AI 幫你做，也能安裝工坊裡的作品。在探索 → 桌寵裡設定（iOS 17 的 iPad 上在側邊欄）"
+            "value" : "對話和 Bot 聊天裡多了隻小黑貓，AI 工作時牠也在敲鍵盤。貓咪外觀和鍵盤可以讓 AI 幫你做，也能安裝工坊裡的作品。在探索 → 桌寵裡設定"
           }
         }
       }
@@ -161053,6 +161828,40 @@
         }
       }
     },
+    "验证码已发送至 %@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Code sent to %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Código enviado al %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ に認証コードを送信しました"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@(으)로 인증 코드를 보냈습니다"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "驗證碼已傳送至 %@"
+          }
+        }
+      }
+    },
     "尝试次数过多，请重新获取验证码。" : {
       "localizations" : {
         "en" : {
@@ -161839,36 +162648,36 @@
         }
       }
     },
-    "永久删除用的插件没有开启，可以在「探索 → 插件」里打开（iOS 17 的 iPad 上在侧边栏）" : {
+    "永久删除用的插件没有开启，可以在「探索 → 插件」里打开" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The plugin that deletes permanently is turned off. You can turn it on in Explore → Plugins (in the sidebar on an iPad before iOS 18)."
+            "value" : "The plugin that deletes permanently is turned off. You can turn it on in Explore → Plugins."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "El complemento que elimina definitivamente está desactivado. Puedes activarlo en Explorar → Complementos (en la barra lateral en un iPad con una versión anterior a iOS 18)."
+            "value" : "El complemento que elimina definitivamente está desactivado. Puedes activarlo en Explorar → Complementos."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "完全に削除するためのプラグインがオフになっています。「探索 → プラグイン」（iOS 18 より前の iPad ではサイドバー）でオンにできます"
+            "value" : "完全に削除するためのプラグインがオフになっています。「探索 → プラグイン」でオンにできます"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "영구 삭제에 쓰는 플러그인이 꺼져 있어요. 「탐색 → 플러그인」에서 켤 수 있어요(iOS 18 이전 iPad에서는 사이드바)"
+            "value" : "영구 삭제에 쓰는 플러그인이 꺼져 있어요. 「탐색 → 플러그인」에서 켤 수 있어요"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "永久刪除用的外掛沒有開啟，可以在「探索 → 外掛」裡開啟（iOS 17 的 iPad 上在側邊欄）"
+            "value" : "永久刪除用的外掛沒有開啟，可以在「探索 → 外掛」裡開啟"
           }
         }
       }
@@ -162641,36 +163450,36 @@
         }
       }
     },
-    "按照国家有关规定，使用生成式人工智能服务需要绑定手机号，请到探索 → 模型设置 → Fish Pocket 账号绑定（iOS 17 的 iPad 上在侧边栏）" : {
+    "按照国家有关规定，使用生成式人工智能服务需要绑定手机号，请到探索 → 模型设置 → Fish Pocket 账号绑定" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "As required by Chinese regulations, using generative AI services requires linking a phone number. Go to Explore → Model Settings → Fish Pocket Account to link one (in the sidebar on an iPad before iOS 18)."
+            "value" : "As required by Chinese regulations, using generative AI services requires linking a phone number. Go to Explore → Model Settings → Fish Pocket Account to link one."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Según la normativa china, para usar servicios de IA generativa debes vincular un número de teléfono. Ve a Explorar → Ajustes de modelos → Cuenta de Fish Pocket para vincularlo (en la barra lateral en un iPad con una versión anterior a iOS 18)."
+            "value" : "Según la normativa china, para usar servicios de IA generativa debes vincular un número de teléfono. Ve a Explorar → Ajustes de modelos → Cuenta de Fish Pocket para vincularlo."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "中国の関連規定により、生成 AI サービスを利用するには電話番号の登録が必要です。探索 → モデル設定 → Fish Pocket アカウント（iOS 18 より前の iPad ではサイドバー）で登録してください"
+            "value" : "中国の関連規定により、生成 AI サービスを利用するには電話番号の登録が必要です。探索 → モデル設定 → Fish Pocket アカウントで登録してください"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "중국 관련 규정에 따라 생성형 AI 서비스를 이용하려면 전화번호를 등록해야 해요. 탐색 → 모델 설정 → Fish Pocket 계정에서 등록하세요(iOS 18 이전 iPad에서는 사이드바)"
+            "value" : "중국 관련 규정에 따라 생성형 AI 서비스를 이용하려면 전화번호를 등록해야 해요. 탐색 → 모델 설정 → Fish Pocket 계정에서 등록하세요"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "依照國家相關規定，使用生成式人工智慧服務需要綁定手機號碼，請到探索 → 模型設定 → Fish Pocket 帳號綁定（iOS 17 的 iPad 上在側邊欄）"
+            "value" : "依照國家相關規定，使用生成式人工智慧服務需要綁定手機號碼，請到探索 → 模型設定 → Fish Pocket 帳號綁定"
           }
         }
       }

@@ -7,6 +7,8 @@ import WebKit
 @MainActor
 enum MiniAppPresenter {
     private static weak var current: UIViewController?
+    /// The app's model, for the page presented over everything (`MainView` sets it).
+    static weak var model: AppModel?
 
     static func open(_ id: String) {
         guard let app = MiniAppStore.shared.app(id) else {
@@ -24,7 +26,7 @@ enum MiniAppPresenter {
                 if tries > 0 { DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { present(tries: tries - 1) } }
                 return
             }
-            let controller = UIHostingController(rootView: MiniAppScreen(app: app, close: { close() }))
+            let controller = UIHostingController(rootView: MiniAppScreen(app: app, close: { close() }).environment(model))
             controller.modalPresentationStyle = .fullScreen
             current = controller
             top.present(controller, animated: true)
@@ -87,6 +89,8 @@ struct MiniAppScreen: View {
     @State private var showing: Sheet?
     /// What Mini Apps are, agreed to before the first one runs (`MiniAppNotice`).
     @State private var notice = MiniAppNotice.shared
+    /// The drawer over the tab bar, where there is one (`TabDrawerButton`).
+    @Environment(\.tabDrawer) private var drawer
     /// The note over an example, closed until the app is opened again.
     @State private var exampleNoteClosed = false
 
@@ -149,6 +153,10 @@ struct MiniAppScreen: View {
                     // Full screen only: in its own tab the app is pinned already, and the ··· menu takes it off.
                     if close != nil, notice.accepted {
                         ToolbarItem(placement: .topBarLeading) { MiniAppPinToggle(app: app) }
+                    }
+                    // In its own tab the drawer's button instead, as on every tab's first page.
+                    if close == nil, let drawer {
+                        ToolbarItem(placement: .topBarLeading) { DrawerButton { drawer.open() } }
                     }
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         // Before the notice is agreed to, only the way out.
@@ -268,27 +276,22 @@ struct MiniAppScreen: View {
     }
 }
 
-/// An iPad before iOS 18 has no tab bar: the pinned app is a row of its sidebar.
-@MainActor private var pinsToSidebar: Bool {
-    if #available(iOS 18.0, *) { false } else { UIDevice.current.userInterfaceIdiom == .pad }
-}
-
 /// 固定到 Tab 栏 or 从 Tab 栏移除, in the app's menus. Pinning another app takes the place of the one pinned.
 struct MiniAppPinButton: View {
     let app: MiniApp
+    /// Not there over the startup screen (a widget opened the app before the rest).
+    @Environment(AppModel.self) private var model: AppModel?
     @State private var pin = MiniAppPin.shared
-
-    private var inSidebar: Bool { pinsToSidebar }
 
     var body: some View {
         if pin.isPinned(app.id) {
-            Button(inSidebar ? LocalizedStringKey("从侧边栏移除") : "从 Tab 栏移除", systemImage: "pin.slash") { pin.unpin() }
+            Button("从 Tab 栏移除", systemImage: "pin.slash") { pin.unpin() }
         } else {
             Button {
-                pin.pin(app.id)
+                pin.pin(app, asking: model)
                 Haptics.success()
             } label: {
-                Label(inSidebar ? LocalizedStringKey("固定到侧边栏") : "固定到 Tab 栏", systemImage: "pin")
+                Label("固定到 Tab 栏", systemImage: "pin")
                 if let other = pin.app {
                     Text("替换「\(other.name)」")
                 }
@@ -297,11 +300,13 @@ struct MiniAppPinButton: View {
     }
 }
 
-/// The pin at the top left of the full-screen page: one tap pins the app to the tab bar (the
-/// sidebar on an iPad before iOS 18), and it shows filled; another tap takes it off. Another app
+/// The pin at the top left of the full-screen page: one tap pins the app to the tab bar, and it
+/// shows filled; another tap takes it off. Another app
 /// pinned already is replaced only once the person says so.
 struct MiniAppPinToggle: View {
     let app: MiniApp
+    /// Not there over the startup screen (a widget opened the app before the rest).
+    @Environment(AppModel.self) private var model: AppModel?
     @State private var pin = MiniAppPin.shared
     @State private var replacing: MiniApp?
 
@@ -321,10 +326,8 @@ struct MiniAppPinToggle: View {
                 .contentTransition(.symbolEffect(.replace))
                 .rotationEffect(.degrees(45))
         }
-        .accessibilityLabel(pinned
-            ? (pinsToSidebar ? Text("从侧边栏移除") : Text("从 Tab 栏移除"))
-            : (pinsToSidebar ? Text("固定到侧边栏") : Text("固定到 Tab 栏")))
-        .confirmationDialog(pinsToSidebar ? Text("侧边栏只能固定一个 Mini App") : Text("Tab 栏只能固定一个 Mini App"),
+        .accessibilityLabel(pinned ? Text("从 Tab 栏移除") : Text("固定到 Tab 栏"))
+        .confirmationDialog(Text("Tab 栏只能固定一个 Mini App"),
                             isPresented: Binding(get: { replacing != nil }, set: { if !$0 { replacing = nil } }),
                             titleVisibility: .visible, presenting: replacing) { _ in
             Button("换成「\(app.name)」") { pinIt() }
@@ -335,7 +338,7 @@ struct MiniAppPinToggle: View {
     }
 
     private func pinIt() {
-        pin.pin(app.id)
+        pin.pin(app, asking: model)
         Haptics.success()
     }
 }

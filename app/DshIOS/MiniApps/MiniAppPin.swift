@@ -4,8 +4,7 @@ import Observation
 /// The Mini App the person pinned to the tab bar: a tab of its own after 探索 (`MainView`), the app
 /// running in it as it does full screen (`MiniAppScreen` without a close button). One at most: an
 /// iPhone's bar holds five before the system folds the rest into 更多, and the four of the app's
-/// own are there already. Pinning another takes its place. An iPad before iOS 18 has no tab bar: the
-/// pinned app is a row of the sidebar there, under Mini Apps, and opens full screen.
+/// own are there already. Pinning another takes its place.
 ///
 /// Pinned and unpinned from the app's ··· menu, full screen, in the tab, and on the Mini Apps page.
 /// Deleting the app unpins it.
@@ -20,9 +19,6 @@ final class MiniAppPin {
     /// Moves on when something opens the pinned app while it has a tab: that tab comes to the front
     /// instead of a second copy full screen (`MiniAppPresenter.open`).
     private(set) var focus = 0
-    /// A window shows the pinned app as a tab (`MainView`, while on the tab bar).
-    var hosted = false
-
     private var id: String? {
         didSet { UserDefaults.standard.set(id, forKey: Self.key) }
     }
@@ -37,6 +33,14 @@ final class MiniAppPin {
     func pin(_ appId: String) {
         id = appId
         reload()
+    }
+
+    /// Pinned by the person. An icon the agent drew that waits for the content review (the mainland
+    /// edition) asks for the account then; pinned either way, with the default mark until it passes.
+    func pin(_ app: MiniApp, asking model: AppModel?) {
+        pin(app.id)
+        guard app.iconReview == .waiting, let model else { return }
+        Task { _ = await FishPocketGate.signedIn(model, for: .miniAppIcon) }
     }
 
     func unpin() {
@@ -58,7 +62,7 @@ final class MiniAppPin {
 
     /// Opening `appId` from elsewhere: true when its tab is brought forward instead.
     func bringForward(_ appId: String) -> Bool {
-        guard hosted, id == appId, app != nil else { return false }
+        guard id == appId, app != nil else { return false }
         focus += 1
         return true
     }

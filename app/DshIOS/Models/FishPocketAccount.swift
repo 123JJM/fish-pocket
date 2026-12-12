@@ -147,7 +147,7 @@ final class FishPocketAccount {
     /// A friend's code typed while signing in, entered for the account once it is in.
     var signInInviteCode = ""
     /// The box under the sign-in buttons agreeing to the user agreement and the privacy policy:
-    /// unticked each time signing in is offered, and the mainland edition signs in only once it is ticked.
+    /// unticked each time the account signs out, and the mainland edition signs in only once it is ticked.
     var signInAgreed = false
     /// Signing in waits for the box above.
     var signInConsentMissing: Bool { Edition.isMainland && !signInAgreed }
@@ -276,7 +276,12 @@ final class FishPocketAccount {
     /// Ask for a code; returns when another may be requested.
     func sendPhoneCode(_ phone: String) async throws -> Date {
         guard let http else { throw FishPocketError(status: 0, code: "unavailable", message: "") }
-        let reply = try await http.send("POST", "v1/auth/phone/code", body: ["phone": .string(phone)])
+        let proof = await DeviceProof.value(http: http, scope: .login, phone: phone)
+        let reply = try await http.send(
+            "POST", "v1/auth/phone/code",
+            body: ["phone": .string(phone)],
+            headers: proof.map { [DeviceProof.header: $0] } ?? [:]
+        )
         return reply["resendAt"].double.map { Date(timeIntervalSince1970: $0 / 1000) } ?? Date().addingTimeInterval(60)
     }
 
@@ -309,7 +314,6 @@ final class FishPocketAccount {
         // account stays signed in.
         let code = FishPocketInvites.normalize(signInInviteCode)
         signInInviteCode = ""
-        signInAgreed = false
         if offersInviteAtSignIn, !code.isEmpty { Task { await redeemAtSignIn(code) } }
         // Purchases made before signing in are credited now.
         for await unfinished in Transaction.unfinished { await handle(unfinished) }
@@ -388,7 +392,12 @@ final class FishPocketAccount {
 
     /// Ask for a code to bind `phone` (E.164) to this account; returns when another may be requested.
     func sendBindCode(_ phone: String) async throws -> Date {
-        let reply = try await authorized("POST", "v1/me/phone/code", body: ["phone": .string(phone)])
+        var proof: String?
+        if let http { proof = await DeviceProof.value(http: http, scope: .bind, phone: phone) }
+        let reply = try await authorized(
+            "POST", "v1/me/phone/code",
+            headers: proof.map { [DeviceProof.header: $0] } ?? [:]
+        ) { ["phone": .string(phone)] }
         return reply["resendAt"].double.map { Date(timeIntervalSince1970: $0 / 1000) } ?? Date().addingTimeInterval(60)
     }
 
@@ -531,6 +540,8 @@ final class FishPocketAccount {
         VolcSpeech.shared.reloadFishPocketKey()
         onRuntimeKeyChange?()
         signedIn = false
+        // Ticked again for the next sign-in, not while the page signed in on is still closing.
+        signInAgreed = false
         user = nil
         balance = nil
         expiring = nil
@@ -562,14 +573,20 @@ final class FishPocketAccount {
 
     /// `body` is built for each attempt, after any renewal.
     @discardableResult
-    private func authorized(_ method: String, _ path: String, query: [URLQueryItem] = [], body: () -> JSON?) async throws -> JSON {
+    private func authorized(
+        _ method: String,
+        _ path: String,
+        query: [URLQueryItem] = [],
+        headers: [String: String] = [:],
+        body: () -> JSON?
+    ) async throws -> JSON {
         guard let http else { throw FishPocketError(status: 0, code: "unavailable", message: "") }
         let session = FishPocketKeychain.read(Stored.session)
         do {
-            return try await http.send(method, path, query: query, body: body(), bearer: session)
+            return try await http.send(method, path, query: query, body: body(), bearer: session, headers: headers)
         } catch let error as FishPocketError where error.status == 401 {
             guard let renewed = await renewSession() else { throw error }
-            return try await http.send(method, path, query: query, body: body(), bearer: renewed)
+            return try await http.send(method, path, query: query, body: body(), bearer: renewed, headers: headers)
         } catch let error as FishPocketError where error.code == "account_deleted" {
             // Deleted on another device: nothing here can work any more.
             await signedOutRemotely()
@@ -635,6 +652,12 @@ final class FishPocketAccount {
     private(set) var shopEntry = UserDefaults.standard.bool(forKey: FishPocketAccount.shopEntryKey)
     private static let shopEntryKey = "fishPocketShopEntry"
 
+    /// Whether 操控手机 (iCTRL) has its row on the 探索 tab and in the iPhone's drawer. The
+    /// service decides (`phoneControl` in `GET /v1/app/options`); shown unless it says no, so builds
+    /// without the service, older services and the first launch before the answer keep the row.
+    private(set) var phoneControlEntry = UserDefaults.standard.object(forKey: FishPocketAccount.phoneControlEntryKey) as? Bool ?? true
+    private static let phoneControlEntryKey = "fishPocketPhoneControlEntry"
+
     /// The filing details 关于 shows, and the address complaints go to: the service sends them to the
     /// mainland edition only (by the bundle each call names), so a number is added or changed without an
     /// update. Remembered, so 关于 has them offline; nil until the service has sent them.
@@ -671,6 +694,11 @@ final class FishPocketAccount {
         if shop != shopEntry {
             shopEntry = shop
             UserDefaults.standard.set(shop, forKey: Self.shopEntryKey)
+        }
+        let phoneControl = reply["phoneControl"].bool ?? true
+        if phoneControl != phoneControlEntry {
+            phoneControlEntry = phoneControl
+            UserDefaults.standard.set(phoneControl, forKey: Self.phoneControlEntryKey)
         }
         let filings = AppFilings(reply["filings"])
         if filings != self.filings {

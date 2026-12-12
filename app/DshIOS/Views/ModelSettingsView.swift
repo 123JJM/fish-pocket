@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// 模型设置: the ways to reach a model and what is done with them, out of 设置 into a page of its
-/// own on the 探索 tab (a row of the sidebar on an iPad before iOS 18, opening as a sheet).
+/// own on the 探索 tab (and in a sheet from the drawer's corner button on an iPhone).
 /// The ways each on its own: Fish Pocket credits (when this build has the service), the DeepSeek
 /// account, an API key. Then the models new sessions and new Bots start on, 模型 (every provider),
 /// the voice pages (语音输入, 朗读和语音消息, 语音通话), 生图 (dsh-image-gen) and the access mode new

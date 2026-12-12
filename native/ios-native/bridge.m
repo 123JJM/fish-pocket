@@ -47,7 +47,7 @@ void DshNativeConfirmWrite(NSString *capability, NSString *op, NSString *summary
       // user may well have forgotten setting it.
       next(NO, [NSString stringWithFormat:
                 DSH_REFUSED("read-only") @"the user has set '%@' to read-only under Device capabilities in Connectors on the app's Explore "
-                 "tab (in the sidebar on an iPad before iOS 18). Nothing was changed. Only they can change that setting.", capability]);
+                 "tab. Nothing was changed. Only they can change that setting.", capability]);
       return;
     case DshWritePolicyConfirm:
       break;

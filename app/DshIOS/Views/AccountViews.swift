@@ -77,8 +77,6 @@ struct PressableCardStyle: ButtonStyle {
 struct SignInSheet: View {
     /// Start signing in on appear (the 登录 buttons outside this sheet).
     var autoStart = false
-    /// The API Key alternative; nil hides it.
-    var addAPIKey: (() -> Void)?
     /// The Fish Pocket credits alternative; nil hides it.
     var useFishPocket: (() -> Void)?
 
@@ -90,9 +88,9 @@ struct SignInSheet: View {
     @State private var busy = false
     @State private var localFailed = false
     @State private var copied: Bool?
-    /// Opens just tall enough for the three ways in; larger text scrolls them.
+    /// Opens just tall enough for the ways in; larger text scrolls them.
     @State private var detent = Self.choicesDetent
-    private static let choicesDetent = PresentationDetent.height(520)
+    private static let choicesDetent = PresentationDetent.height(410)
 
     private var account: AccountModel { app.account }
     private var phase: String? { account.phase }
@@ -179,8 +177,8 @@ struct SignInSheet: View {
         }
     }
 
-    /// The ways in, side by side: the Fish Pocket account (when this build has the service),
-    /// the DeepSeek account, an API key. Choosing one is the whole decision.
+    /// The ways in, side by side: the Fish Pocket account (when this build has the service) and
+    /// the DeepSeek account. Choosing one is the whole decision; an API key is added in settings.
     @ViewBuilder
     private var choices: some View {
         VStack(spacing: 10) {
@@ -198,13 +196,6 @@ struct SignInSheet: View {
                 detail: "用 DeepSeek 开放平台账号登录，对话使用账号余额。",
                 busy: busy
             ) { Task { await start() } }
-            if let addAPIKey {
-                SignInChoice(
-                    icon: "key",
-                    title: "DeepSeek API Key",
-                    detail: "已有 DeepSeek 开放平台的 API Key，填进来直接用。"
-                ) { dismiss(); addAPIKey() }
-            }
         }
     }
 
