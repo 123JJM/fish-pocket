@@ -264,6 +264,7 @@ private struct ActiveDeskPet: View {
     let style: DeskPetStyle
     @Environment(AppModel.self) private var app
     @Environment(\.botTimeline) private var bot
+    @AppStorage(PetDefaults.enabled) private var enabled = PetDefaults.initiallyEnabled
     @AppStorage(PetDefaults.size) private var size = PetDefaults.initialSize
     @AppStorage(PetDefaults.x) private var x = 0.0
     @AppStorage(PetDefaults.y) private var y = 1.0
@@ -387,8 +388,20 @@ private struct ActiveDeskPet: View {
                                 y = nextY
                             }
                         })
+                    .contextMenu {
+                        Section {
+                            Button(action: close) { Label("关闭桌宠", systemImage: "eye.slash") }
+                        } header: {
+                            Text(Self.reopenHint)
+                        }
+                    } preview: {
+                        style.thumbnail
+                            .frame(width: bounds.dimensions.width, height: bounds.dimensions.height)
+                            .padding(8)
+                    }
                     .accessibilityLabel(Text("桌宠"))
                     .accessibilityValue(Text(current.title))
+                    .accessibilityAction(named: Text("关闭桌宠"), close)
                     .position(center)
             }
         }
@@ -410,6 +423,18 @@ private struct ActiveDeskPet: View {
         .onChange(of: model.composer.deskPetInputRevision) {
             celebrating = nil
         }
+    }
+
+    /// Long-pressing the pet offers to hide it; the switch in 探索 → 桌宠 brings it back.
+    private func close() {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { enabled = false }
+    }
+
+    private static var reopenHint: LocalizedStringKey {
+        if #unavailable(iOS 18), UIDevice.current.userInterfaceIdiom == .pad {
+            return "可在侧边栏「桌宠」里重新打开"
+        }
+        return "可在「探索 → 桌宠」里重新打开"
     }
 
     private var celebrationCandidate: Int? {
