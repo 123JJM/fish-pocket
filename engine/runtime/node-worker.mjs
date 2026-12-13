@@ -113,8 +113,9 @@ export function parseNodeArgv(args, cwd) {
 
 /**
  * What the options before the program (parseNodeArgv's `flags`) ask of the child:
- * the preloads worker-main.mjs runs, the files its environment comes from, and
- * the options its Worker takes. Any other option is left out, as before.
+ * the preloads worker-main.mjs runs, the files its environment comes from, the
+ * options its Worker takes, and what `--input-type` says the code of `-e` is.
+ * Any other option is left out, as before.
  * `refused` is Node's own usage error for an option that lacks its value.
  */
 function readOptions(flags) {
@@ -126,6 +127,7 @@ function readOptions(flags) {
     if (WORKER_FLAGS.has(given)) options.execArgv.push(given);
     if (!VALUED.has(name)) continue;
     const value = equals < 0 ? flags[++i] : given.slice(equals + 1);
+    if (name === '--input-type') options.inputType = value;
     if (!(name in PRELOADS) && !ENV_FILES.has(name) && !WORKER_VALUES.has(name)) continue;
     // Node takes the next argument for the value, unless that is another option.
     if (!value || (equals < 0 && value.startsWith('-'))) return { ...options, refused: `${given} requires an argument` };
@@ -229,7 +231,7 @@ export function startNodeWorker({ script, code, print, refused: usage, args = []
   let signal = null;
   const limits = workerLimits(flags);
   const start = (execArgv) => new Worker(MAIN, {
-    workerData: { script, code, print, cwd, ipc, stdin, control, preload: options.preload, refused: refused !== undefined },
+    workerData: { script, code, print, inputType: options.inputType, cwd, ipc, stdin, control, preload: options.preload, refused: refused !== undefined },
     // process.argv is [execPath, <worker entry>, ...argv]; worker-main puts the script at [1], or nothing for `-e`.
     argv: args,
     env: workerEnv,

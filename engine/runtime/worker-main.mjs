@@ -7,6 +7,7 @@ import net from 'node:net';
 import path from 'node:path';
 import { Duplex, Readable } from 'node:stream';
 import { pathToFileURL } from 'node:url';
+import vm from 'node:vm';
 import { installChildProcess } from './child-process.mjs';
 import { emulateCwd } from './worker-cwd.mjs';
 import { installWorkerDefaults } from './worker-defaults.mjs';
@@ -55,21 +56,124 @@ function runAsMain(file) {
  * Module._preloadModules is what Node itself calls for --require; with it
  * `module.isPreloading` is set, and a preload that is missing is reported under
  * "Require stack: - internal/preload". For --import, Node imports from the URL
- * of the working directory. import() resolves against the module it is written
- * in, so one is compiled as the file `<cwd>/`. Neither is a documented API:
- * "node runs its --require and --import preloads" in test/child-process.test.mjs
- * and "an emulated child" in native/root/test/conformance.mjs fail when a Node
- * upgrade changes them. --loader goes through module.register(), which is one.
+ * of the working directory, so the import() is written there (inWorkingDirectory).
+ * Neither is a documented API: "node runs its --require and --import preloads"
+ * in test/child-process.test.mjs and "an emulated child" in
+ * native/root/test/conformance.mjs fail when a Node upgrade changes them.
+ * --loader goes through module.register(), which is one.
  */
 async function preload({ requires, loaders, imports }) {
   if (requires.length > 0) Module._preloadModules(requires);
-  const directory = `${process.cwd()}${path.sep}`;
-  for (const loader of loaders) register(loader, pathToFileURL(directory));
+  for (const loader of loaders) register(loader, pathToFileURL(`${process.cwd()}${path.sep}`));
   if (imports.length === 0) return;
-  const here = new Module(directory);
-  here.filename = directory;
-  here._compile('module.exports = (specifier) => import(specifier);', directory);
-  for (const specifier of imports) await here.exports(specifier);
+  const load = inWorkingDirectory('', 'return (specifier) => import(specifier);');
+  for (const specifier of imports) await load(specifier);
+}
+
+/**
+ * What `body` returns, run as the CommonJS file `name` of the working directory.
+ * import() resolves against the file it is written in, and against the file
+ * whose code called eval, so this is how one starts from the child's directory.
+ * Node runs the code of `-e` from a module it compiles the same way
+ * (runScriptInContext in lib/internal/process/execution.js). `_compile` is not
+ * a documented API either: "the code of -e and -p that is no module is a script
+ * in the global scope" in test/child-process.test.mjs fails with the tests named
+ * above when a Node upgrade changes it.
+ */
+function inWorkingDirectory(name, body) {
+  const file = `${process.cwd()}${path.sep}${name}`;
+  const here = new Module(file);
+  here.filename = file;
+  return here._compile(body, file);
+}
+
+// What V8 says of code that only an ES module may contain, and of code that may
+// be one for an `await` outside a function (src/node_contextify.cc).
+const MODULE_ONLY = ['Cannot use import statement outside a module', "Unexpected token 'export'", "Cannot use 'import.meta' outside a module"];
+const MAYBE_MODULE = /^(await is only valid in async functions and the top level bodies of modules|missing \) after argument list|Unexpected )/;
+const moduleOnly = (error) => MODULE_ONLY.some((text) => error.message.includes(text));
+
+/** The error `code` fails to compile with as the script `[eval]`, if it does. Its stack starts with the line that fails, as Node prints it. */
+function scriptError(code) {
+  try {
+    new vm.Script(code, { filename: '[eval]' });
+  } catch (error) {
+    return error;
+  }
+  return undefined;
+}
+
+/**
+ * Whether code that does not compile as a script is an ES module, as Node
+ * decides it for `-e` (ShouldRetryAsESM): it has syntax only a module may
+ * contain, or it fails where a top-level `await` would and parses as a module.
+ * Node has V8 parse it as one. The body of a strict async function parses the
+ * same, but for an `import` or `export` in it, which settles it as well.
+ */
+function isModule(error, code) {
+  if (moduleOnly(error)) return true;
+  if (!MAYBE_MODULE.test(error.message)) return false;
+  const inside = scriptError(`(async function() {"use strict";${code}\n})();`);
+  return inside === undefined || moduleOnly(inside);
+}
+
+/**
+ * Node's built-in modules as globals, each loaded when first used, as the code
+ * of `-e` and `-p` has them (addBuiltinLibsToObject): `node -p "os.platform()"`.
+ * One that is a global already (`crypto`, `process`) is left alone, and the code
+ * may declare or assign any of them.
+ */
+function builtinsAsGlobals(require) {
+  for (const name of Module.builtinModules) {
+    if (name.startsWith('_') || name.includes('/') || Object.hasOwn(globalThis, name)) continue;
+    const set = (value) => {
+      delete globalThis[name];
+      globalThis[name] = value;
+    };
+    Object.defineProperty(globalThis, name, { get: () => require(name), set, configurable: true, enumerable: false });
+  }
+}
+
+/**
+ * `node -e code` and `node -p code`, as lib/internal/main/eval_string.js and
+ * lib/internal/process/execution.js run them. Code with the syntax of an ES
+ * module, or under `--input-type=module`, is the module `[eval1]` of the working
+ * directory. Any other is a script in the global scope, where `require`,
+ * `module`, `exports`, `__filename` and `__dirname` are globals; its import()
+ * starts from the working directory, and `-p` prints its value as the child ends.
+ */
+async function evaluate(code, { print, inputType }) {
+  const filename = path.join(process.cwd(), '[eval]');
+  const require = createRequire(filename);
+  builtinsAsGlobals(require);
+  const error = inputType === 'module' ? undefined : scriptError(code);
+  if (inputType === 'module' || (error && inputType !== 'commonjs' && isModule(error, code))) {
+    if (print) throw Object.assign(new Error('--print cannot be used with ESM input'), { code: 'ERR_EVAL_ESM_CANNOT_PRINT' });
+    // There is no such file: Node is given the source where it would read one,
+    // so that what the code imports is found from the working directory.
+    const url = `${pathToFileURL(process.cwd())}/[eval1]`;
+    const hooks = Module.registerHooks({
+      resolve: (specifier, context, next) => (specifier === url ? { url, format: 'module', shortCircuit: true } : next(specifier, context)),
+      load: (target, context, next) => (target === url ? { format: 'module', source: code, shortCircuit: true } : next(target, context)),
+    });
+    try {
+      await import(url);
+    } finally {
+      hooks.deregister();
+    }
+    return;
+  }
+  if (error) throw error;
+  const module = { exports: {}, require, filename, id: '[eval]' };
+  Object.assign(globalThis, { module, exports: module.exports, require, __filename: '[eval]', __dirname: '.' });
+  // A script that names `crypto` gets node:crypto for it, not the Web Crypto
+  // global: Node wraps it in exactly this.
+  let script = code;
+  if (/\bcrypto\b/.test(code)) script = print ? `let crypto=require("node:crypto");{${code}}` : `(crypto=>{{${code}}})(require('node:crypto'))`;
+  // eval, called indirectly, runs a script in the global scope and gives its
+  // value. vm.Script would too, but its import() needs --experimental-vm-modules.
+  const value = inWorkingDirectory('[eval]', 'return (script) => (0, eval)(script);')(`${script}\n//# sourceURL=[eval]`);
+  if (print) process.on('exit', () => console.log(value));
 }
 
 /**
@@ -217,11 +321,5 @@ if (workerData.script !== undefined) {
   if (entry === undefined) await import(pathToFileURL(workerData.script).href);
   else runAsMain(entry);
 } else {
-  const filename = path.join(process.cwd(), '[eval]');
-  const require = createRequire(filename);
-  const module = { exports: {}, require, filename, id: '[eval]' };
-  // eslint-disable-next-line no-new-func
-  const run = new Function('require', 'module', 'exports', '__filename', '__dirname', workerData.print ? `return (${workerData.code}\n)` : workerData.code);
-  const value = await run(require, module, module.exports, filename, process.cwd());
-  if (workerData.print) console.log(value);
+  await evaluate(workerData.code ?? '', workerData);
 }

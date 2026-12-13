@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { installChildProcess } from '../runtime/child-process.mjs';
 import { startNodeWorker, WORKER_FLAGS, WORKER_VALUES } from '../runtime/node-worker.mjs';
@@ -322,6 +323,89 @@ test('node -e without its code exits 9, as Node does', async () => {
   assert.deepEqual(await refused(['-pe']), { code: 9, stdout: '', stderr: 'node: --eval requires an argument\n' });
   // Another option is not the code.
   assert.deepEqual(await refused(['-e', '--no-warnings']), { code: 9, stdout: '', stderr: 'node: -e requires an argument\n' });
+});
+
+/** A project whose modules say which they are: local.cjs, local.mjs and the package `pkg`. */
+function evalProject() {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, 'local.cjs'), 'module.exports = "local.cjs";');
+  fs.writeFileSync(path.join(dir, 'local.mjs'), 'export const local = "local.mjs";');
+  const pkg = path.join(dir, 'node_modules', 'pkg');
+  fs.mkdirSync(pkg, { recursive: true });
+  fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ name: 'pkg', main: 'index.js' }));
+  fs.writeFileSync(path.join(pkg, 'index.js'), 'module.exports = "pkg";');
+  return dir;
+}
+
+// In these too, what is expected is what Node 22 and 24 printed for the same code.
+test('the code of -e that has the syntax of an ES module runs as one, in the working directory', async () => {
+  const dir = evalProject();
+  assert.equal(await printed(dir, '-e', 'import os from "node:os"; console.log(typeof os.platform())'), 'string\n');
+  assert.equal(await printed(dir, '-e', 'export const a = 1; console.log("export ok")'), 'export ok\n');
+  assert.equal(await printed(dir, '-e', 'console.log(typeof import.meta.url)'), 'string\n');
+  assert.equal(await printed(dir, '--input-type=module', '-e', 'console.log(typeof require, typeof import.meta.url)'), 'undefined string\n');
+  assert.equal(await printed(dir, '--input-type', 'module', '-e', 'console.log(typeof require)'), 'undefined\n');
+  // It is the module [eval1] of that directory, which is where what it imports is found.
+  const imports = 'import { local } from "./local.mjs"; import pkg from "pkg"; console.log(local, pkg, import.meta.url, import.meta.dirname)';
+  assert.equal(await printed(dir, '-e', imports), `local.mjs pkg ${pathToFileURL(dir)}/[eval1] ${dir}\n`);
+});
+
+test('an await at the top level makes the code of -e an ES module, where Node finds that it is one', async () => {
+  const dir = evalProject();
+  assert.equal(await printed(dir, '-e', 'const x = await Promise.resolve(42); console.log(x)'), '42\n');
+  assert.equal(await printed(dir, '-e', 'console.log("before"); await new Promise((r) => setTimeout(r, 20)); console.log("after")'), 'before\nafter\n');
+  assert.equal(await printed(dir, '-e', 'const { local } = await import("./local.mjs"); console.log(local, typeof require)'), 'local.mjs undefined\n');
+  // In a call, an array, a condition and a loop, and ahead of an import.
+  const places = 'console.log(await 1, [await 2].length, true ? await 3 : 0); if (await 4) for await (const x of [5]) console.log(x)';
+  assert.equal(await printed(dir, '-e', places), '1 1 3\n5\n');
+  assert.equal(await printed(dir, '-e', 'console.log(await 1); import os from "node:os"; console.log(typeof os.platform)'), '1\nfunction\n');
+  // Where the code is no module, `await` is a name like any other.
+  assert.equal(await printed(dir, '-e', 'const await = 3; console.log(await)'), '3\n');
+  // Code no module may contain is none, and the error is the one the script fails with.
+  const sloppy = await ending(['-e', 'with (Math) console.log(await 1)'], { cwd: dir });
+  assert.equal(sloppy.code, 1);
+  assert.match(sloppy.stderr, /^\[eval\]:1\nwith \(Math\) console\.log\(await 1\)\n {24}\^{5}\n[^]*SyntaxError: missing \) after argument list/);
+});
+
+test('the code of -e and -p that is no module is a script in the global scope', async () => {
+  const dir = evalProject();
+  // -p prints the value of the last statement, once the child is about to end.
+  assert.equal(await printed(dir, '-p', '"a"; "b"'), 'b\n');
+  assert.equal(await printed(dir, '-p', 'const x = 2; x * 3'), '6\n');
+  assert.equal(await printed(dir, '-p', 'setTimeout(() => console.log("later"), 20); "value"'), 'later\nvalue\n');
+  // What it declares is global, and so are require, module, exports, __filename and __dirname.
+  assert.equal(await printed(dir, '-e', 'var a = 1; console.log(globalThis.a, typeof require, __filename, __dirname, this === globalThis)'), '1 function [eval] . true\n');
+  const itself = '[typeof module, typeof exports, module.id, module.filename === require("path").join(process.cwd(), "[eval]"), require.main]';
+  assert.equal(await printed(dir, '-p', itself), "[ 'object', 'object', '[eval]', true, undefined ]\n");
+  assert.equal(await printed(dir, '-e', 'const require = 5; let module = 6; console.log(require, module)'), '5 6\n');
+  // Node's own modules are globals too, there until the code makes the name its own, and `crypto` is node:crypto.
+  assert.equal(await printed(dir, '-p', '[os.platform() === process.platform, typeof fs.readFileSync, typeof crypto.createHash]'), "[ true, 'function', 'function' ]\n");
+  assert.equal(await printed(dir, '-e', 'const os = 1; let fs = 2; path = 3; console.log(os, fs, path)'), '1 2 3\n');
+  // What it requires and imports is found from the working directory.
+  assert.equal(await printed(dir, '-p', 'require("./local.cjs") + " " + require("pkg")'), 'local.cjs pkg\n');
+  assert.equal(await printed(dir, '-e', 'import("./local.mjs").then(({ local }) => console.log(local, typeof require))'), 'local.mjs function\n');
+  assert.equal(await printed(dir, '-e', 'import("pkg").then((m) => console.log(m.default))'), 'pkg\n');
+  assert.equal(await printed(dir, '--input-type=commonjs', '-e', 'console.log(typeof require)'), 'function\n');
+});
+
+test('the code of -e that cannot run ends the child with what stops it', async () => {
+  const dir = evalProject();
+  const stopped = async (...args) => {
+    const { code, stdout, stderr } = await ending(args, { cwd: dir });
+    assert.deepEqual({ code, stdout }, { code: 1, stdout: '' });
+    return stderr;
+  };
+  // A syntax error comes with the line it is in.
+  assert.match(await stopped('-e', 'const a = ;'), /^\[eval\]:1\nconst a = ;\n {10}\^\n[^]*SyntaxError: Unexpected token ';'/);
+  assert.match(await stopped('--input-type=commonjs', '-e', 'import os from "node:os"'), /^\[eval\]:1\nimport os from "node:os"\n\^{6}\n\nSyntaxError: Cannot use import statement outside a module/);
+  assert.match(await stopped('--input-type=commonjs', '-e', 'await 1'), /^\[eval\]:1\nawait 1\n\^{5}\n\nSyntaxError: await is only valid in async functions and the top level bodies of modules/);
+  // A module has no value for -p to print.
+  for (const args of [['-p', 'await 1'], ['-p', 'import os from "node:os"; 1'], ['--input-type=module', '-p', '1']]) {
+    assert.match(await stopped(...args), /--print cannot be used with ESM input/);
+  }
+  assert.match(await stopped('-e', 'throw new Error("boom")'), /Error: boom\n {4}at [^\n]*\[eval\]:1:7/);
+  assert.ok((await stopped('-e', 'import "./nowhere.mjs"')).includes(`Cannot find module '${dir}/nowhere.mjs' imported from ${dir}/[eval1]`));
+  assert.deepEqual(await ending(['-e', 'process.exitCode = 4; console.log("code 4")'], { cwd: dir }), { code: 4, stdout: 'code 4\n', stderr: '' });
 });
 
 test('node children resolve bare relative fs paths against their cwd', async () => {

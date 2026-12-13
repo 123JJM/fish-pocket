@@ -166,6 +166,17 @@ await check('an emulated child', async () => {
   listening.on('message', (reply) => { assert.equal(reply, 2); listening.disconnect(); });
   listening.send(1);
   assert.equal(await ending(listening), 0);
+  // The code of -e is a script in the global scope, or an ES module when it has the
+  // syntax of one. worker-main.mjs runs the first from a module compiled as the file
+  // `<cwd>/[eval]`, which Node does not document, and hands Node the source of the
+  // second through module.registerHooks. Both find what the code imports from its directory.
+  fs.writeFileSync(`${H}/t/local.mjs`, 'export const local = "local.mjs";');
+  assert.equal((await run('node -p "var a = 1; [globalThis.a, typeof require, typeof os.homedir, __filename].join()"')).out.trim(), '1,function,function,[eval]');
+  assert.equal((await run(`node -e "import('./local.mjs').then(({ local }) => console.log(local))"`)).out.trim(), 'local.mjs');
+  assert.equal((await run(`node -e "import { local } from './local.mjs'; console.log(local, await 1, import.meta.url)"`)).out.trim(), `local.mjs 1 file://${H}/t/[eval1]`);
+  const syntax = await run('node -e "const a = ;"');
+  assert.equal(syntax.code, 1);
+  assert.ok(syntax.out.startsWith('[eval]:1\nconst a = ;\n'), syntax.out);
   // Its preloads run before it, found from its directory, which is not this thread's.
   // worker-main.mjs gets --require from Module._preloadModules and --import from a
   // module compiled as the file `<cwd>/`, and Node documents neither.
