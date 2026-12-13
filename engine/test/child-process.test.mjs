@@ -1182,3 +1182,162 @@ test('a node child in a shell script has written all its output when the script 
     assert.equal(Number(stdout), count, script);
   }
 });
+
+// exec, execFile and the synchronous three hold what they collect of a child's output
+// to maxBuffer, 1 MB unless the caller says otherwise: a tool written for Node counts
+// on a child that prints without end being stopped. What each of these expects is what
+// Node 22 and 24 gave for the same call.
+const NODE = process.execPath;
+const MB = 1024 * 1024;
+/** A program that prints `count` lines of 1000 characters, to stdout (`log`) or stderr (`error`). */
+const printing = (to, count, text = 'x') => `for (let i = 0; i < ${count}; i++) console.${to}(${JSON.stringify(text)}.repeat(999));`;
+/** What execFile or exec gives its callback, and the child as it is then. */
+const called = (run, ...args) => new Promise((resolve) => {
+  const child = run(...args, (error, stdout, stderr) => resolve({ error, stdout, stderr, child }));
+});
+/** The synchronous ones keep the read that passed the limit, and a pipe is read 64 KB at a time. */
+const pastBy = (length, limit) => length > limit && length <= limit + 65536;
+
+test('execFile and exec stop a child whose stdout or stderr passes maxBuffer, as Node does', async () => {
+  const flood = printing('log', 3000);
+  const out = await called(cp.execFile, NODE, ['-e', flood]);
+  assert.equal(out.error.name, 'RangeError');
+  assert.equal(out.error.message, 'stdout maxBuffer length exceeded');
+  assert.deepEqual({ ...out.error }, { code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER', cmd: `${NODE} -e ${flood}` });
+  assert.deepEqual([out.stdout.length, out.stderr], [MB, '']);
+  assert.deepEqual([out.child.killed, out.child.exitCode, out.child.signalCode], [true, null, 'SIGTERM']);
+  // Each stream has the limit to itself.
+  const err = await called(cp.execFile, NODE, ['-e', printing('error', 3000)]);
+  assert.equal(err.error.message, 'stderr maxBuffer length exceeded');
+  assert.deepEqual([err.stdout, err.stderr.length], ['', MB]);
+  const both = await called(cp.execFile, NODE, ['-e', `${printing('log', 150)} ${printing('error', 150)}`], { maxBuffer: 200000 });
+  assert.deepEqual([both.error, both.stdout.length, both.stderr.length], [null, 150000, 150000]);
+  // The limit itself is not past it, one byte more is.
+  const full = await called(cp.execFile, NODE, ['-e', `process.stdout.write("x".repeat(${MB}))`]);
+  assert.deepEqual([full.error, full.stdout.length], [null, MB]);
+  const over = await called(cp.execFile, NODE, ['-e', `process.stdout.write("x".repeat(${MB + 1}))`]);
+  assert.deepEqual([over.error?.code, over.stdout.length], ['ERR_CHILD_PROCESS_STDIO_MAXBUFFER', MB]);
+  // The caller's own limit, in bytes of a buffer, and the signal it asks for.
+  const bytes = await called(cp.execFile, NODE, ['-e', flood], { maxBuffer: 200000, encoding: 'buffer', killSignal: 'SIGKILL' });
+  assert.deepEqual([bytes.error?.code, Buffer.isBuffer(bytes.stdout), bytes.stdout.length, bytes.child.signalCode], ['ERR_CHILD_PROCESS_STDIO_MAXBUFFER', true, 200000, 'SIGKILL']);
+  // No limit: Infinity, or a maxBuffer that is there and undefined.
+  for (const maxBuffer of [Infinity, undefined]) {
+    const all = await called(cp.execFile, NODE, ['-e', flood], { maxBuffer });
+    assert.deepEqual([all.error, all.stdout.length], [null, 3000000], String(maxBuffer));
+  }
+  // A limit of nothing lets no output through, and a child without output passes.
+  const none = await called(cp.execFile, NODE, ['-e', 'console.log("a")'], { maxBuffer: 0 });
+  assert.deepEqual([none.error?.code, none.stdout], ['ERR_CHILD_PROCESS_STDIO_MAXBUFFER', '']);
+  assert.equal((await called(cp.execFile, NODE, ['-e', '1'], { maxBuffer: 0 })).error, null);
+  // Text is counted in bytes and cut in characters: none is broken, and more bytes than the limit can come back.
+  const wide = await called(cp.execFile, NODE, ['-e', printing('log', 300, '中')], { maxBuffer: 200000 });
+  assert.equal(wide.error?.code, 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER');
+  assert.match(wide.stdout, /^[中\n]+$/);
+  assert.ok(Buffer.byteLength(wide.stdout) >= 200000 && wide.stdout.length < 300000, `${wide.stdout.length} characters`);
+  // The promise has what was read on its error, which the callback is given beside it.
+  await assert.rejects(execFile(NODE, ['-e', flood], { maxBuffer: 200000 }), (error) => {
+    assert.deepEqual(Object.keys(error).sort(), ['cmd', 'code', 'stderr', 'stdout']);
+    assert.deepEqual([error.code, error.stdout.length, error.stderr], ['ERR_CHILD_PROCESS_STDIO_MAXBUFFER', 200000, '']);
+    return true;
+  });
+  const failed = await called(cp.execFile, NODE, ['-e', 'console.log("out"); console.error("err"); process.exit(3)']);
+  assert.deepEqual(Object.keys(failed.error), ['code', 'killed', 'signal', 'cmd']);
+  assert.deepEqual([failed.error.code, failed.stdout, failed.stderr], [3, 'out\n', 'err\n']);
+  // exec: the same, of the command a shell runs.
+  const command = `"${NODE}" -e '${printing('error', 3000)}'`;
+  const shell = await called(cp.exec, command, { maxBuffer: 200000 });
+  assert.equal(shell.error.message, 'stderr maxBuffer length exceeded');
+  assert.deepEqual({ ...shell.error }, { code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER', cmd: command });
+  assert.deepEqual([shell.stdout, shell.stderr.length, shell.child.signalCode], ['', 200000, 'SIGTERM']);
+});
+
+test('a maxBuffer that is no size is refused before anything runs, as Node refuses it', () => {
+  for (const [value, shown] of [[-1, '-1'], ['10', "'10'"], [NaN, 'NaN']]) {
+    const refused = { name: 'RangeError', code: 'ERR_OUT_OF_RANGE', message: `The value of "options.maxBuffer" is out of range. It must be a positive number. Received ${shown}` };
+    assert.throws(() => cp.execFile(NODE, ['-e', '1'], { maxBuffer: value }, () => {}), refused);
+    assert.throws(() => cp.exec('true', { maxBuffer: value }, () => {}), refused);
+    assert.throws(() => cp.spawnSync(NODE, ['-e', '1'], { maxBuffer: value }), refused);
+    assert.throws(() => cp.execFileSync(NODE, ['-e', '1'], { maxBuffer: value }), refused);
+    assert.throws(() => cp.execSync('true', { maxBuffer: value }), refused);
+  }
+  assert.equal(cp.spawnSync(NODE, ['-e', '1'], { maxBuffer: 1.5 }).status, 0);
+});
+
+test('spawnSync ends a child whose piped output passes maxBuffer with ENOBUFS, as Node does', () => {
+  const flood = printing('log', 3000);
+  const out = cp.spawnSync(NODE, ['-e', flood]);
+  assert.equal(out.error.message, `spawnSync ${NODE} ENOBUFS`);
+  assert.deepEqual({ ...out.error }, { errno: -os.constants.errno.ENOBUFS, code: 'ENOBUFS', syscall: `spawnSync ${NODE}`, path: NODE, spawnargs: ['-e', flood] });
+  assert.deepEqual([out.status, out.signal], [null, 'SIGTERM']);
+  assert.ok(pastBy(out.stdout.length, MB), `${out.stdout.length} bytes`);
+  // One write of the child's is read in pieces too: what comes back is not all of it.
+  const once = cp.spawnSync(NODE, ['-e', 'process.stdout.write("x".repeat(3000000))']);
+  assert.equal(once.error?.code, 'ENOBUFS');
+  assert.ok(pastBy(once.stdout.length, MB), `${once.stdout.length} bytes`);
+  const own = cp.spawnSync(NODE, ['-e', flood], { maxBuffer: 200000, killSignal: 'SIGKILL', encoding: 'utf8' });
+  assert.deepEqual([own.error?.code, own.signal, typeof own.stdout], ['ENOBUFS', 'SIGKILL', 'string']);
+  assert.ok(pastBy(own.stdout.length, 200000), `${own.stdout.length} characters`);
+  // One limit for stdout and stderr together: ten bytes are within ten, the eleventh is past it.
+  const ten = 'process.stdout.write("aaaaa"); process.stderr.write("bbbbb");';
+  const within = cp.spawnSync(NODE, ['-e', ten], { maxBuffer: 10, encoding: 'utf8' });
+  assert.deepEqual([within.error, within.status, within.stdout, within.stderr], [undefined, 0, 'aaaaa', 'bbbbb']);
+  const eleventh = cp.spawnSync(NODE, ['-e', `${ten} setTimeout(() => process.stdout.write("c"), 300); setTimeout(() => {}, 5000);`], { maxBuffer: 10, encoding: 'utf8' });
+  assert.deepEqual([eleventh.error?.code, eleventh.status, eleventh.signal, eleventh.stdout, eleventh.stderr], ['ENOBUFS', null, 'SIGTERM', 'aaaaac', 'bbbbb']);
+  const halves = cp.spawnSync(NODE, ['-e', `${printing('log', 600)} ${printing('error', 600)}`]);
+  assert.equal(halves.error?.code, 'ENOBUFS');
+  assert.ok(pastBy(halves.stdout.length + halves.stderr.length, MB), `${halves.stdout.length} and ${halves.stderr.length} bytes`);
+  // What the caller does not read is not counted: thrown away, or sent to a descriptor.
+  const dropped = cp.spawnSync(NODE, ['-e', printing('error', 3000)], { stdio: ['pipe', 'pipe', 'ignore'] });
+  assert.deepEqual([dropped.error, dropped.status], [undefined, 0]);
+  const log = path.join(tmp(), 'err.log');
+  const fd = fs.openSync(log, 'w');
+  try {
+    const sent = cp.spawnSync(NODE, ['-e', printing('error', 3000)], { stdio: ['pipe', 'pipe', fd] });
+    assert.deepEqual([sent.error, sent.status], [undefined, 0]);
+  } finally {
+    fs.closeSync(fd);
+  }
+  assert.equal(fs.statSync(log).size, 3000000);
+  // No limit: Infinity, and here 0 as well.
+  for (const maxBuffer of [Infinity, 0]) {
+    const all = cp.spawnSync(NODE, ['-e', flood], { maxBuffer });
+    assert.deepEqual([all.error, all.status, all.stdout.length], [undefined, 0, 3000000], String(maxBuffer));
+  }
+  // Through a shell the error names the shell, as it does when the time is up.
+  const command = `"${NODE}" -e '${flood}'`;
+  const shell = cp.spawnSync(command, { shell: true });
+  assert.equal(shell.error.message, 'spawnSync /bin/sh ENOBUFS');
+  assert.deepEqual({ ...shell.error }, { errno: -os.constants.errno.ENOBUFS, code: 'ENOBUFS', syscall: 'spawnSync /bin/sh', path: '/bin/sh', spawnargs: ['-c', command] });
+  assert.equal(cp.spawnSync(command, { shell: '/bin/bash' }).error.message, 'spawnSync /bin/bash ENOBUFS');
+  const slow = cp.spawnSync('sleep 5', { shell: true, timeout: 200 });
+  assert.equal(slow.error.message, 'spawnSync /bin/sh ETIMEDOUT');
+  assert.deepEqual({ ...slow.error }, { errno: -os.constants.errno.ETIMEDOUT, code: 'ETIMEDOUT', syscall: 'spawnSync /bin/sh', path: '/bin/sh', spawnargs: ['-c', 'sleep 5'] });
+});
+
+test('execFileSync and execSync throw that error with what was read, and count stderr unless the caller sends it elsewhere', () => {
+  const thrown = (run) => { try { run(); } catch (error) { return error; } return undefined; };
+  const out = thrown(() => cp.execFileSync(NODE, ['-e', printing('log', 3000)]));
+  assert.equal(out.message, `spawnSync ${NODE} ENOBUFS`);
+  assert.deepEqual(Object.keys(out).sort(), ['code', 'errno', 'error', 'output', 'path', 'pid', 'signal', 'spawnargs', 'status', 'stderr', 'stdout', 'syscall']);
+  assert.equal(out.error, out);
+  assert.deepEqual([out.code, out.status, out.signal], ['ENOBUFS', null, 'SIGTERM']);
+  assert.ok(pastBy(out.stdout.length, MB), `${out.stdout.length} bytes`);
+  // Given no stdio, they read stderr as they read stdout, and show it on our stderr afterwards.
+  const shown = [];
+  const { write } = process.stderr;
+  process.stderr.write = (chunk) => { shown.push(Buffer.from(chunk)); return true; };
+  let err;
+  try {
+    err = thrown(() => cp.execFileSync(NODE, ['-e', printing('error', 3000)], { maxBuffer: 200000 }));
+  } finally {
+    process.stderr.write = write;
+  }
+  assert.equal(err?.code, 'ENOBUFS');
+  assert.ok(pastBy(err.stderr.length, 200000), `${err.stderr.length} bytes`);
+  assert.equal(Buffer.concat(shown).length, err.stderr.length);
+  assert.equal(cp.execFileSync(NODE, ['-e', printing('error', 3000)], { stdio: ['pipe', 'pipe', 'ignore'] }).length, 0);
+  // execSync: the same, of the command a shell runs.
+  const command = `"${NODE}" -e '${printing('log', 3000)}'`;
+  assert.equal(thrown(() => cp.execSync(command, { stdio: 'pipe' }))?.message, 'spawnSync /bin/sh ENOBUFS');
+  assert.equal(cp.execSync(command, { maxBuffer: Infinity, stdio: 'pipe' }).length, 3000000);
+});

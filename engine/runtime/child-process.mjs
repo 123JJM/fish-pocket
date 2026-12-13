@@ -360,28 +360,66 @@ function readStdin(stream) {
   });
 }
 
+/** What exec, execFile and the synchronous three collect of a child's output, unless the caller says: Node's 1 MB. */
+const DEFAULT_MAX_BUFFER = 1024 * 1024;
+
+/** Node's check of a `maxBuffer`, and its error (validateMaxBuffer). */
+function checkMaxBuffer(maxBuffer) {
+  if (maxBuffer == null || (typeof maxBuffer === 'number' && maxBuffer >= 0)) return;
+  throw Object.assign(new RangeError(`The value of "options.maxBuffer" is out of range. It must be a positive number. Received ${util.inspect(maxBuffer)}`), { code: 'ERR_OUT_OF_RANGE' });
+}
+
+/**
+ * execFile(), collecting the child's output as Node does (lib/child_process.js):
+ * stdout and stderr each up to `maxBuffer`, decoded as it comes and counted in
+ * bytes. The chunk that passes the limit is cut where the count says, in
+ * characters when it is text, the child is killed, and the callback gets what
+ * was read with ERR_CHILD_PROCESS_STDIO_MAXBUFFER.
+ */
 function execFile(file, args, options, callback) {
   if (typeof args === 'function') { callback = args; args = []; options = {}; }
   else if (!Array.isArray(args)) { callback = options; options = args; args = []; }
   if (typeof options === 'function') { callback = options; options = {}; }
-  options = { encoding: 'utf8', ...options };
+  options = { encoding: 'utf8', maxBuffer: DEFAULT_MAX_BUFFER, ...options };
+  checkMaxBuffer(options.maxBuffer);
   const child = spawn(file, args, options);
-  const out = [];
-  const err = [];
-  child.stdout?.on('data', (c) => out.push(Buffer.from(c)));
-  child.stderr?.on('data', (c) => err.push(Buffer.from(c)));
-  const decode = (parts) => (options.encoding === 'buffer' ? Buffer.concat(parts) : Buffer.concat(parts).toString(options.encoding));
+  const encoding = options.encoding !== 'buffer' && Buffer.isEncoding(options.encoding) ? options.encoding : null;
+  let past;
+  /** Collect `child[name]`; the result gives what was read. */
+  const collect = (name) => {
+    const stream = child[name];
+    const parts = [];
+    let length = 0;
+    if (encoding) stream?.setEncoding(encoding);
+    stream?.on('data', (chunk) => {
+      const text = stream.readableEncoding;
+      const size = text ? Buffer.byteLength(chunk, text) : chunk.length;
+      length += size;
+      // Nothing is past Infinity, nor past a maxBuffer that is there and undefined.
+      if (!(length > options.maxBuffer)) { parts.push(chunk); return; }
+      const room = options.maxBuffer - (length - size);
+      parts.push(text ? chunk.slice(0, room) : chunk.subarray(0, room));
+      past = Object.assign(new RangeError(`${name} maxBuffer length exceeded`), { code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' });
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+      child.kill(options.killSignal ?? 'SIGTERM');
+    });
+    return () => (encoding || stream?.readableEncoding ? parts.join('') : Buffer.concat(parts));
+  };
+  const out = collect('stdout');
+  const err = collect('stderr');
   let timer;
   if (options.timeout > 0) timer = setTimeout(() => child.kill(options.killSignal ?? 'SIGTERM'), options.timeout);
   const settle = (error, code, signal) => {
     clearTimeout(timer);
-    const stdout = decode(out);
-    const stderr = decode(err);
+    const stdout = out();
+    const stderr = err();
     const cmd = [file, ...args].join(' ');
+    error ??= past;
     if (!error && (code !== 0 || signal)) {
-      error = Object.assign(new Error(`Command failed: ${cmd}\n${stderr}`), { code, killed: child.killed, signal, cmd });
+      error = Object.assign(new Error(`Command failed: ${cmd}\n${stderr}`), { code, killed: child.killed, signal });
     }
-    if (error) Object.assign(error, { stdout, stderr });
+    if (error) error.cmd = cmd;
     callback?.(error ?? null, stdout, stderr);
   };
   child.once('error', (error) => settle(error, error.errno, null));
@@ -399,7 +437,7 @@ for (const fn of [execFile, exec]) {
     value: (...args) => {
       let child;
       const promise = new Promise((resolve, reject) => {
-        child = fn(...args, (error, stdout, stderr) => (error ? reject(error) : resolve({ stdout, stderr })));
+        child = fn(...args, (error, stdout, stderr) => (error ? reject(Object.assign(error, { stdout, stderr })) : resolve({ stdout, stderr })));
       });
       promise.child = child;
       return promise;
@@ -423,13 +461,21 @@ function syncHelper() {
   return helper;
 }
 
-const DEFAULT_MAX_BUFFER = 1024 * 1024;
-
-/** spawnSync(): run the emulated spawn on the helper thread and block until it settles. */
+/**
+ * spawnSync(): run the emulated spawn on the helper thread and block until it
+ * settles. The helper holds what the caller reads of stdout and stderr to
+ * `maxBuffer`, the two together, as Node's spawnSync does; 0, null and a
+ * maxBuffer that is there and undefined are no limit there.
+ */
 function spawnSync(file, args, options) {
   if (!Array.isArray(args)) { options = args; args = []; }
-  options = { ...options };
-  const { input, timeout = 0, killSignal = 'SIGTERM', maxBuffer = DEFAULT_MAX_BUFFER, encoding = 'buffer' } = options;
+  options = { maxBuffer: DEFAULT_MAX_BUFFER, ...options };
+  checkMaxBuffer(options.maxBuffer);
+  const { input, timeout = 0, killSignal = 'SIGTERM', maxBuffer, encoding = 'buffer' } = options;
+  const stdio = normalizeStdio(options.stdio);
+  // What Node's errors call the command: run by a shell, the shell and its `-c`.
+  const shell = options.shell ? (typeof options.shell === 'string' ? options.shell : '/bin/sh') : undefined;
+  const named = shell ? { file: shell, args: ['-c', [file, ...args].join(' ')] } : { file: String(file), args: args.map(String) };
   const request = {
     file: String(file),
     args: args.map(String),
@@ -440,6 +486,9 @@ function spawnSync(file, args, options) {
     },
     input: input === undefined ? undefined : typeof input === 'string' ? Buffer.from(input, options.encoding && options.encoding !== 'buffer' ? options.encoding : 'utf8') : Buffer.from(input),
     timeout, killSignal, maxBuffer,
+    name: named.file,
+    // Of stdout and stderr: what the caller reads, what is written elsewhere once the command is done, what nobody gets.
+    kept: [1, 2].map((i) => (stdio[i] === 'pipe' ? 'read' : stdio[i] === 'ignore' ? 'dropped' : 'passed')),
   };
   const flag = new Int32Array(new SharedArrayBuffer(4));
   const { port1, port2 } = new MessageChannel();
@@ -452,7 +501,6 @@ function spawnSync(file, args, options) {
   const stderr = decode(result.stderr);
   // Output not piped back goes out once the command has finished: to our own
   // stream, or to the caller's descriptor, still open since the caller was blocked.
-  const stdio = normalizeStdio(options.stdio);
   trace(`sync ${described(file, args, stdio)} status=${result.status} out=${result.stdout.length}B err=${result.stderr.length}B`);
   for (const [i, data] of [[1, result.stdout], [2, result.stderr]]) {
     if (stdio[i].std) ourStream(stdio[i].std).write(data);
@@ -467,7 +515,7 @@ function spawnSync(file, args, options) {
     signal: result.signal,
   };
   if (result.error) {
-    out.error = Object.assign(new Error(result.error.message), result.error, { spawnargs: request.args });
+    out.error = Object.assign(new Error(result.error.message), result.error, { spawnargs: named.args });
   }
   return out;
 }
@@ -475,10 +523,11 @@ function spawnSync(file, args, options) {
 /** execFileSync(): stdout on success, or a thrown error carrying status/stdout/stderr — as Node does. */
 function execFileSync(file, args, options) {
   if (!Array.isArray(args)) { options = args; args = []; }
-  // Node defaults stderr to the parent's stderr for the exec*Sync family.
-  const stdio = options?.stdio ?? ['pipe', 'pipe', 'inherit'];
-  const result = spawnSync(file, args, { ...options, stdio });
-  if (result.error) throw Object.assign(result.error, { status: result.status, signal: result.signal, stdout: result.stdout, stderr: result.stderr, output: result.output });
+  // As Node: given no stdio, stderr is read like stdout, counted with it against
+  // maxBuffer, and shown on our own stderr once the command is done.
+  const result = spawnSync(file, args, options);
+  if (!options?.stdio && result.stderr) process.stderr.write(result.stderr);
+  if (result.error) throw Object.assign(result.error, result);
   if (result.status !== 0 || result.signal) {
     const command = [file, ...args].join(' ');
     const stderr = Buffer.isBuffer(result.stderr) ? result.stderr.toString() : result.stderr;

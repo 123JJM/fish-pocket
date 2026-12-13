@@ -207,6 +207,17 @@ await check('an emulated child', async () => {
   });
   assert.equal(grown.code, 1);
   assert.match(grown.stderr, /ERR_WORKER_OUT_OF_MEMORY/);
+  // exec, execFile and the synchronous ones stop a child whose output passes maxBuffer,
+  // 1 MB when the caller names none, as Node does: the child's thread is ended while it
+  // prints, and the caller has what was read. One still there after 10 s is killed.
+  const flood = "for (let i = 0; i < 3000; i++) console.log('x'.repeat(999))";
+  const cut = await new Promise((resolve) => {
+    childProcess.execFile('node', ['-e', flood], { cwd: `${H}/t`, timeout: 10000 }, (error, stdout) => resolve({ code: error?.code, length: stdout.length }));
+  });
+  assert.deepEqual(cut, { code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER', length: 1048576 });
+  const cutSync = childProcess.spawnSync('node', ['-e', flood], { cwd: `${H}/t`, timeout: 10000 });
+  assert.deepEqual([cutSync.error?.code, cutSync.status, cutSync.signal], ['ENOBUFS', null, 'SIGTERM']);
+  assert.ok(cutSync.stdout.length > 1048576 && cutSync.stdout.length <= 1048576 + 65536, `${cutSync.stdout.length} bytes`);
   // The code of -e is a script in the global scope, or an ES module when it has the
   // syntax of one. worker-main.mjs runs the first from a module compiled as the file
   // `<cwd>/[eval]`, which Node does not document, and hands Node the source of the
