@@ -152,6 +152,14 @@ struct RootView: View {
         }
         if case .app(let id) = request.link {
             MiniAppPresenter.open(id)
+        } else if case .share(let id) = request.link, MiniAppTransfer.available,
+                  ShareInbox.target(of: id) == .miniApp, let shared = ShareInbox.take(id) {
+            // Mini App files to import need no engine and no main view either: a Mini App open full
+            // screen holds the main view's links until it closes.
+            Task {
+                await MiniAppTransfer.importAndOpen(shared.files, model: MiniAppPresenter.model)
+                try? FileManager.default.removeItem(at: shared.folder)
+            }
         } else {
             link = request
         }

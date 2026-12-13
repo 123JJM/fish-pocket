@@ -5,7 +5,9 @@ import SwiftUI
 /// share or download one. Nothing loads before they agree; once agreed, never asked again.
 ///
 /// It says so because a Mini App is not a mini program of a platform that hands them out, and
-/// nobody looking at the app should take it for one.
+/// nobody looking at the app should take it for one. The international edition can export one to a
+/// file and import one (MiniAppTransfer.swift), still with nothing published or downloaded through
+/// Fish Pocket, and its second point says that instead; the mainland edition's stays as it is.
 @MainActor @Observable
 final class MiniAppNotice {
     static let shared = MiniAppNotice()
@@ -37,7 +39,11 @@ struct MiniAppNoticeView: View {
                         .accessibilityAddTraits(.isHeader)
                     VStack(alignment: .leading, spacing: 18) {
                         point("iphone", "Mini App 是你让 Agent 在这台手机上做的小工具，文件存在本机，也在本机运行。自带的示例同样是拷进你手机里、在本机运行的。")
-                        point("person.crop.circle.badge.xmark", "Fish Pocket 不提供 Mini App 的发布、分享和下载，Mini App 不能分发给别人使用。")
+                        if MiniAppTransfer.available {
+                            point("person.crop.circle.badge.xmark", "Fish Pocket 不提供 Mini App 的在线发布和下载。你可以把 Mini App 导出成文件自己发给别人；从文件导入的 Mini App 先在受限模式下运行，不能调用 Agent 和手机的本机能力。")
+                        } else {
+                            point("person.crop.circle.badge.xmark", "Fish Pocket 不提供 Mini App 的发布、分享和下载，Mini App 不能分发给别人使用。")
+                        }
                         point("checkmark.shield", "Mini App 的内容和功能由 Agent 按你的要求生成，使用前请自己确认。")
                     }
                 }

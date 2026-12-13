@@ -70,7 +70,7 @@ final class MiniAppServer: NSObject, WKURLSchemeHandler {
 
     private func respond(to url: URL) -> Response {
         guard let host = url.host(), MiniApp.validId(host), appId == nil || host == appId else { return .notFound }
-        let source = MiniAppStore.root.appending(path: host, directoryHint: .isDirectory).resolvingSymlinksInPath().standardizedFileURL
+        let source = MiniAppStore.folder(of: host).resolvingSymlinksInPath().standardizedFileURL
         // The user's: the published copy. Without one (it is made before opening), the working copy.
         let published = appId == nil ? nil : MiniAppPublisher.served(source)?.resolvingSymlinksInPath().standardizedFileURL
         let folder = published ?? source
@@ -203,7 +203,7 @@ final class MiniAppServer: NSObject, WKURLSchemeHandler {
     /// The import map, the error reporter and the SDK (`window.fishpocket`), first thing in
     /// `<head>`: an import map must come before any module script, and the SDK before the app's own.
     private func inject(_ html: String, host: String) -> String {
-        let app = MiniApp.load(MiniAppStore.root.appending(path: host, directoryHint: .isDirectory))
+        let app = MiniApp.load(MiniAppStore.folder(of: host))
         let boot = MiniAppSDK.boot(for: app, context: appId == nil ? .preview : .page).replacingOccurrences(of: "</", with: "<\\/")
         return Self.inject(html, sdk: "<script>window.__fishpocketBoot=\(boot);\n\(MiniAppSDK.script)</script>")
     }
