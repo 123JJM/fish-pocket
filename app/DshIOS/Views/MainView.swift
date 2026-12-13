@@ -96,6 +96,9 @@ struct MainView: View {
     @State private var misplacedPrompt: MisplacedPrompt?
     /// What the user agreed to move, sent once the ask has gone.
     @State private var misplacedAgreed: [String]?
+    /// The engine connection the recovery report was last looked for on: each engine that comes up
+    /// has a new `AppModel`. Nil until the first, whose report the announcement queue takes.
+    @State private var reportConnection: ObjectIdentifier?
     /// It was shown: no update toast on top of it this time.
     @State private var newsShown = false
     @State private var globalEdition = false
@@ -106,8 +109,9 @@ struct MainView: View {
     @State private var placeRestored: Bool
     /// The launch's blank conversation (`launched`) is not made yet: the engine restarting as it was
     /// asked for (the first launch of an update installs its plugins and restarts twice) cut the
-    /// request, and it is asked for again once the engine is back.
-    @State private var launchConversationOwed = false
+    /// request, and it is asked for again once the engine is back. Nil until the list is read: an
+    /// unread list is empty whether or not there are conversations.
+    @State private var launchConversationOwed: Bool?
 
     /// A `fishpocket://` link this window received (`RootView`), until it is followed.
     @Binding private var link: LinkRequest?
@@ -226,10 +230,12 @@ struct MainView: View {
     @State private var openSessionBox = OpenSessionAction.Box()
     private var layoutWidth: UserInterfaceSizeClass? { settledWidth ?? sizeClass }
 
-    /// Announcements are made once, so never under a sheet.
+    /// Announcements are made once, so never under a sheet, nor over the recovery report: a sheet
+    /// raised while that alert was up (session folders found misplaced on the launch that told of
+    /// an earlier move) took the alert down and did not show itself.
     private var canAnnounce: Bool {
         scenePhase == .active && onboarding == nil && sheet == nil && whatsNew == nil && !globalEdition
-            && !app.fishPocket.phonePrompt && appNotice == nil && misplacedPrompt == nil
+            && !app.fishPocket.phonePrompt && appNotice == nil && misplacedPrompt == nil && recovered == nil
     }
 
     /// The report's title: moving sessions aside is done on an engine that was up.
@@ -394,7 +400,8 @@ struct MainView: View {
                 botPath = old
             }
         }
-        .task(id: app.workspaces.map(\.id)) { launched() }
+        // Again once the list is read: the workspaces can come first (`AppModel.sessionListRead`).
+        .task(id: LaunchInputs(workspaces: app.workspaces.map(\.id), listRead: app.sessionListRead)) { launched() }
         .onChange(of: place) { _, place in
             if placeRestored, let place { UserDefaults.standard.set(place, forKey: Self.placeKey) }
         }
@@ -546,23 +553,28 @@ struct MainView: View {
         #endif
     }
 
-    /// The workspaces are known, and with them which sessions there are: back to the page the
-    /// app was last on, or a blank conversation.
+    /// The workspaces are known: back to the page the app was last on; and once the list is read,
+    /// which sessions there are: a blank conversation for someone with none.
     private func launched() {
         guard !app.workspaces.isEmpty else { return }
         if !placeRestored {
             placeRestored = true
             restorePlace()
-            // On the tab bar someone with no conversation yet has nothing to see in the list: the
-            // new conversation page is where they start. Back from it is the (empty) list.
+            LaunchTrace.log("launch place: \(selection.map { "session \($0)" } ?? (botOpen ? "bots" : "sessions list"))")
+        }
+        // Someone with no conversation yet has nothing to see in the list: the new conversation
+        // page is where they start. Back from it is the (empty) list. Not judged from a list not
+        // read yet: misplaced session folders keep it empty, and the engine restarted to move them
+        // aside sends its workspaces before its list.
+        if launchConversationOwed == nil, app.sessionListRead {
             launchConversationOwed = selection == nil && tab == .sessions && !hasConversations
-            LaunchTrace.log("launch place: \(selection.map { "session \($0)" } ?? (botOpen ? "bots" : "sessions list")), new conversation owed: \(launchConversationOwed)")
+            LaunchTrace.log("new conversation owed: \(launchConversationOwed == true)")
         }
         // Asked for again with each engine that comes up (a new `AppModel`, so new workspaces here)
         // until it is made, while the list is still where they are; quietly: the failure is the
         // restart's, not theirs. Not while one is being made: it is shown when it is, and this one
         // would only follow it.
-        if launchConversationOwed, !app.startingSession {
+        if launchConversationOwed == true, app.sessionListRead, !app.startingSession {
             if selection == nil, tab == .sessions, !hasConversations { newConversation(in: workspace, quietly: true) }
             else { launchConversationOwed = false }
         }
@@ -794,8 +806,16 @@ struct MainView: View {
         }
         // A step asked for while the engine runs (moving misplaced sessions aside) is told once
         // the engine it restarted is connected; the first connection's report the queue above takes.
-        .task(id: app.generation) {
-            guard app.generation > 1, canAnnounce, let actions = NodeEngine.shared.takeRecoveryReport() else { return }
+        // The restarted engine is a new `AppModel`, whose `generation` counts from 1 again.
+        .task(id: ObjectIdentifier(app)) {
+            let first = reportConnection == nil
+            reportConnection = ObjectIdentifier(app)
+            guard !first else { return }
+            // The new engine puts back the place last open (`launched`) as it connects, in this
+            // same update. On iOS 18 an alert raised with that push drops it: the path held the
+            // conversation, the list stayed on screen, and 新会话 then did nothing. Told a moment on.
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled, canAnnounce, let actions = NodeEngine.shared.takeRecoveryReport() else { return }
             recovered = actions
         }
         .sheet(item: $misplacedPrompt, onDismiss: {
@@ -2085,6 +2105,12 @@ private struct DetailPath<Route: Hashable, Content: View>: View {
 private struct NarrowedStacks {
     var sessions = false
     var bots = false
+}
+
+/// What the launch waits on (`MainView.launched`): the workspaces, and whether the list is read.
+private struct LaunchInputs: Equatable {
+    let workspaces: [String]
+    let listRead: Bool
 }
 
 /// A split view's list as the workbench beside the conversation borrows its room (`WorkbenchRoom`).
