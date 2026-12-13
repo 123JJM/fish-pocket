@@ -15,6 +15,9 @@ struct BotInfo: Identifiable, Hashable {
     /// Every Session of its own chat: the current part and the earlier ones. Parts a Bot opened
     /// while busy (ds-bot before 0.4) are earlier parts since ds-bot folded them in.
     var chatSessions: [String] { ([sessionId] + parts).filter { !$0.isEmpty } }
+    /// The current part was started clean (no handoff): its earlier parts are not drawn above
+    /// it but opened from the chat's menu, as ds-bot's web does (`followsCleanPart`).
+    var followsCleanPart: Bool { BotInfo.followsCleanPart(parts: parts, clean: json["cleanParts"]) }
     var colorKey: String? { json["color"].string }
     /// Holds its greeting until the user picks a model (web: the model picker).
     var waiting: Bool { json["waiting"].bool ?? false }
@@ -60,6 +63,13 @@ struct BotInfo: Identifiable, Hashable {
         guard let ms = value.double, ms > 0 else { return nil }
         return Date(timeIntervalSince1970: ms / 1000)
     }
+
+    /// ds-bot lists in `cleanParts` the earlier parts a clean part followed; the current part
+    /// is one when the part before it is listed.
+    static func followsCleanPart(parts: [String], clean: JSON) -> Bool {
+        guard let last = parts.last else { return false }
+        return clean.array.contains { $0.string == last }
+    }
 }
 
 /// One group chat.
@@ -102,6 +112,10 @@ struct RoomInfo: Identifiable, Hashable {
     var sessionId: String { json["sessionId"].string ?? "" }
     /// Every Session the group runs: its own earlier parts and the members' hidden ones.
     var sessions: [String] { json["parts"].array.compactMap(\.string) + json["ownParts"].array.compactMap(\.string) }
+    /// Earlier parts of the group's own Session.
+    var ownParts: [String] { json["ownParts"].array.compactMap(\.string) }
+    /// As a Bot's (`BotInfo.followsCleanPart`).
+    var followsCleanPart: Bool { BotInfo.followsCleanPart(parts: ownParts, clean: json["cleanParts"]) }
     /// The last line, `名字：内容` (the user's own lines bare).
     var preview: String? { json["preview"].string }
     /// When that last line landed.
