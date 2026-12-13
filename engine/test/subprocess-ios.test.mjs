@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { Writable } from 'node:stream';
 import { Context } from '@deepseek-ai/cordis';
 import IosSubprocessRuntime from '../plugins/subprocess-ios/index.mjs';
 import { useShellWorkers } from '../runtime/shell-pool.mjs';
@@ -64,6 +65,35 @@ test('node started by a script runs its preloads, and says when one is missing',
   assert.equal((await h.done).exitCode, 0);
   assert.equal(h.collected.stdout.readFrom(0).text, 'main sees required, imported\nexit 1\n');
   assert.match(h.collected.stderr.readFrom(0).text, /Cannot find module '\.\/nope\.cjs'/);
+});
+
+// A node child's thread is gone long before a slow reader of its output is done: the
+// output waits on this side. A command is done when it is all in the collector, and a
+// stream handed to the caller ends when the caller has read all of it.
+test("a node command's output is all there: collected, and piped to a reader slower than the child", async () => {
+  const sp = await runtime();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ios-'));
+  fs.writeFileSync(path.join(dir, 'both.js'), 'for (let i = 0; i < 50; i++) { console.log("x".repeat(19990) + String(i).padStart(9)); console.error("e".repeat(19990) + String(i).padStart(9)); }');
+  const large = { maxBytes: 8 << 20 };
+  const collected = sp.spawn(spec(['node', 'both.js'], dir, { stdio: { stdin: 'ignore', stdout: large, stderr: large } }));
+  assert.equal((await collected.done).exitCode, 0);
+  for (const name of ['stdout', 'stderr']) {
+    const { text } = collected.collected[name].readFrom(0);
+    assert.deepEqual([text.length, text.slice(-10)], [1000000, '       49\n'], name);
+  }
+  const piped = sp.spawn(spec(['node', 'both.js'], dir, { stdio: { stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' } }));
+  const reads = ['stdout', 'stderr'].map((name) => new Promise((resolve) => {
+    const read = { bytes: 0, end: '' };
+    piped[name].pipe(new Writable({
+      write(chunk, _encoding, callback) {
+        read.bytes += chunk.length;
+        read.end = (read.end + chunk).slice(-10);
+        setTimeout(callback, 2);
+      },
+    })).on('finish', () => resolve(read));
+  }));
+  assert.equal((await piped.done).exitCode, 0);
+  assert.deepEqual(await Promise.all(reads), [{ bytes: 1000000, end: '       49\n' }, { bytes: 1000000, end: '       49\n' }]);
 });
 
 test('terminate aborts a running script', async () => {

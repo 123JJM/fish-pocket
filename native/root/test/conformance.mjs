@@ -9,6 +9,7 @@ import net from 'node:net';
 import os from 'node:os';
 import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { Writable } from 'node:stream';
 import { Worker } from 'node:worker_threads';
 import { installChildProcess } from './runtime/child-process.mjs';
 import { startNodeWorker, WORKER_FLAGS, WORKER_VALUES } from './runtime/node-worker.mjs';
@@ -177,6 +178,26 @@ await check('an emulated child', async () => {
   fs.writeFileSync(`${H}/t/leaving.mjs`, "let n = 0; process.on('beforeExit', () => { console.log('bye', ++n); if (n === 1) setTimeout(() => console.log('timer'), 20); });");
   assert.equal(await leaving(`node -e "process.on('beforeExit', () => console.log('bye'))"`), 'bye\n');
   assert.equal(await leaving('node leaving.mjs'), 'bye 1\ntimer\nbye 2\n');
+  // What a child wrote reaches a reader slower than the child, to the end. The child's
+  // thread is gone long before: this thread took its output over, and the stream the
+  // reader has ends when all of that has gone through it. One that has not ended after
+  // 10 s is given up on.
+  fs.writeFileSync(`${H}/t/lines.js`, 'for (let i = 0; i < 100; i++) console.log("x".repeat(19990) + String(i).padStart(9));');
+  const printer = childProcess.spawn('node', ['lines.js'], { cwd: `${H}/t`, stdio: ['ignore', 'pipe', 'inherit'] });
+  const read = { bytes: 0, end: '' };
+  const reader = new Writable({
+    write(chunk, _encoding, callback) {
+      read.bytes += chunk.length;
+      read.end = (read.end + chunk).slice(-10);
+      setTimeout(callback, 2);
+    },
+  });
+  printer.stdout.pipe(reader);
+  await new Promise((resolve) => {
+    const timer = setTimeout(resolve, 10000);
+    reader.on('finish', () => { clearTimeout(timer); resolve(); });
+  });
+  assert.deepEqual(read, { bytes: 2000000, end: '       99\n' });
   // The code of -e is a script in the global scope, or an ES module when it has the
   // syntax of one. worker-main.mjs runs the first from a module compiled as the file
   // `<cwd>/[eval]`, which Node does not document, and hands Node the source of the

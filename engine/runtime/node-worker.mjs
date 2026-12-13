@@ -224,10 +224,20 @@ function controlPipe(worker) {
   return stream;
 }
 
+/** When all that `stream` holds has been read: its 'end', or its 'close' if it was destroyed before that. */
+export function readToEnd(stream) {
+  return new Promise((resolve) => {
+    if (stream.readableEnded || stream.destroyed) return resolve();
+    stream.once('end', resolve);
+    stream.once('close', resolve);
+  });
+}
+
 /**
  * Run one emulated Node child. A child that signals itself (self-signal.cjs) ends
  * with that signal: `signal` names it, and `exited` gives 128 plus its number, as a
- * shell reports it.
+ * shell reports it. `exited` settles when the child's thread is gone, which says
+ * nothing of its output: `stdout` and `stderr` are to be read to their end.
  * @param {object} spec - what parseNodeArgv returns, and { cwd, env, stdin: boolean, ipc: boolean, control: boolean }
  * @returns {{ worker: Worker, stdin?: import('node:stream').Writable, stdout, stderr, control?: import('node:stream').Duplex, exited: Promise<number>, signal: string | null }}
  */
@@ -276,21 +286,24 @@ export function startNodeWorker({ script, code, print, check, refused: usage, ar
   for (const note of files.notes) stderr.write(`${note}\n`);
   if (refused !== undefined) stderr.write(`node: ${refused}\n`);
   worker.stderr.pipe(stderr, { end: false });
-  const workerStderrEnded = new Promise((resolve) => worker.stderr.once('end', resolve));
   onSignalFromItself(token, (name) => {
     if (signal) return;
     signal = name;
     worker.terminate();
   });
   const exited = new Promise((resolve) => {
-    let failed = false;
-    worker.on('error', (error) => { failed = true; stderr.write(`${error?.stack ?? error}\n`); });
-    worker.on('exit', async (exitCode) => {
+    // What ended the thread, as a process prints the error it dies of: after all it wrote itself.
+    let failure;
+    worker.on('error', (error) => { failure = `${failure ?? ''}${error?.stack ?? error}\n`; });
+    worker.on('exit', (exitCode) => {
       children.delete(token);
-      await Promise.race([workerStderrEnded, new Promise((r) => setTimeout(r, 50))]);
-      stderr.end();
+      // The thread is gone, and a reader slower than it has not read all it wrote:
+      // this thread took the output over, megabytes of it at once. So stderr ends
+      // when that has gone through it, which for a reader that kept up is now.
+      if (worker.stderr.readableLength === 0) stderr.end(failure);
+      else readToEnd(worker.stderr).then(() => stderr.end(failure));
       if (signal) resolve(128 + os.constants.signals[signal]);
-      else resolve(failed && exitCode === 0 ? 1 : exitCode ?? 1);
+      else resolve(failure !== undefined && exitCode === 0 ? 1 : exitCode ?? 1);
     });
   });
   // stdin travels over the worker port (see worker-main.mjs): Node's own

@@ -16,11 +16,11 @@ import { EventEmitter } from 'node:events';
 import { MessageChannel, Worker, receiveMessageOnPort } from 'node:worker_threads';
 import { PassThrough, Writable } from 'node:stream';
 import { syncBuiltinESMExports } from 'node:module';
-import { parseNodeArgv, startNodeWorker } from './node-worker.mjs';
+import { parseNodeArgv, readToEnd, startNodeWorker } from './node-worker.mjs';
 import { planDirect } from './direct.mjs';
 import { COMMANDS, planArgv, stringEnv } from './shell.mjs';
 import { execShell } from './shell-pool.mjs';
-import { drained, planNative, startNative } from './native-programs.mjs';
+import { planNative, startNative } from './native-programs.mjs';
 
 let nextPid = 10000;
 // When a caller keeps stdin open without ending it, run a non-JS command with
@@ -182,8 +182,17 @@ function spawn(file, args, options) {
     if (stdio[i]?.fd !== undefined) return (sinks[i] ??= fdSink(stdio[i].fd));
     return null;
   };
-  // Worker output still on its way to an fd sink when the worker exits.
+  // What the child's output is read from. Going to a descriptor or to our own
+  // stream, it is awaited before 'exit': a process has written it by then.
+  // Going to a stream of the caller's, that stream ends when it has all of it.
   const draining = [];
+  const fed = new Map();
+  const feed = (source, target) => {
+    if (!target) { source.resume(); return; }
+    source.pipe(target, { end: false });
+    if (target === child.stdout || target === child.stderr) fed.set(target, readToEnd(source));
+    else draining.push(readToEnd(source));
+  };
   const env = stringEnv(options.env ?? process.env);
   const plan = route(file, args, options, env);
   trace(`${plan.kind} ${described(file, args, stdio)} shell=${Boolean(options.shell)}`);
@@ -227,6 +236,14 @@ function spawn(file, args, options) {
     return true;
   };
 
+  /**
+   * The child is gone, and what it wrote may not be read yet: a reader slower
+   * than the child has megabytes still to come. As in Node
+   * (lib/internal/child_process.js), 'exit' says so at once, whoever is reading;
+   * each stream of the caller's ends when all the child wrote has gone through
+   * it; a tick after 'exit' what nobody reads is pulled through (flushStdio), so
+   * that it ends too; and 'close' follows the last stream to close.
+   */
   const finish = async (code, signal) => {
     await Promise.all(draining);
     for (const fd of dups) { try { fs.closeSync(fd); } catch {} }
@@ -238,9 +255,14 @@ function spawn(file, args, options) {
     // every stdio stream to settle, so one left open hangs it — pnpm resolving a
     // git dependency (`git config --get core.sshCommand`) never got past it.
     if (child.stdin && !child.stdin.destroyed) child.stdin.destroy();
-    const open = [child.stdout, child.stderr].filter((s) => s && !s.readableEnded);
-    for (const s of open) s.end();
-    Promise.all(open.map((s) => new Promise((r) => { s.once('end', r); s.once('close', r); s.resume?.(); }))).then(() => child.emit('close', code, signal));
+    const streams = [child.stdout, child.stderr].filter(Boolean);
+    for (const stream of streams) {
+      const source = fed.get(stream);
+      if (source) source.then(() => stream.end()); else stream.end();
+    }
+    process.nextTick(() => { for (const stream of streams) if (stream.readable) stream.resume(); });
+    await Promise.all(streams.map((stream) => new Promise((resolve) => (stream.closed ? resolve() : stream.once('close', resolve)))));
+    child.emit('close', code, signal);
   };
 
   process.nextTick(() => {
@@ -272,12 +294,8 @@ function spawn(file, args, options) {
       for (const data of outbox.splice(0)) post(data);
     }
     if (child.stdin) child.stdin.pipe(worker.stdin);
-    const out = sink(1);
-    const err = sink(2);
-    for (const [source, target] of [[worker.stdout, out], [worker.stderr, err]]) {
-      if (target) source.pipe(target, { end: false }); else source.resume();
-      if (target && target !== child.stdout && target !== child.stderr) draining.push(new Promise((r) => { source.once('end', r); source.once('close', r); }));
-    }
+    feed(worker.stdout, sink(1));
+    feed(worker.stderr, sink(2));
     if (options.signal) options.signal.addEventListener('abort', () => child.kill(), { once: true });
     let killedWith = null;
     stop = (signal) => { killedWith = signal; worker.worker.terminate(); };
@@ -296,15 +314,12 @@ function spawn(file, args, options) {
       return finish(127, null);
     }
     if (child.stdin) child.stdin.pipe(running.stdin); else running.stdin.end();
-    for (const [source, target] of [[running.stdout, sink(1)], [running.stderr, sink(2)]]) {
-      if (target) source.pipe(target, { end: false }); else source.resume();
-    }
+    // A linked program closes its pipes as it ends (native/python, native/ffmpeg), so each of these is read to its end.
+    feed(running.stdout, sink(1));
+    feed(running.stderr, sink(2));
     if (options.signal) options.signal.addEventListener('abort', () => child.kill(), { once: true });
     stop = (signal) => running.kill(signal);
-    running.exited.then(async ({ code, signal }) => {
-      await Promise.race([drained(running), new Promise((resolve) => setTimeout(resolve, 100))]);
-      finish(code, signal);
-    });
+    running.exited.then(({ code, signal }) => finish(code, signal));
   }
 
   async function runShell({ script, args: shellArgs, scriptFromStdin }) {

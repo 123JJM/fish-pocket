@@ -5,6 +5,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { Writable } from 'node:stream';
+import { setTimeout as sleep } from 'node:timers/promises';
 import { pathToFileURL } from 'node:url';
 import { promisify } from 'node:util';
 import { installChildProcess } from '../runtime/child-process.mjs';
@@ -989,4 +991,194 @@ test('an exited child\'s stdin is destroyed, so execa-style waits on every strea
   assert.equal(code, 1);
   assert.equal(child.stdin.destroyed, true);
   assert.equal(await settled, 'ERR_STREAM_PREMATURE_CLOSE');
+});
+
+/** A directory with programs that print 2 MB, a line of 20 000 characters at a time, each ending in its number. */
+function printers() {
+  const dir = tmp();
+  const line = (to, count) => `for (let i = 0; i < ${count}; i++) console.${to}("x".repeat(19990) + String(i).padStart(9));`;
+  fs.writeFileSync(path.join(dir, 'lines.js'), line('log', 100));
+  fs.writeFileSync(path.join(dir, 'errors.js'), line('error', 100));
+  fs.writeFileSync(path.join(dir, 'both.js'), 'for (let i = 0; i < 50; i++) { console.log("x".repeat(19990) + String(i).padStart(9)); console.error("e".repeat(19990) + String(i).padStart(9)); }');
+  return dir;
+}
+
+/** A reader that takes `ms` for each chunk, and what it has read: how much, and the end of it. */
+function slowly(ms = 2) {
+  const reader = new Writable({
+    write(chunk, _encoding, callback) {
+      reader.read.bytes += chunk.length;
+      reader.read.end = (reader.read.end + chunk).slice(-10);
+      setTimeout(callback, ms);
+    },
+  });
+  reader.read = { bytes: 0, end: '' };
+  reader.done = new Promise((resolve) => reader.on('finish', resolve));
+  return reader;
+}
+
+/** How a child ended: its 'close'. One still there after 20 s is killed. */
+function closes(child) {
+  return new Promise((resolve) => {
+    const timer = setTimeout(() => child.kill(), 20000);
+    child.on('close', (code, signal) => { clearTimeout(timer); resolve(signal ?? code); });
+  });
+}
+
+// What a child writes waits for whoever reads it, and the child is gone long before a
+// slow reader is done: its thread exits as soon as the thread that started it has taken
+// the output over, megabytes of it at once. The streams a caller gets end when all of
+// that has gone through them, as the pipes of a process do.
+// What each of these expects is what Node 22 and 24 gave for the same program.
+test('a reader slower than the child gets all the child wrote, as from a process', async () => {
+  const dir = printers();
+  const all = { bytes: 2000000, end: '       99\n' };
+  const half = { bytes: 1000000, end: '       49\n' };
+  const start = (script) => cp.spawn('node', [script], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] });
+  {
+    const child = start('lines.js');
+    const file = fs.createWriteStream(path.join(dir, 'out.txt'));
+    child.stdout.pipe(file);
+    child.stderr.resume();
+    assert.equal(await closes(child), 0);
+    await new Promise((resolve) => file.end(resolve));
+    assert.equal(fs.statSync(path.join(dir, 'out.txt')).size, all.bytes, 'piped to a file');
+  }
+  for (const [script, name, other] of [['lines.js', 'stdout', 'stderr'], ['errors.js', 'stderr', 'stdout']]) {
+    const child = start(script);
+    const reader = slowly();
+    child[name].pipe(reader);
+    child[other].resume();
+    assert.equal(await closes(child), 0);
+    await reader.done;
+    assert.deepEqual(reader.read, all, `${name} piped to a slow reader`);
+  }
+  {
+    const child = start('both.js');
+    const out = slowly();
+    const err = slowly();
+    child.stdout.pipe(out);
+    child.stderr.pipe(err);
+    assert.equal(await closes(child), 0);
+    await Promise.all([out.done, err.done]);
+    assert.deepEqual([out.read, err.read], [half, half], 'both piped to slow readers');
+  }
+  {
+    const child = start('lines.js');
+    child.stderr.resume();
+    const closed = closes(child);
+    const read = { bytes: 0, end: '' };
+    for await (const chunk of child.stdout) {
+      read.bytes += chunk.length;
+      read.end = (read.end + chunk).slice(-10);
+      await sleep(2);
+    }
+    assert.deepEqual({ code: await closed, read }, { code: 0, read: all }, 'read with for await');
+  }
+  {
+    const child = cp.spawn('node', ['-e', 'console.log("x".repeat(100000)); console.log("bye");'], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] });
+    const read = { bytes: 0, end: '' };
+    child.stdout.on('data', (chunk) => { read.bytes += chunk.length; read.end = (read.end + chunk).slice(-4); });
+    child.stdout.pause();
+    setTimeout(() => child.stdout.resume(), 300);
+    assert.equal(await closes(child), 0);
+    await sleep(400);
+    assert.deepEqual(read, { bytes: 100005, end: 'bye\n' }, 'paused, then read');
+  }
+});
+
+test("what a grandchild writes to its parent's stdout reaches a slow reader of that, to the end", async () => {
+  const dir = printers();
+  for (const then of ['console.error("the grandchild closed", code)', 'process.exit(code)']) {
+    fs.writeFileSync(path.join(dir, 'outer.js'), `require("child_process").spawn("node", ["lines.js"], { stdio: "inherit" }).on("close", (code) => { ${then}; });`);
+    const child = cp.spawn('node', ['outer.js'], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] });
+    const reader = slowly();
+    child.stdout.pipe(reader);
+    child.stderr.resume();
+    assert.equal(await closes(child), 0);
+    await reader.done;
+    assert.deepEqual(reader.read, { bytes: 2000000, end: '       99\n' }, then);
+  }
+});
+
+// A process that dies of an error with output still queued for its pipe loses the rest
+// of it, so there is nothing of Node's to expect here: the stand-in queues nothing in
+// the child, all the child wrote arrives, and what ended it comes after that.
+test('the error that ends a child comes after all the child wrote to stderr, for a slow reader too', async () => {
+  const dir = printers();
+  fs.writeFileSync(path.join(dir, 'throws.js'), `${fs.readFileSync(path.join(dir, 'errors.js'), 'utf8')} throw new Error("the end");`);
+  const child = cp.spawn('node', ['throws.js'], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] });
+  let text = '';
+  child.stderr.on('data', (chunk) => { text += chunk; });
+  child.stderr.pipe(slowly(1));
+  child.stdout.resume();
+  assert.equal(await closes(child), 1);
+  assert.equal(text.slice(0, 2000000).replace(/x{19990} +\d+\n/g, '').length, 0);
+  assert.match(text.slice(2000000), /^[^]*Error: the end\n/);
+});
+
+test("a child's 'exit' does not wait for its output to be read, and its 'close' waits for the streams to end", async () => {
+  const dir = tmp();
+  const small = ['-e', 'console.log("o".repeat(30000)); console.error("e".repeat(30000))'];
+  {
+    // Nobody reads: as Node does a tick after 'exit', the output is pulled through, so that 'close' comes.
+    const child = cp.spawn('node', small, { cwd: dir });
+    const seen = [];
+    child.on('exit', () => seen.push('exit'));
+    child.stdout.on('end', () => seen.push('stdout ended'));
+    child.stderr.on('end', () => seen.push('stderr ended'));
+    child.on('close', () => seen.push('close'));
+    assert.equal(await closes(child), 0);
+    assert.deepEqual([seen[0], seen.slice(1, 3).sort(), seen[3]], ['exit', ['stderr ended', 'stdout ended'], 'close']);
+  }
+  {
+    // A reader that only starts at 'exit' has that one tick to, and gets all of it.
+    const child = cp.spawn('node', small, { cwd: dir });
+    const read = { stdout: 0, stderr: 0 };
+    child.on('exit', () => {
+      for (const name of ['stdout', 'stderr']) child[name].on('data', (chunk) => { read[name] += chunk.length; });
+    });
+    assert.equal(await closes(child), 0);
+    assert.deepEqual(read, { stdout: 30001, stderr: 30001 });
+  }
+  {
+    // A reader that keeps up has all of it when 'exit' comes, the error the child died of included.
+    const child = cp.spawn('node', ['-e', 'for (let i = 0; i < 50; i++) console.error("line", i); throw new Error("the end")'], { cwd: dir });
+    let text = '';
+    let atExit;
+    child.stderr.on('data', (chunk) => { text += chunk; });
+    child.stdout.resume();
+    child.on('exit', () => { atExit = text; });
+    assert.equal(await closes(child), 1);
+    assert.match(atExit, /^(line \d+\n){50}[^]*Error: the end\n/);
+    assert.equal(text, atExit);
+  }
+  {
+    // With a slow reader, 'close' comes when the stream has given it everything.
+    const child = cp.spawn('node', [path.join(printers(), 'lines.js')], { cwd: dir, stdio: ['ignore', 'pipe', 'inherit'] });
+    const reader = slowly();
+    let passed = 0;
+    child.stdout.on('data', (chunk) => { passed += chunk.length; });
+    child.stdout.pipe(reader);
+    assert.equal(await closes(child), 0);
+    assert.deepEqual({ ended: child.stdout.readableEnded, passed }, { ended: true, passed: 2000000 });
+    await reader.done;
+    assert.deepEqual(reader.read, { bytes: 2000000, end: '       99\n' });
+  }
+});
+
+// In a shell script, a node child's output is what the next command gets, or the file
+// it is redirected to: the shell reads it as fast as it comes, so all of it is there
+// when the child's thread has gone.
+test('a node child in a shell script has written all its output when the script goes on', async () => {
+  const dir = printers();
+  for (const [script, count] of [
+    ['node lines.js | wc -c', 2000000],
+    ['node errors.js 2>&1 | wc -c', 2000000],
+    ['node both.js > out.txt 2> err.txt; cat out.txt err.txt | wc -c', 2000000],
+    ['node -e "console.log(1); console.error(2); process.exit(3)" > last.txt 2>&1; wc -c < last.txt', 4],
+  ]) {
+    const { stdout } = await promisify(cp.exec)(script, { cwd: dir });
+    assert.equal(Number(stdout), count, script);
+  }
 });
