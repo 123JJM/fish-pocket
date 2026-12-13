@@ -6,7 +6,7 @@ import { flash } from './flash.js';
 import { useSaved } from './saved.js';
 import { DISHES, fitting, guessEmoji } from './dishes.js';
 
-/// The phone's side of the app, where Fish Pocket offers it: elsewhere the page shakes out a dish by itself.
+/// The phone's side of the app, where Fish Pocket offers it: elsewhere the page picks a dish by itself.
 const fp = window.fishpocket;
 const can = (method) => !!(fp && fp.canUse && fp.canUse(method));
 const buzz = (style) => { if (can('vibrate.short')) fp.vibrate.short(style).catch(() => {}); };
@@ -21,11 +21,6 @@ const PREFS = [
 ];
 const HISTORY_MAX = 30;
 const HISTORY_SHOWN = 4;
-
-/// A shake: the phone's own acceleration (gravity taken out), in m/s². A peak is the reading
-/// rising past `peak`; `peaks` of them within `within` ms make a shake, then it rests `rest` ms.
-/// Walking or picking the phone up stays well under 13; a real shake goes past 20.
-const SHAKE = { peak: 13, peaks: 3, within: 1000, rest: 1500 };
 
 const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
 const sample = (list) => list[Math.floor(Math.random() * list.length)];
@@ -142,65 +137,11 @@ function when(at) {
 const mapLink = (item, where) =>
   `https://maps.apple.com/?q=${encodeURIComponent(item.name)}${where ? `&sll=${where.latitude},${where.longitude}` : ''}`;
 
-/// Shakes of the phone. iOS sends motion only after `requestPermission`, asked from a tap; in Fish
-/// Pocket it is granted without a question. A touch counts as a tap when it ends (`touchend`,
-/// `click`), not when it starts: asked on `pointerdown`, iOS refuses on a real phone. It is asked
-/// at the start too, where that works, and on each tap until it is granted.
-function useShake(onShake) {
-  const latest = useRef(onShake);
-  latest.current = onShake;
-  useEffect(() => {
-    let peaks = [];
-    let above = false;
-    let restUntil = 0;
-    const onMotion = (event) => {
-      const own = event.acceleration;
-      let size;
-      if (own && own.x != null) size = Math.hypot(own.x, own.y || 0, own.z || 0);
-      else {
-        const all = event.accelerationIncludingGravity;
-        if (!all || all.x == null) return;
-        size = Math.abs(Math.hypot(all.x, all.y || 0, all.z || 0) - 9.81);
-      }
-      const now = performance.now();
-      // A peak counts once, when it rises past the line; it must fall well back before the next.
-      const rising = !above && size >= SHAKE.peak;
-      above = above ? size >= SHAKE.peak * 0.6 : size >= SHAKE.peak;
-      if (!rising || now < restUntil || document.hidden) return;
-      peaks = peaks.filter((time) => now - time < SHAKE.within);
-      peaks.push(now);
-      if (peaks.length >= SHAKE.peaks) {
-        peaks = [];
-        restUntil = now + SHAKE.rest;
-        latest.current();
-      }
-    };
-    let granted = false;
-    const ask = () => {
-      const request = window.DeviceMotionEvent?.requestPermission;
-      if (granted || typeof request !== 'function') return;
-      request
-        .call(window.DeviceMotionEvent)
-        .then((answer) => {
-          if (answer === 'granted') granted = true;
-        })
-        .catch(() => {});
-    };
-    ask();
-    for (const type of ['touchend', 'click']) addEventListener(type, ask, { capture: true });
-    addEventListener('devicemotion', onMotion);
-    return () => {
-      for (const type of ['touchend', 'click']) removeEventListener(type, ask, { capture: true });
-      removeEventListener('devicemotion', onMotion);
-    };
-  }, []);
-}
-
 export default function App() {
   const [settings, setSettings] = useSaved('settings', readSettings);
   const [history, setHistory] = useSaved('history', readHistory);
   // idle → locating → asking → result (or text, when the answer was not a list); rolling is the
-  // page shaking a dish out by itself.
+  // page picking a dish by itself.
   const [phase, setPhase] = useState('idle');
   const [waiting, setWaiting] = useState({ mode: 'place', note: null });
   const [streamed, setStreamed] = useState([]);
@@ -209,7 +150,7 @@ export default function App() {
   const [picked, setPicked] = useState(null);
   const [wobble, setWobble] = useState(0);
   const [party, setParty] = useState(0);
-  // Each shake is a job; an answer that comes back after another shake is dropped.
+  // Each tap of the button is a job; an answer that comes back after another tap is dropped.
   const job = useRef(0);
   const busy = phase === 'locating' || phase === 'asking' || phase === 'rolling';
   const busyRef = useRef(busy);
@@ -220,7 +161,7 @@ export default function App() {
   const recentText = () =>
     [...new Set(history.filter((entry) => Date.now() - entry.at < 7 * 86400000).map((entry) => entry.name))].slice(0, 5).join(t.listSep);
 
-  const shake = async () => {
+  const suggest = async () => {
     if (busyRef.current) return;
     const mine = ++job.current;
     setWobble((count) => count + 1);
@@ -389,8 +330,6 @@ export default function App() {
     play('clear');
   };
 
-  useShake(shake);
-
   return (
     <main className="page">
       <section className={`stage ${phase}`} aria-live="polite">
@@ -411,14 +350,14 @@ export default function App() {
               <RefreshIcon />
               {t.more}
             </button>
-            <button className="go quiet again" onClick={shake} aria-label={t.again} title={t.again}>
-              <ShakeIcon />
+            <button className="go quiet again" onClick={suggest} aria-label={t.again} title={t.again}>
+              <DiceIcon />
             </button>
           </div>
         ) : (
-          <button className={`go big${busy ? ' busy' : ''}`} onClick={shake} disabled={busy}>
-            <ShakeIcon />
-            {t.shake}
+          <button className={`go big${busy ? ' busy' : ''}`} onClick={suggest} disabled={busy}>
+            <DiceIcon />
+            {t.suggest}
           </button>
         )}
         <SoundSwitch />
@@ -446,7 +385,7 @@ export default function App() {
   );
 }
 
-/// The bowl and the question, before the first shake.
+/// The bowl and the question, before the first pick.
 function Hero({ wobble }) {
   return (
     <div className="hero">
@@ -679,12 +618,16 @@ function SoundSwitch() {
   );
 }
 
-/// A phone with shake lines either side.
-function ShakeIcon() {
+/// A die, tilted: let something pick for you.
+function DiceIcon() {
   return (
-    <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <rect x="8" y="3.5" width="8" height="17" rx="2.2" transform="rotate(-12 12 12)" />
-      <path d="M4.2 8.5c-1 2-1 4.5 0 6.5M19.8 9c1 2 1 4.5 0 6.5" />
+    <svg viewBox="0 0 24 24" aria-hidden="true">
+      <rect x="4" y="4" width="16" height="16" rx="4" transform="rotate(-10 12 12)" fill="none" stroke="currentColor" strokeWidth="2" strokeLinejoin="round" />
+      <g fill="currentColor" transform="rotate(-10 12 12)">
+        <circle cx="8.6" cy="8.6" r="1.5" />
+        <circle cx="12" cy="12" r="1.5" />
+        <circle cx="15.4" cy="15.4" r="1.5" />
+      </g>
     </svg>
   );
 }
