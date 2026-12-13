@@ -28,6 +28,9 @@ struct ShareView: View {
         case .empty:
             ContentUnavailableView("没能读取分享的内容", systemImage: "exclamationmark.triangle",
                                    description: Text("换一种方式分享，或者在 Fish Pocket 里从文件添加。"))
+        case .waitingForApp where model.preset?.target == .miniApp:
+            ContentUnavailableView("已经准备好", systemImage: "checkmark.circle",
+                                   description: Text("打开 Fish Pocket 就会导入这个 Mini App。"))
         case .waitingForApp:
             ContentUnavailableView("已经准备好", systemImage: "checkmark.circle",
                                    description: Text("打开 Fish Pocket 就能在输入框里看到，确认后再发送。"))
