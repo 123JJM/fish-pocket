@@ -61,6 +61,12 @@ test('a child run synchronously that passes its heap cap ends alone', async () =
   assert.match(result.stderr, OUT_OF_MEMORY);
 });
 
+test('a forked child that passes the heap cap in its execArgv ends alone', async () => {
+  const result = await run('fork', `--max-old-space-size=${CAP}`, '-e', runaways['a Map that grows']);
+  assert.deepEqual(ended(result), alone, JSON.stringify(result).slice(0, 400));
+  assert.match(result.stderr, OUT_OF_MEMORY);
+});
+
 // 8 MB kept, and busy for 600 ms: looked at as it runs, and left to finish.
 const busy = 'const a = new Array(1e6).fill(1.5); const until = Date.now() + 600; let n = 0; while (Date.now() < until) n += a[n % a.length]; console.log("done");';
 

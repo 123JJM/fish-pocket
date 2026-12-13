@@ -167,6 +167,15 @@ await check('an emulated child', async () => {
   listening.on('message', (reply) => { assert.equal(reply, 2); listening.disconnect(); });
   listening.send(1);
   assert.equal(await ending(listening), 0);
+  // fork() starts the child with the execArgv it is given: a preload named there runs
+  // before the script.
+  fs.writeFileSync(`${H}/t/early.cjs`, 'globalThis.early = "preloaded";');
+  fs.writeFileSync(`${H}/t/shows.js`, 'process.send(globalThis.early ?? "no preload");');
+  const optioned = childProcess.fork(`${H}/t/shows.js`, [], { cwd: `${H}/t`, execArgv: ['-r', './early.cjs', '--max-old-space-size=128'] });
+  const shown = [];
+  optioned.on('message', (message) => shown.push(message));
+  assert.equal(await ending(optioned), 0);
+  assert.deepEqual(shown, ['preloaded']);
   // A 'beforeExit' listener that prints is called once, and again when it gave the child
   // more to do. What it printed keeps the child's thread until it is read, and Node then
   // emits the event once more: worker-main.mjs keeps that one from the listeners, in a

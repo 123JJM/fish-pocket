@@ -445,10 +445,17 @@ for (const fn of [execFile, exec]) {
   });
 }
 
-/** fork(): a Node worker with an IPC channel (process.send / 'message'). */
+/**
+ * fork(): a Node worker with an IPC channel (process.send / 'message'), started
+ * with the `execArgv` it is given: node's own options, ahead of the script.
+ * Given none, the child gets none, where Node passes on those of the process
+ * that forks. Here process.execArgv is not that: in the engine it is the app's
+ * own, and in a child what its thread was started with (node-worker.mjs), not
+ * the options the child was given.
+ */
 function fork(modulePath, args, options) {
   if (!Array.isArray(args)) { options = args; args = []; }
-  return spawn(process.execPath, [String(modulePath), ...(args ?? [])], { ...options, stdio: options?.silent ? 'pipe' : 'inherit', ipc: true });
+  return spawn(process.execPath, [...(options?.execArgv ?? []), String(modulePath), ...(args ?? [])], { ...options, stdio: options?.silent ? 'pipe' : 'inherit', ipc: true });
 }
 
 // One helper per thread, created on first use; unref'd so it never keeps the thread alive.

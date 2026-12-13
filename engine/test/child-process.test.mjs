@@ -667,12 +667,12 @@ test('fork has an IPC channel', async () => {
  * note what it does. A child still there after 5 s is killed, which shows as
  * ['exit', null, 'SIGTERM'].
  */
-function forked(dir, script, drive = () => {}, args = []) {
+function forked(dir, script, drive = () => {}, args = [], options = { silent: true }) {
   return new Promise((resolve) => {
-    const child = cp.fork(path.join(dir, script), args, { silent: true });
+    const child = cp.fork(path.join(dir, script), args, options);
     const seen = [];
     let printed = '';
-    for (const stream of [child.stdout, child.stderr]) stream.on('data', (chunk) => { printed += chunk; });
+    for (const stream of [child.stdout, child.stderr]) stream?.on('data', (chunk) => { printed += chunk; });
     child.on('message', (message) => seen.push(['message', message]));
     child.on('disconnect', () => seen.push(['disconnect', child.connected]));
     child.on('exit', (code, signal) => seen.push(['exit', code, signal]));
@@ -758,6 +758,30 @@ test("a child that waits for its stdin, or on fork's channel, gets its beforeExi
   // It closes the channel itself.
   fs.writeFileSync(path.join(dir, 'replies.js'), `process.on('message', (m) => { process.send(m * 2); process.disconnect(); }); process.on('disconnect', () => console.log('closed')); process.on('beforeExit', () => console.log('bye'));`);
   assert.deepEqual(told(await forked(dir, 'replies.js', (child) => child.send(21))), { seen: [['message', 42], ...ended], printed: 'closed\nbye\n' });
+});
+
+// The options of the child's own `node`: fork passes on the execArgv it is given.
+// What each of these expects is what Node 22 and 24 did with the same call. There a
+// child's 'exit' can come before the 'disconnect' of its channel, so that is left out.
+const said = ({ seen }) => seen.filter(([what]) => what !== 'disconnect');
+
+test('fork starts the child with the execArgv it is given, ahead of the script and its arguments', async () => {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, 'pre.cjs'), 'globalThis.early = ["cjs"];');
+  fs.writeFileSync(path.join(dir, 'pre.mjs'), 'globalThis.early.push("mjs");');
+  fs.writeFileSync(path.join(dir, 'shows.js'), 'process.send({ early: globalThis.early ?? null, args: process.argv.slice(2) });');
+  const shown = async (execArgv, args) => said(await forked(dir, 'shows.js', undefined, args, { silent: true, cwd: dir, execArgv }));
+  // Its preloads run before it. What follows the script is the script's.
+  assert.deepEqual(await shown(['-r', './pre.cjs', '--import', './pre.mjs'], ['a', '-r']), [['message', { early: ['cjs', 'mjs'], args: ['a', '-r'] }], ['exit', 0, null]]);
+  assert.deepEqual(await shown([], []), [['message', { early: null, args: [] }], ['exit', 0, null]]);
+});
+
+test('a child forked as DS Bot forks its scripts, a heap cap in execArgv and no stdio but the channel, talks with its parent', async () => {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, 'script.js'), 'process.on("message", (m) => { process.send({ type: "done", answer: String(m.n * 2) }); process.disconnect(); });');
+  const options = { execArgv: ['--max-old-space-size=128'], env: { ...process.env }, stdio: ['ignore', 'ignore', 'ignore', 'ipc'], serialization: 'json', windowsHide: true };
+  const talked = await forked(dir, 'script.js', (child) => child.send({ type: 'run', n: 21 }), [], options);
+  assert.deepEqual(said(talked), [['message', { type: 'done', answer: '42' }], ['exit', 0, null]]);
 });
 
 test('pnpm runs as a worker and installs a package', { timeout: 120000 }, async () => {
