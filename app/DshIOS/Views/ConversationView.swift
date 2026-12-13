@@ -329,7 +329,8 @@ struct ConversationView: View {
                 )
                 .deskPetObstacle()
                 if let notice = model.subagentReadOnly(parentAvailable: parentAvailable(model)) {
-                    SubagentReadOnlyNotice(title: notice.title, detail: notice.detail)
+                    // The desk pet stays off it, as off the composer it stands in for.
+                    SubagentReadOnlyNotice(title: notice.title, detail: notice.detail).deskPetObstacle()
                 } else {
                     ComposerView(
                         model: model, context: context, pendingDraft: app.pendingDrafts[sessionId],
