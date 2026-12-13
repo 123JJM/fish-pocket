@@ -195,6 +195,23 @@ function directoriesOnly({ stdout, exitCode }, matchers, nul) {
 const RG_VALUE_LETTERS = 'gtTmefrdj';
 const RG_VALUE_NAMES = ['glob', 'iglob', 'type', 'type-not', 'type-add', 'type-clear', 'max-count', 'color', 'regexp', 'file', 'replace', 'max-depth', 'max-filesize', 'context-separator', 'threads', 'ignore-file', 'pre', 'pre-glob'];
 
+/**
+ * The option of an argument of rg that takes a value, if it has one: its name
+ * (a letter, or a long name), the value where the argument itself holds it,
+ * and for a letter the switches written before it in that argument. As rg
+ * reads them, ripgrep and just-bash's alike: `-nM30` is -n and -M 30, `-eM30`
+ * is -e with M30 for a pattern, and an option written without its value has
+ * the next argument for it, whatever that looks like. -M is --max-columns,
+ * which is ripgrep's and not just-bash's.
+ */
+const RG_VALUED = new RegExp(`^-(?!-)([^${RG_VALUE_LETTERS}ABCM]*)([${RG_VALUE_LETTERS}ABCM])([\\s\\S]*)$`);
+function rgValued(arg) {
+  const long = /^--([^=]+)(?:=([\s\S]*))?$/.exec(arg);
+  if (long) return [...RG_VALUE_NAMES, 'sort', 'max-columns'].includes(long[1]) ? { name: long[1], value: long[2], before: '' } : undefined;
+  const [, before, name, value] = RG_VALUED.exec(arg) ?? [];
+  return name ? { name, value: value || undefined, before } : undefined;
+}
+
 /** Nothing rg prints before the text of a line is longer: a path, and a few numbers. */
 const RG_LEAD = 4096;
 
@@ -347,7 +364,7 @@ async function rgTextStart(args, ctx, cwd) {
  * shims/ripgrep.mjs), and as scripts do: just-bash's rg plus what it lacks —
  * `--no-config` (it reads no config anyway), `--sort=modified` for `--files`
  * (oldest first, like ripgrep), ripgrep's globs (see ripgrepGlob),
- * `--max-columns` (Claude Code's Grep passes it), `--path-separator=/`
+ * `--max-columns` or `-M` (Claude Code's Grep passes it), `--path-separator=/`
  * (dsh-api-workspace-files passes it for the file search; paths here use no
  * other separator), and flags like `(?i)` at the start of a pattern, which
  * it drops: the grep tool has no other way to ignore case. Its default is
@@ -378,13 +395,26 @@ function rgCommand() {
       return a.startsWith('-') ? a : flagged(a);
     });
     const paths = end >= 0 ? args.slice(end + 1).map(flagged) : [];
+    // --max-columns is taken out here, under its name or its letter, with a
+    // value that is a number. With any other it stays, and just-bash's rg ends
+    // the search over an option it does not know, as ripgrep does over the value.
     let maxColumns = 0;
-    options = options.filter((a, i, all) => {
-      const inline = /^--max-columns=(\d+)$/.exec(a);
-      if (inline) { maxColumns = Number(inline[1]); return false; }
-      if (a === '--max-columns' || a === '-M') { maxColumns = Number(all[i + 1]) || 0; all[i + 1] = undefined; return false; }
-      return a !== undefined;
-    });
+    const kept = [];
+    for (let i = 0; i < options.length; i++) {
+      const valued = rgValued(options[i]);
+      // Its value is the next argument: that one is no option.
+      const apart = valued !== undefined && valued.value === undefined;
+      // After its letter the value may follow an equals sign: -M=30.
+      const value = apart ? options[i + 1] : valued?.name === 'M' ? valued.value.replace(/^=/, '') : valued?.value;
+      if ((valued?.name === 'M' || valued?.name === 'max-columns') && /^\d+$/.test(value ?? '')) {
+        maxColumns = Number(value);
+        if (valued.before) kept.push(`-${valued.before}`);
+      } else {
+        kept.push(...options.slice(i, i + 1 + Number(apart)));
+      }
+      i += Number(apart);
+    }
+    options = kept;
     if (!options.some((a) => /^(-[a-zA-Z]*[isS][a-zA-Z]*|--ignore-case|--smart-case|--case-sensitive)$/.test(a))) options.unshift('--case-sensitive');
     const sortModified = options.includes('--sort=modified');
     const cwd = path.resolve('/', ctx.cwd);

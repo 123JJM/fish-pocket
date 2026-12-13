@@ -468,6 +468,62 @@ test('rg --max-columns changes nothing but the over-long texts, however the line
   assert.ok(replaced > 100, `only ${replaced} lines replaced`);
 });
 
+// --max-columns by its letter, the ways ripgrep takes it: -M 30, -M30, -M=30, and after other letters of the same
+// argument that take no value (-nM30). What is the value of another option is not it: the pattern of -eM30 and of
+// -e -M30, the text of -r -M30. Each with what ripgrep 15.1 prints, or with how it ends.
+test('rg takes -M with its value in one argument, alone or after other letters, and never out of the value of another option', async () => {
+  const { dir, rg } = await longLines();
+  const cut = '[Omitted long line]';
+  const m = 'm'.repeat(40);
+  fs.writeFileSync(path.join(dir, 'm.txt'), `M30 here\nand -M30 here\n${m} M30 long\n`);
+  const numbered = ['1:at 12:30:45 needle here', `2:${cut}`, '5:last needle'];
+  const whole = ['1:at 12:30:45 needle here', `2:${LONG.numbers}`, '5:last needle'];
+  const cases = [
+    // Its value in the same argument.
+    [['-M30', '-n', 'needle', 'v1-2-3.txt'], numbered],
+    [['-M=30', '-n', 'needle', 'v1-2-3.txt'], numbered],
+    // After letters that take no value: its value in that argument, or the next.
+    [['-nM30', 'needle', 'v1-2-3.txt'], numbered],
+    [['-nM=30', 'needle', 'v1-2-3.txt'], numbered],
+    [['-nM', '30', 'needle', 'v1-2-3.txt'], numbered],
+    [['-niM30', 'needle', '2026-12-13-notes.txt', 'a.txt'], ['2026-12-13-notes.txt:1:short needle', `2026-12-13-notes.txt:2:${cut}`, 'a.txt:1:beta needle', 'a.txt:2:Needle upper', `a.txt:3:${cut}`]],
+    [['-NM30', 'needle'], [`2026-12-13-notes.txt:${cut}`, '2026-12-13-notes.txt:short needle', `a.txt:${cut}`, 'a.txt:beta needle', 'log-2-3.txt:needle in log', `refs.txt:${cut}`, `v1-2-3.txt:${cut}`, 'v1-2-3.txt:at 12:30:45 needle here', 'v1-2-3.txt:last needle']],
+    [['-nM30', 'needle'], numbered, 'v1-2-3.txt'],
+    // Anywhere among the options: after the pattern, after an option and its value, before the --.
+    [['needle', '-nM30', 'v1-2-3.txt'], numbered],
+    [['-e', 'needle', '-nM30', 'v1-2-3.txt'], numbered],
+    [['-C1', '-nM30', 'last needle', 'v1-2-3.txt'], [`4-${cut}`, '5:last needle']],
+    [['-nC', '1', '-M30', 'last needle', 'v1-2-3.txt'], [`4-${cut}`, '5:last needle']],
+    [['-nM30', '--', 'needle', 'v1-2-3.txt'], numbered],
+    // The last one counts, and 0 is no limit.
+    [['-M100', '-nM30', 'needle', 'v1-2-3.txt'], numbered],
+    [['-nM30', '-M100', 'needle', 'v1-2-3.txt'], whole],
+    [['-nM30', '--max-columns', '0', 'needle', 'v1-2-3.txt'], whole],
+    [['-nM0', 'needle', 'v1-2-3.txt'], whole],
+    // The pattern -e takes, from its own argument or the next, is no -M ...
+    [['-eM30', 'm.txt'], ['M30 here', 'and -M30 here', `${m} M30 long`]],
+    [['-neM30', 'm.txt'], ['1:M30 here', '2:and -M30 here', `3:${m} M30 long`]],
+    [['-e', '-M30', 'm.txt'], ['and -M30 here']],
+    [['--regexp', '-M30', '-n', 'm.txt'], ['2:and -M30 here']],
+    // ... nor is the text put in a match's place, whichever way the limit is written.
+    [['-r', '-M30', 'M30', 'm.txt'], ['-M30 here', 'and --M30 here', `${m} -M30 long`]],
+    [['--replace', '--max-columns=5', 'M30', 'm.txt'], ['--max-columns=5 here', 'and ---max-columns=5 here', `${m} --max-columns=5 long`]],
+    [['-r', '-M', '-n', 'M30', 'm.txt'], ['1:-M here', '2:and --M here', `3:${m} -M long`]],
+    // Both: a limit, and a pattern that reads like one.
+    [['-M30', '-neM30', 'm.txt'], ['1:M30 here', '2:and -M30 here', `3:${cut}`]],
+    [['-nM30', '-e', '-M30', 'm.txt'], ['2:and -M30 here']],
+  ];
+  for (const [args, lines, piped] of cases) {
+    const said = await rg(args, piped);
+    assert.deepEqual(said.sort(), lines.sort(), `rg ${args.join(' ')}${piped ? ` < ${piped}` : ''}`);
+  }
+  // A value that is no number, or none, and the number another letter takes with M30 after it: the search does not run.
+  const ends = async (args) => (await (await runtime()).spawn(spec(['/bin/rg', ...args], dir)).done).exitCode;
+  for (const args of [['-M30n', 'needle', 'v1-2-3.txt'], ['-Mabc', 'needle', 'v1-2-3.txt'], ['-M', 'abc', 'needle', 'v1-2-3.txt'], ['-M', '-n', 'needle', 'v1-2-3.txt'], ['--max-columns', 'abc', 'needle', 'v1-2-3.txt'], ['needle', 'v1-2-3.txt', '-nM'], ['-nA1M30', 'needle', 'v1-2-3.txt']]) {
+    assert.equal(await ends(args), 2, `rg ${args.join(' ')}`);
+  }
+});
+
 test('/dev/null works confined and unconfined; **/ globs match at the root', async () => {
   const sp = await runtime();
   const { default: IosSandboxProvider } = await import('../plugins/sandbox-ios/index.mjs');
