@@ -37,6 +37,7 @@ private struct SettingsList: View {
     @State private var languageChoice = AppLanguage.chosen ?? "system"
     @State private var languageChanged = false
     @AppStorage(WidgetSnapshotWriter.showTitlesKey) private var widgetTitles = true
+    @State private var telemetryOn = Telemetry.enabled
 
     private var mirror: SettingsMirror { app.settings }
 
@@ -113,6 +114,17 @@ private struct SettingsList: View {
                         NavigationLink { PersonalInfoPage() } label: { row("个人信息与权利", "person.text.rectangle") }
                     }
                 }
+            }
+
+            // Usage statistics (`Telemetry`): only in builds that can send them.
+            if Telemetry.available {
+                Section {
+                    Toggle(isOn: $telemetryOn) { Label("使用统计", systemImage: "chart.bar") }
+                        .onChange(of: telemetryOn) { _, on in Telemetry.setEnabled(on) }
+                } footer: {
+                    Text("默认关闭。打开后发送功能的使用和出错情况，用来改进 App 和排查问题，不包含聊天记录、文件和你写的任何内容。登录 Fish Pocket 账号时，统计会和你的账号对应。")
+                }
+                .onAppear { telemetryOn = Telemetry.enabled }
             }
 
             Section {

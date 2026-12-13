@@ -273,6 +273,35 @@ final class AppModel {
             guard let self else { return }
             Task { await FishPocketImageGen.sync(in: self.settings) }
         }
+        // Usage statistics, once a day: how the app is set up, as counts and kinds only (`Telemetry`).
+        Telemetry.shared.describe = { [weak self] in
+            guard let self else { return [:] }
+            let provider = ModelCatalog.shared.defaultSelection?.provider
+            let model = switch provider {
+            case nil: "none"
+            // Fish Pocket credits, a DeepSeek account or a DeepSeek API key by name; any other service
+            // (a custom one has the name the user gave it) only as "other".
+            case FishPocketAPI.provider, "deepseek-account", "deepseek-official": provider ?? "none"
+            default: "other"
+            }
+            var props: [String: JSON] = [
+                "signed_in": .bool(self.fishPocket.signedIn),
+                "default_model": .string(model),
+                "miniapps": .number(Double(MiniAppStore.shared.mine.count)),
+            ]
+            if !self.botTeam.team.isNull {
+                props["bots"] = .number(Double(self.botTeam.bots.count))
+                props["groups"] = .number(Double(self.botTeam.rooms.count))
+            }
+            return props
+        }
+        // While signed in, the service learns which account this install's statistics belong to.
+        Telemetry.shared.account = { [weak self] in
+            guard let account = self?.fishPocket, account.signedIn, let uid = account.user?.uid, !uid.isEmpty else { return nil }
+            return Telemetry.Account(uid: uid) { installId in
+                (try? await account.sendSignedIn("POST", "v1/telemetry/install", body: .object(["installId": .string(installId)]))) != nil
+            }
+        }
     }
 
     func connect() async {

@@ -377,6 +377,7 @@ final class ReadAloud {
 
     /// Read after whatever is being read now, in `owner`'s voice, else the conversation's on screen.
     func enqueue(_ text: String, owner: VoiceOwner? = nil) {
+        Telemetry.record("readaloud")
         enqueue(text, voice: SynthesisVoice.reading(for: owner ?? ownerFor?(scope)))
     }
 

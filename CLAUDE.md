@@ -561,6 +561,20 @@ App 不内置图片，设置页里「微信交流群」一行是个链接，在�
 
 大陆版打开 App、回到前台时读 `GET /v1/app/options` 的 `notice`（`id`、`title`、`body`，可选 `url`），有就在「新功能」、绑定手机号之后弹一次（`AppNoticeSheet`），按 `id` 记住看过的，同一条不再弹；没有这个字段时什么都不显示。文字是服务端写的，原样显示、不翻译。Debug 版用 `-dshOpen notice` 看一条演示公告。
 
+## 使用统计（遥测）
+
+App 把使用统计直接发给 Fish Pocket 服务那边自己部署的 Umami（开源统计），用来看用户实际在用哪些功能、哪里出错，登录了的还能按账号查。`Core/Telemetry.swift` 管开关、队列和发送，`Core/TelemetryUpload.swift` 管发出去的格式（Umami 的 `POST /api/batch`），`Core/TelemetryNames.swift` 管事件名，`scripts/test-swift-units.sh` 测后两个。**只记名字、次数和时间，从不记任何人写的文字。**
+
+- **发到哪**：`<FISH_POCKET_STATS_URL>/api/batch`，用本版本在统计里的网站 ID。两个都是构建设置（`FISH_POCKET_STATS_URL`、`FISH_POCKET_STATS_WEBSITE`，写进 Info.plist 的 `FishPocketStatsURL`、`FishPocketStatsWebsite`；云端从工作流的环境变量读，本地从 `.env.local` 读，和服务地址一样）。统计地址和服务地址分开设，两个版本可以共用一套统计。有一个没带，构建就不发，设置里也没有这个开关。App 直接说 Umami 的格式，以后换统计服务要发版。
+- **默认关闭，用户自己打开**：登录页的登录按钮上面有一个「允许发送使用统计」的勾选框（`StatsConsent`，两个版本都有，不勾也能登录），和「设置 → 使用统计」是同一个开关。只有用户勾了、打开了才发，以后也别改成默认开。关掉时还没发的一起丢掉。大陆版同意隐私政策之前什么都不发（`PrivacyConsent`）。勾选框和设置里的说明都写明只记功能的使用和出错情况、不含聊天记录和用户写的内容。
+- **用户的操作一次一条，Agent 的合并计数**：用户自己做的事用 `Telemetry.record("功能.细分")`，一次一条、带它发生的时间；页面出现在屏幕上用 `Telemetry.view`（窗口回到前台时的当前 Tab 和每次切 Tab，记成 Umami 的页面浏览）。Agent 一轮里很多次的（工具调用 `tool.*`、命令 `cmd.*`、回合结果 `turn.*`）用 `Telemetry.count`，每次发送时一项一条，`count` 是用了几次，时间是这期间第一次（`TelemetryUpload.counted`，`record` 遇到这几类也会改成计数）。另有启动 `app.launch`、每天一次的概况 `config`（是否登录、默认模型是 Fish Pocket、DeepSeek 账号、DeepSeek API Key 还是其他，Bot、群聊、自己做的 Mini App 的个数，另带系统版本和机型）。
+- **什么时候发**：App 在前台时每 45 秒一次，攒满 30 条马上发，离开前台再发一次，一批最多 100 条；没网、服务停了、被限流（5xx、429）时留在手机上（Application Support 的 `telemetry-pending.json`，最多 1000 条）下次再发，别的错误（格式不对）丢掉不重发。
+- **统计里不放账号，不带 IP**：发给统计的不带运行时密钥，也不带任何账号信息，只带一个随机的安装 ID（UserDefaults 里，删 App 重装就换）。Umami 按 IP、User-Agent 和 `id` 算访客，所以 IP 和 User-Agent 都填固定值（`TelemetryUpload.ip`、`userAgent`），`id` 填安装 ID：同一个安装换网络、升级都是同一个访客，Umami 也不按 IP 查地区。Bundle ID 记在 hostname，版本和 build 记在 tag。
+- **按账号查靠服务端的对照表**：登录了 Fish Pocket 账号、统计开着时，App 每天最多一次（换了账号立刻）调 `POST /v1/telemetry/install`（带 session，`{installId}`），服务端记下这个安装 ID 属于哪个账号，注销账号时删掉（`Telemetry.linkToday`，账号由 `AppModel` 通过 `Telemetry.shared.account` 给）。失败了十分钟后再试。账号只进这张表，不进发给统计的事件。
+- **加事件**：名字是最多四段、点分的小写字母、数字和 `_` `-`，48 字以内，不合格的直接丢掉（`TelemetryNames.counter`）。现在有：发消息 `send.<会话类型>.<发送方式>`（在 `PromptRequest.id` 里，所有发消息的入口都经过它）、附件来源 `attach.*`、语音通话 `call.*`、朗读 `readaloud`、语音消息 `voicemsg.play`、Mini App（示例按 id，用户自己做的只记 `miniapp.mine`）；Agent 的工具调用和命令（`SessionModel` 只数实时事件，不数读历史）、回合结果。以后新加用户能感知的功能，在它的入口加一个 `record`。
+- **不能出现在事件名里的**：用户起的名字（Bot、群聊、Mini App、自定义的模型服务、连接器）、命令的参数、文件名、任何输入。工具名经 `TelemetryNames.tool`：连接器的工具一律记 `tool.mcp`，`bash` 只认 `TelemetryNames.commands` 里的命令和 `device` 的能力名，别的命令不记名字。
+- **改了发出去的内容就改隐私政策**：新的事件名、`config` 里新的字段、新的一类事件（不只是同类里多一个功能），要同时改官网隐私政策和 `PRIVACY.md` 的「使用统计」一节，写清发什么、不发什么。
+
 ## 未成年人模式
 
 大陆版的未成年人模式（`Wellbeing/`）锁的是整个 App：每天的时长、22:00 到 6:00 的夜间（监护人可以放开）。开关、监护人密码、首次选的年龄和近几天的用时存在 Keychain 里，删 App 重装还在，不会因此多出当天的时长；忘记密码要设备本人验证（面容 ID 或锁屏密码）才能重设。Debug 版用启动参数 `-dshResetAge YES` 连同 Keychain 里的一起清掉年龄和未成年人模式，配合 `-dshConsent ask`，同意页会重新问年龄。

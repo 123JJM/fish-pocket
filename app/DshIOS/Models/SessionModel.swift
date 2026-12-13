@@ -260,6 +260,23 @@ final class SessionModel {
                 default: break
                 }
             }
+            // Live only: the tools the agent used and the turns that failed, as counters (`Telemetry`).
+            switch event["type"].string {
+            case "assistant/message":
+                for part in event["data"]["message"]["content"].array where part["type"].string == "tool-call" {
+                    let raw = part["arguments"].string ?? ""
+                    let arguments = (try? JSONDecoder().decode(JSON.self, from: Data(raw.utf8))) ?? part["arguments"]
+                    Telemetry.countTool(part["name"].string ?? "", arguments: arguments)
+                }
+            case "turn/end":
+                if let failure = TurnFailure(reason: event["data"]["reason"]) {
+                    Telemetry.count("turn.failed.\(failure.code?.lowercased() ?? "unknown")")
+                } else {
+                    Telemetry.count("turn.\(event["data"]["reason"]["kind"].string ?? "ended")")
+                }
+            default:
+                break
+            }
             // Live only: recording what the agent does in other apps starts and stops with its turn.
             if subagentAddress == nil {
                 PhoneRecorder.shared.observe(event, session: sessionId, request: items.lastUserText)

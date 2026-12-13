@@ -8,7 +8,20 @@ import SwiftUI
 /// narrow and keep it beside the list where it is wide. On an iPhone the drawer slides in over it all.
 struct MainView: View {
     /// The phone's tabs. `pinned`: the Mini App pinned to the tab bar, when there is one (`MiniAppPin`).
-    enum HomeTab: Hashable { case sessions, bot, todo, explore, pinned }
+    enum HomeTab: Hashable {
+        case sessions, bot, todo, explore, pinned
+
+        /// The page's name in usage statistics (`Telemetry.view`).
+        var telemetryName: String {
+            switch self {
+            case .sessions: "sessions"
+            case .bot: "bots"
+            case .todo: "activity"
+            case .explore: "explore"
+            case .pinned: "miniapp"
+            }
+        }
+    }
 
     enum Sheet: String, Identifiable { case modelSettings, plugins, schedules, signIn, cordis, share, watch, capabilities, connectors, phoneControl, remote, fishPocket, deepSeekAccount, imageGen, callDial, dataExport, wellbeing; var id: String { rawValue } }
 
@@ -346,7 +359,12 @@ struct MainView: View {
         }
         // On the tab bar the Bot pages are its Bot tab. A conversation left pushed under another
         // tab is not on screen: what finishes there meanwhile is marked unread, and the watch told.
+        // Usage statistics: the page on screen when the window comes forward, and each one switched to.
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active { Telemetry.view(tab.telemetryName) }
+        }
         .onChange(of: tab) { _, tab in
+            Telemetry.view(tab.telemetryName)
             // Somewhere else, from a row of the drawer or the tab bar: the drawer goes.
             setDrawer(false)
             navigationMark += 1

@@ -189,6 +189,7 @@ final class CallCenter {
             return
         }
         call?.hangUp()
+        Telemetry.record(botId == nil ? "call.session" : "call.bot")
         let call = VoiceCall(sessionId: sessionId, botId: botId, title: title, app: app)
         self.call = call
         Haptics.firm()

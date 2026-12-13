@@ -350,6 +350,9 @@ targetTemplates:
         FishPocketAPIURL: $(FISH_POCKET_API_URL)
         # Who made the pictures the app draws, in their metadata (Views/AIMark.swift); empty names the app.
         FishPocketContentProducer: $(FISH_POCKET_CONTENT_PRODUCER)
+        # Usage statistics (Core/Telemetry.swift): where they go and this app's website there; either empty sends none.
+        FishPocketStatsURL: $(FISH_POCKET_STATS_URL)
+        FishPocketStatsWebsite: $(FISH_POCKET_STATS_WEBSITE)
         # Shared/WidgetSnapshot.swift reads the group from here.
         DshAppGroup: $(DSH_APP_GROUP)
         DshURLScheme: $(DSH_URL_SCHEME)
@@ -396,6 +399,11 @@ targetTemplates:
         # The service's code for the pictures' metadata (Views/AIMark.swift). Empty in source builds;
         # the release build sets it, as it does the API origin.
         FISH_POCKET_CONTENT_PRODUCER: ""
+        # The service's usage statistics (Core/Telemetry.swift): their https address, and this app's
+        # website there (a UUID; each edition has its own). Empty in source builds, which send no
+        # statistics; the release build sets them, like FISH_POCKET_API_URL.
+        FISH_POCKET_STATS_URL: ""
+        FISH_POCKET_STATS_WEBSITE: ""
         # Design tokens (docs/design/README.md §3) live in Assets.xcassets; the accent is the ink colour.
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         # The icons people can switch to in Settings (DshIOS/Views/AppIconPage.swift); drawn by docs/design/brand (make-icons.py and the make-*-icons.swift scripts).
