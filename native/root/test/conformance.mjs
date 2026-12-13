@@ -147,6 +147,12 @@ await check('an emulated child', async () => {
   assert.equal(node.out.trim(), `false ${H}`);
   assert.ok((await run('ls /')).out.includes('home'));
   assert.ok((await run('cat /etc/hosts')).out.includes('localhost'));
+  // The file `node` is given is the program, which a script asks before it does its work.
+  // worker-main.mjs gets that from Module.runMain, which Node does not document.
+  fs.writeFileSync(`${H}/t/main.js`, 'console.log(require.main === module, require.main?.filename);');
+  fs.writeFileSync(`${H}/t/main.mjs`, 'console.log(import.meta.main, import.meta.url);');
+  assert.equal((await run('node main.js')).out.trim(), `true ${H}/t/main.js`);
+  assert.equal((await run('node main.mjs')).out.trim(), `true file://${H}/t/main.mjs`);
 });
 await check('a Unix socket under a long real path', async () => {
   const file = '/tmp/conformance.sock';

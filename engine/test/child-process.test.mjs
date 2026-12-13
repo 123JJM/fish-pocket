@@ -43,6 +43,30 @@ test('node finds a script the way the CLI does: extension, directory index', asy
   await assert.rejects(execFile('node', ['scripts/missing'], { cwd: dir }), /Cannot find module/);
 });
 
+// worker-main.mjs gets this from Module.runMain, which Node does not document: when
+// this fails after a Node upgrade, look at how Node now starts its own entry point.
+test('the script node is given is the main module, CommonJS or ES', async () => {
+  const dir = tmp();
+  fs.mkdirSync(path.join(dir, 'lib'));
+  fs.writeFileSync(path.join(dir, 'lib', 'part.js'), 'module.exports = { main: require.main === module, entry: require.main?.filename };');
+  fs.writeFileSync(path.join(dir, 'lib', 'part.mjs'), 'export const main = import.meta.main;');
+  // What a script asks before it does its work: not the main module, it prints nothing and exits 0.
+  fs.writeFileSync(path.join(dir, 'cli.js'), `
+    const part = require('./lib/part.js');
+    if (require.main === module) console.log(JSON.stringify({ mainModule: process.mainModule === module, part }));
+  `);
+  fs.writeFileSync(path.join(dir, 'tool.mjs'), `
+    import { main } from './lib/part.mjs';
+    if (import.meta.main) console.log(JSON.stringify({ part: main }));
+  `);
+  const asMain = `${JSON.stringify({ mainModule: true, part: { main: false, entry: path.join(dir, 'cli.js') } })}\n`;
+  assert.equal((await execFile('node', ['cli.js'], { cwd: dir })).stdout, asMain);
+  assert.equal((await execFile('node', ['cli'], { cwd: dir })).stdout, asMain);
+  assert.equal((await execFile('node', ['tool.mjs'], { cwd: dir })).stdout, '{"part":false}\n');
+  // Code given on the command line is no file's module, as in Node.
+  assert.equal((await execFile('node', ['-p', 'typeof require.main'], { cwd: dir })).stdout, 'undefined\n');
+});
+
 test('node children resolve bare relative fs paths against their cwd', async () => {
   const dir = tmp();
   fs.mkdirSync(path.join(dir, 'sub'));

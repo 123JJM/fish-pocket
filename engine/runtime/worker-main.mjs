@@ -2,7 +2,7 @@
 // process (iOS cannot spawn one). Workers cannot chdir, so the working
 // directory is emulated per worker (worker-cwd.mjs).
 import { parentPort, workerData } from 'node:worker_threads';
-import { createRequire, syncBuiltinESMExports } from 'node:module';
+import Module, { createRequire, syncBuiltinESMExports } from 'node:module';
 import net from 'node:net';
 import path from 'node:path';
 import { Duplex, Readable } from 'node:stream';
@@ -16,10 +16,31 @@ import { installTextDecoder } from './text-decoder.mjs';
 /**
  * The file `node <script>` runs: the CLI finds it as require() does, so
  * `node scripts/postinstall` reaches postinstall.js, while import() takes a path
- * literally. A script that cannot be found is left to import() to report.
+ * literally. Undefined for a script that cannot be found.
  */
 function entryOf(script) {
-  try { return createRequire(script).resolve(script); } catch { return script; }
+  try { return createRequire(script).resolve(script); } catch { return undefined; }
+}
+
+/**
+ * Run `file` as the program of this child. Loaded with import(), it would be a
+ * module that another one asked for, and scripts tell the two apart: one that
+ * does its work under `if (require.main === module)` or `if (import.meta.main)`
+ * then does nothing, prints nothing and exits 0.
+ *
+ * Module.runMain is what Node itself calls on the file of `node <file>` and on
+ * the file of a worker (lib/internal/main/run_main_module.js, worker_thread.js),
+ * this one included; called again here, it makes `file` the entry point the
+ * same way. It is not a documented API: Node keeps it on node:module for
+ * preloads that replace it. "the script node is given is the main module" in
+ * test/child-process.test.mjs and "an emulated child" in
+ * native/root/test/conformance.mjs fail when a Node upgrade changes it.
+ *
+ * It returns before the program has run, and a program that fails to load or
+ * throws ends the child with an uncaught exception, as it did under import().
+ */
+function runAsMain(file) {
+  Module.runMain(file);
 }
 
 /**
@@ -93,7 +114,10 @@ installWorkerDefaults();
 installChildProcess();
 
 if (workerData.script !== undefined) {
-  await import(pathToFileURL(entryOf(workerData.script)).href);
+  const entry = entryOf(workerData.script);
+  // A script that cannot be found is left to import() to report.
+  if (entry === undefined) await import(pathToFileURL(workerData.script).href);
+  else runAsMain(entry);
 } else {
   const filename = path.join(process.cwd(), '[eval]');
   const require = createRequire(filename);
