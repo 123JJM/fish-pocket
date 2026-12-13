@@ -11,6 +11,7 @@ import path from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { Worker } from 'node:worker_threads';
 import { installChildProcess } from './runtime/child-process.mjs';
+import { startNodeWorker, WORKER_FLAGS, WORKER_VALUES } from './runtime/node-worker.mjs';
 import { installWorkerDefaults } from './runtime/worker-defaults.mjs';
 
 const H = '/home/dsh';
@@ -140,7 +141,7 @@ await check('every thread gets the libc++ entry points', async () => {
   }
 });
 await check('an emulated child', async () => {
-  const run = (command) => new Promise((resolve) => childProcess.exec(command, { cwd: `${H}/t` }, (error, stdout, stderr) => resolve({ code: error?.code ?? 0, out: stdout + stderr })));
+  const run = (command, cwd = `${H}/t`) => new Promise((resolve) => childProcess.exec(command, { cwd }, (error, stdout, stderr) => resolve({ code: error?.code ?? 0, out: stdout + stderr })));
   assert.equal((await run('pwd')).out.trim(), `${H}/t`);
   assert.equal((await run('echo ~')).out.trim(), H);
   const node = await run(`node -e "const fs=require('fs'); fs.writeFileSync('c','x'); fs.rmSync('c'); console.log(fs.existsSync('c'), require('os').homedir())"`);
@@ -153,6 +154,58 @@ await check('an emulated child', async () => {
   fs.writeFileSync(`${H}/t/main.mjs`, 'console.log(import.meta.main, import.meta.url);');
   assert.equal((await run('node main.js')).out.trim(), `true ${H}/t/main.js`);
   assert.equal((await run('node main.mjs')).out.trim(), `true file://${H}/t/main.mjs`);
+  // Its preloads run before it, found from its directory, which is not this thread's.
+  // worker-main.mjs gets --require from Module._preloadModules and --import from a
+  // module compiled as the file `<cwd>/`, and Node documents neither.
+  const dir = `${H}/t/preloads`;
+  const note = (name) => `(globalThis.ran ??= []).push(${JSON.stringify(name)});`;
+  fs.mkdirSync(`${dir}/node_modules/pkg`, { recursive: true });
+  fs.writeFileSync(`${dir}/node_modules/pkg/package.json`, JSON.stringify({ name: 'pkg', exports: { custom: './custom.cjs', import: './imported.mjs', require: './required.cjs' } }));
+  fs.writeFileSync(`${dir}/node_modules/pkg/custom.cjs`, note('pkg, custom'));
+  fs.writeFileSync(`${dir}/node_modules/pkg/imported.mjs`, note('pkg, imported'));
+  fs.writeFileSync(`${dir}/node_modules/pkg/required.cjs`, note('pkg, required'));
+  fs.writeFileSync(`${dir}/pre.cjs`, note('pre.cjs'));
+  fs.writeFileSync(`${dir}/pre.mjs`, note('pre.mjs'));
+  fs.writeFileSync(`${dir}/ran.js`, 'console.log(globalThis.ran.join("; "), require.main === module);');
+  assert.equal((await run('node --import ./pre.mjs --import=pkg -r ./pre.cjs --require pkg ran.js', dir)).out.trim(), 'pre.cjs; pkg, required; pre.mjs; pkg, imported true');
+  assert.equal((await run('node -C custom -r pkg -p "globalThis.ran.join()"', dir)).out.trim(), 'pkg, custom');
+  const missing = await run('node -r ./nope.cjs ran.js', dir);
+  assert.equal(missing.code, 1);
+  assert.ok(missing.out.startsWith("Error: Cannot find module './nope.cjs'\nRequire stack:\n- internal/preload\n"), missing.out);
+  assert.ok((await run('node --import ./nope.mjs ran.js', dir)).out.includes(`Cannot find module '${dir}/nope.mjs' imported from ${dir}/\n`));
+  assert.deepEqual(await run('node --import', dir), { code: 9, out: 'node: --import requires an argument\n' });
+  // Its --env-file is read from that directory too, under the variables it already has.
+  fs.writeFileSync(`${dir}/.env`, 'FROM_FILE="in the file, "\nHOME=elsewhere\n');
+  assert.equal((await run('node --env-file=.env -p "process.env.FROM_FILE + process.env.HOME"', dir)).out.trim(), `in the file, ${H}`);
+  assert.deepEqual(await run('node --env-file nope.env -p 1', dir), { code: 9, out: 'node: nope.env: not found\n' });
+  // --loader is module.register(), which starts Node's hooks thread for this child.
+  fs.writeFileSync(`${dir}/loader.mjs`, `export async function resolve(specifier, context, next) {
+    return specifier === 'made:up' ? { url: 'data:text/javascript,export default "from the loader"', shortCircuit: true } : next(specifier, context);
+  }`);
+  fs.writeFileSync(`${dir}/uses.mjs`, 'import word from "made:up"; console.log(word);');
+  assert.equal((await run('node --loader ./loader.mjs uses.mjs', dir)).out.trim(), 'from the loader');
+  // A program may start node with its own process.execArgv, as test runners do for their
+  // workers. In a child that names the preloads every child's thread starts with, a second
+  // time: they are loaded already, and the paths fs.rmSync is given are made real only once.
+  fs.writeFileSync(`${dir}/again.js`, `
+    const code = "const fs = require('fs'); fs.mkdirSync('d/e', { recursive: true }); fs.rmSync('d', { recursive: true }); require('pkg'); console.log(fs.existsSync('d'), globalThis.ran.join())";
+    process.stdout.write(require('node:child_process').execFileSync(process.execPath, [...process.execArgv, '-e', code]));
+  `);
+  assert.equal((await run('node -C custom again.js', dir)).out.trim(), 'false pkg, custom');
+  // An option Node refuses ends the child as it ends Node, not the thread that starts it.
+  assert.deepEqual(await run('node --unhandled-rejections=sometimes ran.js', dir), { code: 9, out: 'node: invalid value for --unhandled-rejections\n' });
+  // A Worker throws on an option it does not take: this Node's takes each one node-worker.mjs hands on.
+  const values = {
+    '--conditions': 'custom', '-C': 'custom', '--disable-warning': 'DEP0005', '--unhandled-rejections': 'strict',
+    '--dns-result-order': 'ipv4first', '--max-http-header-size': '8192', '--network-family-autoselection-attempt-timeout': '500',
+  };
+  assert.deepEqual(Object.keys(values).sort(), [...WORKER_VALUES].sort());
+  for (const flags of [...[...WORKER_FLAGS].map((flag) => [flag]), ...Object.entries(values)]) {
+    const child = startNodeWorker({ code: 'process.exitCode = 42', flags, cwd: dir });
+    child.stdout.resume();
+    child.stderr.resume();
+    assert.equal(await child.exited, 42, flags.join(' '));
+  }
 });
 await check('a Unix socket under a long real path', async () => {
   const file = '/tmp/conformance.sock';

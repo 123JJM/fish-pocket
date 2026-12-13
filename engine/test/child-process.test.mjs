@@ -7,6 +7,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { promisify } from 'node:util';
 import { installChildProcess } from '../runtime/child-process.mjs';
+import { startNodeWorker, WORKER_FLAGS, WORKER_VALUES } from '../runtime/node-worker.mjs';
 
 installChildProcess();
 const cp = await import('node:child_process');
@@ -65,6 +66,220 @@ test('the script node is given is the main module, CommonJS or ES', async () => 
   assert.equal((await execFile('node', ['tool.mjs'], { cwd: dir })).stdout, '{"part":false}\n');
   // Code given on the command line is no file's module, as in Node.
   assert.equal((await execFile('node', ['-p', 'typeof require.main'], { cwd: dir })).stdout, 'undefined\n');
+});
+
+/** A project with a preload of each kind, and programs that print which of them ran first. */
+function preloadProject() {
+  const dir = tmp();
+  const note = (name) => `(globalThis.ran ??= []).push(${JSON.stringify(name)});`;
+  fs.writeFileSync(path.join(dir, 'pre.cjs'), note('pre.cjs'));
+  fs.writeFileSync(path.join(dir, 'pre.mjs'), note('pre.mjs'));
+  // Like a dual package, it gives require() and import different files.
+  const hook = path.join(dir, 'node_modules', 'hook');
+  fs.mkdirSync(hook, { recursive: true });
+  fs.writeFileSync(path.join(hook, 'package.json'), JSON.stringify({ name: 'hook', exports: { import: './hook.mjs', require: './hook.cjs' } }));
+  fs.writeFileSync(path.join(hook, 'hook.cjs'), note('hook, required'));
+  fs.writeFileSync(path.join(hook, 'hook.mjs'), note('hook, imported'));
+  const show = 'console.log(JSON.stringify(globalThis.ran ?? []));';
+  fs.writeFileSync(path.join(dir, 'main.js'), show);
+  fs.writeFileSync(path.join(dir, 'main.mjs'), show);
+  return dir;
+}
+
+/** How a child ended, with what it printed. */
+const ending = (args, options) => new Promise((resolve) => {
+  cp.execFile('node', args, options, (error, stdout, stderr) => resolve({ code: error ? error.code : 0, stdout, stderr }));
+});
+
+// worker-main.mjs runs these itself, once the child's directory is the working directory:
+// --require through Module._preloadModules and --import from a module compiled at that
+// directory, neither a documented API. When this fails after a Node upgrade, look at how
+// Node now runs its own preloads (lib/internal/process/pre_execution.js, run_main.js).
+test('node runs its --require and --import preloads before the program', async () => {
+  const dir = preloadProject();
+  const ran = async (...args) => JSON.parse((await execFile('node', args, { cwd: dir })).stdout);
+  assert.deepEqual(await ran('-r', './pre.cjs', 'main.js'), ['pre.cjs']);
+  assert.deepEqual(await ran('--require', './pre.cjs', 'main.js'), ['pre.cjs']);
+  assert.deepEqual(await ran('--require=./pre.cjs', 'main.mjs'), ['pre.cjs']);
+  assert.deepEqual(await ran('--import', './pre.mjs', 'main.js'), ['pre.mjs']);
+  assert.deepEqual(await ran('--import=./pre.mjs', 'main.mjs'), ['pre.mjs']);
+  assert.deepEqual(await ran('-r', path.join(dir, 'pre.cjs'), '--import', path.join(dir, 'pre.mjs'), 'main.js'), ['pre.cjs', 'pre.mjs']);
+  // A package is found from the child's directory, by the entry its kind of load asks for.
+  assert.deepEqual(await ran('-r', 'hook', 'main.js'), ['hook, required']);
+  assert.deepEqual(await ran('--import', 'hook', 'main.js'), ['hook, imported']);
+  // Every --require runs before any --import, each kind in the order given.
+  assert.deepEqual(await ran('--import', './pre.mjs', '-r', 'hook', '--import=hook', '-r', './pre.cjs', 'main.js'), ['hook, required', 'pre.cjs', 'pre.mjs', 'hook, imported']);
+  // Code on the command line gets them too.
+  assert.deepEqual(await ran('-r', './pre.cjs', '--import', './pre.mjs', '-p', 'JSON.stringify(globalThis.ran)'), ['pre.cjs', 'pre.mjs']);
+  assert.deepEqual(await ran('--import=hook', '-e', 'console.log(JSON.stringify(globalThis.ran))'), ['hook, imported']);
+  // The program is still the main module, with the arguments it was given.
+  fs.writeFileSync(path.join(dir, 'cli.js'), 'console.log(require.main === module, process.argv.slice(1).join(" "));');
+  assert.equal((await execFile('node', ['-r', './pre.cjs', '--import', './pre.mjs', 'cli.js', '-r', 'x'], { cwd: dir })).stdout, `true ${path.join(dir, 'cli.js')} -r x\n`);
+});
+
+test('a preload runs in the child its program gets: the directory, the arguments, the child_process', async () => {
+  const dir = preloadProject();
+  // A child the emulation starts is a thread of this process, so it has this pid; one Node started would not.
+  const seen = "{ cwd: process.cwd(), script: process.argv[1], child: Number(execFileSync('node', ['-p', 'process.pid'])) === process.pid }";
+  fs.writeFileSync(path.join(dir, 'seen.cjs'), `const { execFileSync } = require('node:child_process'); globalThis.required = { ...${seen}, preloading: module.isPreloading };`);
+  fs.writeFileSync(path.join(dir, 'seen.mjs'), `import { execFileSync } from 'node:child_process'; globalThis.imported = ${seen};`);
+  fs.writeFileSync(path.join(dir, 'show.js'), 'console.log(JSON.stringify([globalThis.required, globalThis.imported]));');
+  const { stdout } = await execFile('node', ['-r', './seen.cjs', '--import', './seen.mjs', 'show.js'], { cwd: dir });
+  const expected = { cwd: dir, script: path.join(dir, 'show.js'), child: true };
+  assert.deepEqual(JSON.parse(stdout), [{ ...expected, preloading: true }, expected]);
+});
+
+test('a preload that is missing, throws or exits ends the child as it ends Node, and the program does not run', async () => {
+  const dir = preloadProject();
+  fs.writeFileSync(path.join(dir, 'throws.cjs'), 'throw new Error("not today");');
+  fs.writeFileSync(path.join(dir, 'throws.mjs'), 'throw new Error("not today");');
+  fs.writeFileSync(path.join(dir, 'exits.cjs'), 'process.exit(7);');
+  const failed = async (args, code, message) => {
+    const ended = await ending([...args, 'main.js'], { cwd: dir });
+    assert.equal(ended.code, code, `${args.join(' ')}: ${ended.stderr}`);
+    assert.equal(ended.stdout, '', args.join(' '));
+    assert.ok(ended.stderr.includes(message), `${args.join(' ')}: ${ended.stderr}`);
+  };
+  await failed(['-r', './nope.cjs'], 1, "Error: Cannot find module './nope.cjs'\nRequire stack:\n- internal/preload\n");
+  await failed(['--require=nope'], 1, "Error: Cannot find module 'nope'\nRequire stack:\n- internal/preload\n");
+  await failed(['--import', './nope.mjs'], 1, `Error [ERR_MODULE_NOT_FOUND]: Cannot find module '${path.join(dir, 'nope.mjs')}' imported from ${dir}/\n`);
+  await failed(['--import=nope'], 1, `Error [ERR_MODULE_NOT_FOUND]: Cannot find package 'nope' imported from ${dir}/\n`);
+  await failed(['-r', './throws.cjs'], 1, 'Error: not today\n');
+  await failed(['--import', './throws.mjs'], 1, 'Error: not today\n');
+  await failed(['-r', './exits.cjs'], 7, '');
+});
+
+test('node names the option that lacks its value and exits 9, as Node does', async () => {
+  const dir = preloadProject();
+  const refused = (args) => ending(args, { cwd: dir });
+  assert.deepEqual(await refused(['-r']), { code: 9, stdout: '', stderr: 'node: -r requires an argument\n' });
+  assert.deepEqual(await refused(['--import=', 'main.js']), { code: 9, stdout: '', stderr: 'node: --import= requires an argument\n' });
+  // Another option is not a value.
+  assert.deepEqual(await refused(['--require', '--import', './pre.mjs', 'main.js']), { code: 9, stdout: '', stderr: 'node: --require requires an argument\n' });
+  assert.deepEqual(await refused(['--env-file']), { code: 9, stdout: '', stderr: 'node: --env-file requires an argument\n' });
+});
+
+// A Worker throws on these as it is made, in the thread that starts the child: the child
+// has to end with what Node says, and that thread has to go on.
+test('node says what is wrong with the options it was given and exits 9, as Node does', async () => {
+  const dir = preloadProject();
+  const refused = (args) => ending(args, { cwd: dir });
+  assert.deepEqual(await refused(['--unhandled-rejections=sometimes', 'main.js']), { code: 9, stdout: '', stderr: 'node: invalid value for --unhandled-rejections\n' });
+  assert.deepEqual(await refused(['--tls-min-v1.3', '--tls-max-v1.2', 'main.js']), { code: 9, stdout: '', stderr: 'node: either --tls-min-v1.3 or --tls-max-v1.2 can be used, not both\n' });
+  // Node checks them before it loads anything.
+  assert.deepEqual(await refused(['--unhandled-rejections', 'sometimes', '-r', './nope.cjs', 'main.js']), { code: 9, stdout: '', stderr: 'node: invalid value for --unhandled-rejections\n' });
+});
+
+test('node --env-file gives the program the variables of its files, under the ones it already has', async () => {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, '.env'), 'FIRST=file\nQUOTED="two words"\nGIVEN=file\n');
+  fs.writeFileSync(path.join(dir, 'local.env'), 'FIRST=local\n');
+  fs.mkdirSync(path.join(dir, 'folder'));
+  const env = { ...process.env, GIVEN: 'environment' };
+  const show = ['-p', 'JSON.stringify([process.env.FIRST, process.env.QUOTED, process.env.GIVEN])'];
+  const shown = async (...flags) => JSON.parse((await execFile('node', [...flags, ...show], { cwd: dir, env })).stdout);
+  assert.deepEqual(await shown('--env-file', '.env'), ['file', 'two words', 'environment']);
+  assert.deepEqual(await shown('--env-file=.env'), ['file', 'two words', 'environment']);
+  assert.deepEqual(await shown(`--env-file=${path.join(dir, '.env')}`), ['file', 'two words', 'environment']);
+  // A later file wins over an earlier one.
+  assert.deepEqual(await shown('--env-file=.env', '--env-file', 'local.env'), ['local', 'two words', 'environment']);
+  assert.deepEqual(await shown('--env-file=local.env', '--env-file=.env'), ['file', 'two words', 'environment']);
+  // A preload reads them as the program does.
+  fs.writeFileSync(path.join(dir, 'pre.cjs'), 'globalThis.early = process.env.FIRST;');
+  assert.equal((await execFile('node', ['-r', './pre.cjs', '--env-file=.env', '-p', 'globalThis.early'], { cwd: dir, env })).stdout, 'file\n');
+  // A file that is not there stops Node, unless the option says it may be missing.
+  assert.deepEqual(await ending(['--env-file=nope.env', ...show], { cwd: dir, env }), { code: 9, stdout: '', stderr: 'node: nope.env: not found\n' });
+  assert.deepEqual(await ending(['--env-file', 'folder', ...show], { cwd: dir, env }), { code: 9, stdout: '', stderr: 'node: folder: invalid format\n' });
+  assert.deepEqual(await ending(['--env-file-if-exists', 'nope.env', '--env-file-if-exists=.env', ...show], { cwd: dir, env }), {
+    code: 0, stdout: '["file","two words","environment"]\n', stderr: 'nope.env not found. Continuing without it.\n',
+  });
+});
+
+test('node --conditions picks the entry a package gives that condition, for require and import', async () => {
+  const dir = tmp();
+  const pkg = path.join(dir, 'node_modules', 'flavor');
+  fs.mkdirSync(pkg, { recursive: true });
+  fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ name: 'flavor', exports: { custom: './custom.js', default: './plain.js' } }));
+  fs.writeFileSync(path.join(pkg, 'custom.js'), 'module.exports = "custom";');
+  fs.writeFileSync(path.join(pkg, 'plain.js'), 'module.exports = "plain";');
+  fs.writeFileSync(path.join(dir, 'both.cjs'), 'import("flavor").then((imported) => console.log(require("flavor"), imported.default));');
+  const flavor = async (...flags) => (await execFile('node', [...flags, 'both.cjs'], { cwd: dir })).stdout;
+  assert.equal(await flavor(), 'plain plain\n');
+  assert.equal(await flavor('--conditions', 'custom'), 'custom custom\n');
+  assert.equal(await flavor('--conditions=custom'), 'custom custom\n');
+  assert.equal(await flavor('-C', 'custom'), 'custom custom\n');
+  assert.equal(await flavor('-C', 'other', '-C', 'custom'), 'custom custom\n');
+});
+
+test('node --loader registers module hooks for that child alone', async () => {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, 'loader.mjs'), `
+    export async function resolve(specifier, context, next) {
+      if (specifier === 'made:up') return { url: 'data:text/javascript,export default "from the loader"', shortCircuit: true };
+      return next(specifier, context);
+    }
+  `);
+  fs.writeFileSync(path.join(dir, 'main.mjs'), 'import word from "made:up"; console.log(word);');
+  fs.writeFileSync(path.join(dir, 'main.cjs'), 'import("made:up").then((made) => console.log(made.default));');
+  for (const flags of [['--loader', './loader.mjs'], ['--experimental-loader=./loader.mjs'], ['--loader', path.join(dir, 'loader.mjs')]]) {
+    assert.equal((await execFile('node', [...flags, 'main.mjs'], { cwd: dir })).stdout, 'from the loader\n', flags.join(' '));
+    assert.equal((await execFile('node', [...flags, 'main.cjs'], { cwd: dir })).stdout, 'from the loader\n', flags.join(' '));
+  }
+  // The hooks apply to the preloads that follow them, as in Node.
+  fs.writeFileSync(path.join(dir, 'pre.mjs'), 'import word from "made:up"; globalThis.word = word;');
+  assert.equal((await execFile('node', ['--import', './pre.mjs', '--loader', './loader.mjs', '-p', 'globalThis.word'], { cwd: dir })).stdout, 'from the loader\n');
+  // The next child has none of them, and neither has the thread that started both.
+  const without = await ending(['main.mjs'], { cwd: dir });
+  assert.equal(without.code, 1);
+  assert.equal(without.stdout, '');
+  await assert.rejects(import('made:up'));
+  const missing = await ending(['--loader', './nope.mjs', 'main.mjs'], { cwd: dir });
+  assert.equal(missing.code, 1);
+  assert.ok(missing.stderr.includes(`Cannot find module '${path.join(dir, 'nope.mjs')}' imported from ${dir}/`), missing.stderr);
+});
+
+// A Worker throws on an option it does not take, this Node's or the next one's, so a child
+// is started with each option node-worker.mjs hands on. The values are ones the options accept.
+test("the options a child's thread takes start its worker, and do there what they do in Node", async () => {
+  const dir = tmp();
+  const values = {
+    '--conditions': 'custom', '-C': 'custom', '--disable-warning': 'DEP0005', '--unhandled-rejections': 'strict',
+    '--dns-result-order': 'ipv4first', '--max-http-header-size': '8192', '--network-family-autoselection-attempt-timeout': '500',
+  };
+  assert.deepEqual(Object.keys(values).sort(), [...WORKER_VALUES].sort());
+  const given = [...[...WORKER_FLAGS].map((flag) => [flag]), ...Object.entries(values), ...Object.entries(values).filter(([name]) => name.startsWith('--')).map((pair) => [pair.join('=')])];
+  for (const flags of given) {
+    const child = startNodeWorker({ code: 'process.exitCode = 42', flags, cwd: dir });
+    child.stdout.resume();
+    child.stderr.resume();
+    assert.equal(await child.exited, 42, flags.join(' '));
+  }
+  const warning = ['-e', 'process.emitWarning("careful")'];
+  assert.match((await ending(warning, { cwd: dir })).stderr, /Warning: careful/);
+  assert.equal((await ending(['--no-warnings', ...warning], { cwd: dir })).stderr, '');
+  assert.equal((await ending(['--enable-source-maps', '-p', 'process.sourceMapsEnabled'], { cwd: dir })).stdout, 'true\n');
+  assert.equal((await ending(['--dns-result-order', 'ipv6first', '-p', 'require("node:dns").getDefaultResultOrder()'], { cwd: dir })).stdout, 'ipv6first\n');
+  const rejection = ['-e', 'Promise.reject(new Error("unhandled")); setTimeout(() => console.log("alive"), 20)'];
+  assert.equal((await ending(rejection, { cwd: dir })).code, 1);
+  assert.deepEqual(await ending(['--unhandled-rejections=none', ...rejection], { cwd: dir }), { code: 0, stdout: 'alive\n', stderr: '' });
+});
+
+// Programs start their own node this way. In a child, process.execArgv is what its thread
+// started with: the options handed on to its Worker, after the preloads every child has
+// (PRELOAD in real-paths.mjs), which are then named a second time.
+test('a child starts node with its own process.execArgv', async () => {
+  const dir = tmp();
+  const pkg = path.join(dir, 'node_modules', 'flavor');
+  fs.mkdirSync(pkg, { recursive: true });
+  fs.writeFileSync(path.join(pkg, 'package.json'), JSON.stringify({ name: 'flavor', exports: { custom: './custom.js', default: './plain.js' } }));
+  fs.writeFileSync(path.join(pkg, 'custom.js'), 'module.exports = "custom";');
+  fs.writeFileSync(path.join(pkg, 'plain.js'), 'module.exports = "plain";');
+  fs.writeFileSync(path.join(dir, 'runner.js'), `
+    const { execFileSync } = require('node:child_process');
+    process.stdout.write(execFileSync(process.execPath, [...process.execArgv, '-p', 'require("flavor")']));
+  `);
+  assert.equal((await execFile('node', ['runner.js'], { cwd: dir })).stdout, 'plain\n');
+  assert.equal((await execFile('node', ['-C', 'custom', 'runner.js'], { cwd: dir })).stdout, 'custom\n');
 });
 
 test('node children resolve bare relative fs paths against their cwd', async () => {

@@ -2,7 +2,7 @@
 // process (iOS cannot spawn one). Workers cannot chdir, so the working
 // directory is emulated per worker (worker-cwd.mjs).
 import { parentPort, workerData } from 'node:worker_threads';
-import Module, { createRequire, syncBuiltinESMExports } from 'node:module';
+import Module, { createRequire, register, syncBuiltinESMExports } from 'node:module';
 import net from 'node:net';
 import path from 'node:path';
 import { Duplex, Readable } from 'node:stream';
@@ -41,6 +41,35 @@ function entryOf(script) {
  */
 function runAsMain(file) {
   Module.runMain(file);
+}
+
+/**
+ * Run what `node` was told to load before the program, in Node's order whatever
+ * order the options came in: every --require, then the hooks of every --loader,
+ * then every --import (lib/internal/process/pre_execution.js and
+ * lib/internal/modules/run_main.js). In the Worker's execArgv they would run
+ * before this thread has the child's working directory and its child_process,
+ * and a preload is found from that directory: `-r ./instrument.cjs`,
+ * `--import tsx`.
+ *
+ * Module._preloadModules is what Node itself calls for --require; with it
+ * `module.isPreloading` is set, and a preload that is missing is reported under
+ * "Require stack: - internal/preload". For --import, Node imports from the URL
+ * of the working directory. import() resolves against the module it is written
+ * in, so one is compiled as the file `<cwd>/`. Neither is a documented API:
+ * "node runs its --require and --import preloads" in test/child-process.test.mjs
+ * and "an emulated child" in native/root/test/conformance.mjs fail when a Node
+ * upgrade changes them. --loader goes through module.register(), which is one.
+ */
+async function preload({ requires, loaders, imports }) {
+  if (requires.length > 0) Module._preloadModules(requires);
+  const directory = `${process.cwd()}${path.sep}`;
+  for (const loader of loaders) register(loader, pathToFileURL(directory));
+  if (imports.length === 0) return;
+  const here = new Module(directory);
+  here.filename = directory;
+  here._compile('module.exports = (specifier) => import(specifier);', directory);
+  for (const specifier of imports) await here.exports(specifier);
 }
 
 /**
@@ -83,6 +112,9 @@ function installControlChannel() {
   return control;
 }
 
+// Options Node refuses to start with: node-worker.mjs has said which on stderr, and this is Node's exit code for it.
+if (workerData.refused) process.exit(9);
+
 emulateCwd(workerData.cwd);
 process.argv[1] = workerData.script ?? '[eval]';
 
@@ -112,6 +144,7 @@ installTextDecoder();
 // Children of this child go through the same emulation.
 installWorkerDefaults();
 installChildProcess();
+await preload(workerData.preload);
 
 if (workerData.script !== undefined) {
   const entry = entryOf(workerData.script);

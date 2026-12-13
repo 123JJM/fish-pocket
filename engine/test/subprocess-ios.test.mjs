@@ -54,6 +54,18 @@ test('node runs in a worker thread', async () => {
   assert.match(out, /42/);
 });
 
+test('node started by a script runs its preloads, and says when one is missing', async () => {
+  const sp = await runtime();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ios-'));
+  fs.writeFileSync(path.join(dir, 'pre.cjs'), 'globalThis.pre = "required";');
+  fs.writeFileSync(path.join(dir, 'pre.mjs'), 'globalThis.pre += ", imported";');
+  fs.writeFileSync(path.join(dir, 'main.js'), 'console.log("main sees", globalThis.pre);');
+  const h = sp.spawn(spec(['bash', '-c', 'node --import ./pre.mjs -r ./pre.cjs main.js; node -r ./nope.cjs main.js; echo "exit $?"'], dir));
+  assert.equal((await h.done).exitCode, 0);
+  assert.equal(h.collected.stdout.readFrom(0).text, 'main sees required, imported\nexit 1\n');
+  assert.match(h.collected.stderr.readFrom(0).text, /Cannot find module '\.\/nope\.cjs'/);
+});
+
 test('terminate aborts a running script', async () => {
   const sp = await runtime();
   const h = sp.spawn(spec(['bash', '-c', 'sleep 30'], os.tmpdir()));
