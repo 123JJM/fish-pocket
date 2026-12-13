@@ -1211,9 +1211,218 @@ test("execFile and exec hand spawn nothing of the stdio they are given: the chil
 
 test('execFile and exec hand spawn the signal they are given: when it aborts, the child is stopped', async () => {
   const dir = handedProject();
-  // Node's callback has an AbortError then, and here the error of a command that failed: told is what both have.
+  // What the callback is handed then, an AbortError, is asked with what stops a child, below.
   const stopped = { ...threePipes, failed: true, stdout: 'started\n', stderr: '', ended: [null, 'SIGTERM'] };
   for (const way of ['execFile', 'execFile, promisified', 'exec']) assert.deepEqual(await handed(dir, way, [{ signal: 'aborts at the first output' }]), [stopped], way);
+});
+
+// What stops a child before its time: the `timeout` of a spawn, and a `signal` that aborts. Node's spawn stops the
+// child with `killSignal`, SIGTERM when it is given none, once the timeout has passed, unless the child has ended by
+// then; and when the signal aborts: at once while the child runs, and a tick after the child has started when the
+// signal had aborted before the call. A child that the signal stopped tells an 'error' of it first, an AbortError
+// whose cause is what the signal was aborted with. One that had ended tells none: nothing listens to the signal by
+// then. fork() is a spawn, with both. execFile() and exec() hand spawn their signal and not their killSignal, so the
+// child is stopped with SIGTERM, and their callback is handed that AbortError, once, with what the child had written.
+// A caller makes one call and tells what it saw of the child: its events in order, what came out of its stdout,
+// whether it counts as killed, how many listen to the signal in the end, and, of an execFile or exec, what the
+// callback was handed, whether the child's stdout and stderr were destroyed by then, and how many times it came.
+// `silent.js` says nothing for three seconds, `lasting.js` that it has started, `quick.js` is done at once; the
+// shell sleeps three seconds.
+// A program that is not there has no pid, and Node's kill() of it in the tick of the call signals the caller's own
+// process group. So each caller is started in a group of its own, and takes no notice of a SIGTERM.
+const STOPPED_SCRIPTS = {
+  'silent.js': `setTimeout(() => process.stdout.write('finished\\n'), 3000);`,
+  'lasting.js': `process.stdout.write('started\\n'); setTimeout(() => process.stdout.write('finished\\n'), 3000);`,
+  'quick.js': `process.stdout.write('done\\n');`,
+  'caller.js': `
+    const cp = require('node:child_process');
+    const events = require('node:events');
+    const path = require('node:path');
+    const util = require('node:util');
+    const [way, script, given, act] = JSON.parse(process.argv[2]);
+    const file = path.join(__dirname, script + '.js');
+    const controller = new AbortController();
+    const abort = () => controller.abort(...(/with a reason/.test(given.signal) ? [new Error('enough')] : []));
+    if (/^aborted before the call/.test(given.signal)) abort();
+    const options = { ...given, ...(given.signal ? { signal: controller.signal } : {}) };
+    const told = { seen: [], out: '' };
+    process.on('SIGTERM', () => {});
+    // An error as it is told. Of an AbortError: what it has of its own, and whether its cause is the signal's reason.
+    const brief = (error) => error && {
+      name: error.name, code: error.code, message: error.message,
+      ...(error.name === 'AbortError' ? { keys: Object.keys(error).sort(), cause: error.cause === controller.signal.reason ? 'the reason of the signal: ' + error.cause.message : String(error.cause) } : {}),
+    };
+    let handed;
+    let calls = 0;
+    const done = (error, stdout, stderr) => { calls += 1; handed ??= { error: brief(error), stdout, stderr, destroyed: [child.stdout.destroyed, child.stderr.destroyed] }; };
+    const promised = (fn, ...args) => {
+      const promise = util.promisify(fn)(...args);
+      promise.then(({ stdout, stderr }) => done(null, stdout, stderr), (error) => done(error, error.stdout, error.stderr));
+      return promise.child;
+    };
+    const armed = () => process.getActiveResourcesInfo().filter((name) => name === 'Timeout').length;
+    const tell = () => {
+      clearTimeout(patience);
+      if (way.startsWith('exec')) Object.assign(told, { handed, calls });
+      if (given.signal) told.listening = events.getEventListeners(controller.signal, 'abort').length;
+      told.killed = child.killed;
+      process.stdout.write('\\ntold ' + JSON.stringify(told) + '\\n');
+    };
+    const patience = setTimeout(() => { told.seen.push(['gave up waiting']); tell(); process.exit(0); }, 8000);
+    const before = armed();
+    const child = {
+      'spawn': () => cp.spawn(process.execPath, [file], options),
+      'spawn of node by its name': () => cp.spawn('node', [file], options),
+      'spawn of sh': () => cp.spawn('sh', ['-c', 'sleep 3'], options),
+      'spawn of a line for the shell': () => cp.spawn('sleep 3', { ...options, shell: true }),
+      'spawn of what is not there': () => cp.spawn('/nonexistent/program', [], options),
+      'fork': () => cp.fork(file, [], { ...options, silent: true }),
+      'execFile': () => cp.execFile(process.execPath, [file], options, done),
+      'execFile, promisified': () => promised(cp.execFile, process.execPath, [file], options),
+      'exec': () => cp.exec('node ' + JSON.stringify(file), options, done),
+      'exec, promisified': () => promised(cp.exec, 'node ' + JSON.stringify(file), options),
+      'exec of a line for the shell': () => cp.exec('sleep 3', options, done),
+      'execFile of what is not there': () => cp.execFile('/nonexistent/program', [], options, done),
+    }[way]();
+    const during = armed();
+    child.stdout?.on('data', (chunk) => {
+      told.out += chunk;
+      if (/^aborts at the first output/.test(given.signal)) abort();
+    });
+    child.on('spawn', () => told.seen.push(['spawn']));
+    if (act !== 'with no listener of its own for an error') child.on('error', (error) => told.seen.push(['error', brief(error)]));
+    child.on('exit', (code, signal) => told.seen.push(['exit', code, signal]));
+    child.on('close', (code, signal) => {
+      told.seen.push(['close', code, signal]);
+      // The timers set by the call, and those of them left now.
+      if (act === 'telling what is armed') told.armed = [during - before, armed() - before];
+      if (given.signal === 'aborts when the child has ended') { told.listeningAtTheEnd = events.getEventListeners(controller.signal, 'abort').length; abort(); }
+      // A turn of the loop for what may come of that, and for a callback that comes after 'close'.
+      setTimeout(tell, 50);
+    });
+    if (/^aborted in the tick of the call/.test(given.signal)) abort();
+    if (act === 'killed in the tick of the call') told.kill = child.kill();
+    if (act === 'killed twice in the tick of the call') told.kill = [child.kill('SIGKILL'), child.kill('SIGTERM')];
+  `,
+};
+const stoppedName = ([way, script, given, act]) => `${way}: ${script} ${JSON.stringify(given)}${act ? `, ${act}` : ''}`;
+/**
+ * What a caller told of each of the calls of `cases`, each `[[way, script, options, act], expected]`, and what was
+ * expected of it, both by the call's name. Six callers at a time. `printed` is what else a caller wrote, `ended` how
+ * one ended that told nothing.
+ */
+async function stoppedCalls(cases) {
+  const dir = tmp();
+  for (const [name, text] of Object.entries(STOPPED_SCRIPTS)) fs.writeFileSync(path.join(dir, name), text);
+  const one = (call) => new Promise((resolve) => {
+    const caller = cp.spawn(process.execPath, [path.join(dir, 'caller.js'), JSON.stringify(call)], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+    const printed = { stdout: '', stderr: '' };
+    for (const name of ['stdout', 'stderr']) caller[name].on('data', (chunk) => { printed[name] += chunk; });
+    caller.on('close', (code, signal) => {
+      const told = /^told (.*)$/m.exec(printed.stdout);
+      const rest = [printed.stdout.replace(/\n?^told .*\n/m, ''), printed.stderr];
+      resolve({ ...(told ? JSON.parse(told[1]) : { ended: signal ?? code }), ...(rest.join('') ? { printed: rest } : {}) });
+    });
+  });
+  const told = {};
+  for (let i = 0; i < cases.length; i += 6) {
+    const calls = cases.slice(i, i + 6).map(([call]) => call);
+    (await Promise.all(calls.map(one))).forEach((result, j) => { told[stoppedName(calls[j])] = result; });
+  }
+  return [told, Object.fromEntries(cases.map(([call, expected]) => [stoppedName(call), expected]))];
+}
+// What these expect is what Node 22 and 24 told of the same calls.
+const ABORTED = { name: 'AbortError', code: 'ABORT_ERR', message: 'The operation was aborted', keys: ['code', 'name'], cause: 'the reason of the signal: This operation was aborted' };
+const NOT_THERE = { name: 'Error', code: 'ENOENT', message: 'spawn /nonexistent/program ENOENT' };
+const endedItself = [['spawn'], ['exit', 0, null], ['close', 0, null]];
+const stoppedBy = (signal) => [['exit', null, signal], ['close', null, signal]];
+/** The events of a child that its signal stopped with `signal`, once it had started. */
+const abortedBy = (signal, error = ABORTED) => [['spawn'], ['error', error], ...stoppedBy(signal)];
+
+test('spawn stops a child whose timeout has passed, with its killSignal, and so does fork', async () => {
+  const cases = [];
+  for (const way of ['spawn', 'spawn of node by its name', 'spawn of sh', 'spawn of a line for the shell', 'fork']) {
+    cases.push([[way, 'silent', { timeout: 300 }], { seen: [['spawn'], ...stoppedBy('SIGTERM')], out: '', killed: true }]);
+    cases.push([[way, 'silent', { timeout: 300, killSignal: 'SIGKILL' }], { seen: [['spawn'], ...stoppedBy('SIGKILL')], out: '', killed: true }]);
+  }
+  cases.push(
+    // A child that ends first: its timeout is called off, and nothing of it stays armed.
+    [['spawn', 'quick', { timeout: 20000 }, 'telling what is armed'], { seen: endedItself, out: 'done\n', armed: [1, 0], killed: false }],
+    // A timeout of 0 is none.
+    [['spawn', 'silent', { timeout: 0 }], { seen: endedItself, out: 'finished\n', killed: false }],
+    // A killSignal of null is none given.
+    [['spawn', 'silent', { timeout: 300, killSignal: null }], { seen: [['spawn'], ...stoppedBy('SIGTERM')], out: '', killed: true }],
+    // A program that is not there has not started, and nothing is stopped.
+    [['spawn of what is not there', 'silent', { timeout: 300 }], { seen: [['error', NOT_THERE], ['close', -2, null]], out: '', killed: false }],
+  );
+  assert.deepEqual(...(await stoppedCalls(cases)));
+});
+
+test('spawn stops a child whose signal aborts, with its killSignal, and tells of it with an AbortError, and so does fork', async () => {
+  const cases = [];
+  for (const way of ['spawn', 'spawn of sh', 'spawn of a line for the shell', 'fork']) {
+    cases.push([[way, 'silent', { signal: 'aborted before the call' }], { seen: abortedBy('SIGTERM'), out: '', listening: 0, killed: true }]);
+    // The error is told as the signal aborts, which here is before the child has started.
+    cases.push([[way, 'silent', { signal: 'aborted in the tick of the call' }], { seen: [['error', ABORTED], ['spawn'], ...stoppedBy('SIGTERM')], out: '', listening: 0, killed: true }]);
+  }
+  for (const way of ['spawn', 'fork']) {
+    cases.push([[way, 'lasting', { signal: 'aborts at the first output' }], { seen: abortedBy('SIGTERM'), out: 'started\n', listening: 0, killed: true }]);
+    cases.push([[way, 'lasting', { signal: 'aborts at the first output', killSignal: 'SIGKILL' }], { seen: abortedBy('SIGKILL'), out: 'started\n', listening: 0, killed: true }]);
+  }
+  const enough = { ...ABORTED, cause: 'the reason of the signal: enough' };
+  cases.push(
+    [['fork', 'silent', { signal: 'aborted before the call', killSignal: 'SIGKILL' }], { seen: abortedBy('SIGKILL'), out: '', listening: 0, killed: true }],
+    // The cause of the AbortError is what the signal was aborted with.
+    [['spawn', 'lasting', { signal: 'aborts at the first output, with a reason' }], { seen: abortedBy('SIGTERM', enough), out: 'started\n', listening: 0, killed: true }],
+    [['spawn', 'silent', { signal: 'aborted before the call, with a reason' }], { seen: abortedBy('SIGTERM', enough), out: '', listening: 0, killed: true }],
+    // A child that has ended is not stopped: no error is told of it, and nothing listens to the signal by then.
+    [['spawn', 'quick', { signal: 'aborts when the child has ended' }], { seen: endedItself, out: 'done\n', listeningAtTheEnd: 0, listening: 0, killed: false }],
+    // Nor is a program that is not there, a tick after the call. In the tick of the call it is not known yet that it
+    // is not there: the kill goes out, and the error of the signal comes before the error of the program.
+    [['spawn of what is not there', 'silent', { signal: 'aborted before the call' }], { seen: [['error', NOT_THERE], ['close', -2, null]], out: '', listening: 0, killed: false }],
+    [['spawn of what is not there', 'silent', { signal: 'aborted in the tick of the call' }], { seen: [['error', ABORTED], ['error', NOT_THERE], ['close', -2, null]], out: '', listening: 0, killed: true }],
+    // Of a signal and a timeout, the first to come stops the child.
+    [['spawn', 'silent', { signal: 'aborted before the call', timeout: 300 }], { seen: abortedBy('SIGTERM'), out: '', listening: 0, killed: true }],
+    [['spawn', 'lasting', { signal: 'aborts at the first output', timeout: 20000 }, 'telling what is armed'], { seen: abortedBy('SIGTERM'), out: 'started\n', armed: [1, 0], listening: 0, killed: true }],
+  );
+  assert.deepEqual(...(await stoppedCalls(cases)));
+});
+
+test('the callback of execFile and exec is handed the AbortError of a child their signal stopped, once, with what the child had written', async () => {
+  const cases = [];
+  for (const way of ['execFile', 'execFile, promisified', 'exec', 'exec, promisified']) {
+    // The error has the command as any error of theirs has, and what was written when they are promises. It is the
+    // one the child tells, so a listener that comes after theirs sees it with these.
+    const error = { ...ABORTED, keys: way.endsWith('promisified') ? ['cmd', 'code', 'name', 'stderr', 'stdout'] : ['cmd', 'code', 'name'] };
+    const stopped = (out) => ({ seen: abortedBy('SIGTERM', error), out, handed: { error, stdout: out, stderr: '', destroyed: [true, true] }, calls: 1, listening: 0, killed: true });
+    cases.push([[way, 'silent', { signal: 'aborted before the call' }], stopped('')]);
+    cases.push([[way, 'lasting', { signal: 'aborts at the first output' }], stopped('started\n')]);
+    // Their killSignal is for their own timeout and maxBuffer: spawn is not handed it.
+    cases.push([[way, 'lasting', { signal: 'aborts at the first output', killSignal: 'SIGKILL' }], stopped('started\n')]);
+  }
+  const error = { ...ABORTED, keys: ['cmd', 'code', 'name'] };
+  cases.push(
+    [['exec of a line for the shell', 'silent', { signal: 'aborted before the call' }], { seen: abortedBy('SIGTERM', error), out: '', handed: { error, stdout: '', stderr: '', destroyed: [true, true] }, calls: 1, listening: 0, killed: true }],
+    [['exec of a line for the shell', 'silent', { signal: 'aborted in the tick of the call' }], { seen: [['error', error], ['spawn'], ...stoppedBy('SIGTERM')], out: '', handed: { error, stdout: '', stderr: '', destroyed: [true, true] }, calls: 1, listening: 0, killed: true }],
+    // Two errors, of the signal and then of a program that is not there: the callback is handed the first, and the
+    // second is taken too, with no listener but theirs.
+    [['execFile of what is not there', 'silent', { signal: 'aborted in the tick of the call' }, 'with no listener of its own for an error'], { seen: [['close', -2, null]], out: '', handed: { error, stdout: '', stderr: '', destroyed: [true, true] }, calls: 1, listening: 0, killed: true }],
+    // A child that has ended: the callback has had its output, and no error comes of the signal.
+    [['execFile', 'quick', { signal: 'aborts when the child has ended' }], { seen: endedItself, out: 'done\n', listeningAtTheEnd: 0, handed: { error: null, stdout: 'done\n', stderr: '', destroyed: [true, true] }, calls: 1, listening: 0, killed: false }],
+  );
+  assert.deepEqual(...(await stoppedCalls(cases)));
+});
+
+test('a child killed in the tick of the call is stopped before it has done anything', async () => {
+  const cases = [];
+  for (const way of ['spawn', 'spawn of sh', 'spawn of a line for the shell', 'fork']) {
+    cases.push([[way, 'silent', {}, 'killed in the tick of the call'], { seen: [['spawn'], ...stoppedBy('SIGTERM')], out: '', kill: true, killed: true }]);
+  }
+  // The first signal is the one it ends with.
+  cases.push([['spawn', 'silent', {}, 'killed twice in the tick of the call'], { seen: [['spawn'], ...stoppedBy('SIGKILL')], out: '', kill: [true, true], killed: true }]);
+  // A program that is not there is not known to be so yet: the kill counts, and then it has not started.
+  cases.push([['spawn of what is not there', 'silent', {}, 'killed in the tick of the call'], { seen: [['error', NOT_THERE], ['close', -2, null]], out: '', kill: true, killed: true }]);
+  assert.deepEqual(...(await stoppedCalls(cases)));
 });
 
 test('pnpm runs as a worker and installs a package', { timeout: 120000 }, async () => {

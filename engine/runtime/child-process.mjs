@@ -173,6 +173,15 @@ function argsAndOptions(args, options) {
   return args == null ? [[], options] : [[], args];
 }
 
+/** Node's AbortError (lib/internal/errors.js): what a child tells that its `signal` stopped, with the signal's reason for its cause. */
+class AbortError extends Error {
+  constructor(reason) {
+    super('The operation was aborted', { cause: reason });
+    this.code = 'ABORT_ERR';
+    this.name = 'AbortError';
+  }
+}
+
 function spawn(file, args, options) {
   [args, options] = argsAndOptions(args, options);
   options = { ...options, cwd: options?.cwd ? path.resolve(String(options.cwd)) : process.cwd() };
@@ -217,7 +226,10 @@ function spawn(file, args, options) {
   // Node has one: process.send and 'message' there, send and 'message' here.
   // What the shell serves and the programs linked into the app have none.
   const ipc = plan.kind === 'node' && Array.isArray(options.stdio) && options.stdio.includes('ipc');
-  let stop = () => {};
+  // Until the child has started there is nothing to stop: a kill in the tick of
+  // the call is kept for when it has, the first one if there are several.
+  let early = null;
+  let stop = (signal) => { early ??= signal; };
   // What is sent before the worker starts is queued.
   const outbox = [];
   let post = (data) => { outbox.push(data); };
@@ -298,10 +310,32 @@ function spawn(file, args, options) {
       return;
     }
     child.emit('spawn');
+    // Killed before it started: it ends there, as a process just started would, having done nothing.
+    if (early) { finish(null, early); return; }
     if (plan.kind === 'node') runNode(plan);
     else if (plan.kind === 'native') runNative(plan.native);
     else runShell(plan.plan);
   });
+
+  // What stops the child before its time, as in Node's spawn (lib/child_process.js),
+  // whatever serves it: a `timeout` that has passed, called off when the child ends
+  // first, and a `signal` that aborts, each with `killSignal`. A signal that had
+  // aborted before the call stops the child a tick after it has started. When the
+  // kill has gone out the child tells an 'error' of it, an AbortError. To a child
+  // that has ended none goes out, and nothing listens to the signal by then.
+  const killSignal = options.killSignal ?? 'SIGTERM';
+  if (options.timeout > 0) {
+    const timer = setTimeout(() => child.kill(killSignal), options.timeout);
+    child.once('exit', () => clearTimeout(timer));
+  }
+  if (options.signal) {
+    const aborted = () => { if (child.kill(killSignal)) child.emit('error', new AbortError(options.signal.reason)); };
+    if (options.signal.aborted) process.nextTick(aborted);
+    else {
+      options.signal.addEventListener('abort', aborted, { once: true });
+      child.once('exit', () => options.signal.removeEventListener('abort', aborted));
+    }
+  }
 
   function runNode(parsed) {
     if (parsed.version) { sink(1)?.write(`${process.version}\n`); return finish(0, null); }
@@ -317,7 +351,6 @@ function spawn(file, args, options) {
     if (child.stdin) child.stdin.pipe(worker.stdin);
     feed(worker.stdout, sink(1));
     feed(worker.stderr, sink(2));
-    if (options.signal) options.signal.addEventListener('abort', () => child.kill(), { once: true });
     let killedWith = null;
     stop = (signal) => { killedWith = signal; worker.worker.terminate(); };
     worker.exited.then((code) => {
@@ -338,7 +371,6 @@ function spawn(file, args, options) {
     // A linked program closes its pipes as it ends (native/python, native/ffmpeg), so each of these is read to its end.
     feed(running.stdout, sink(1));
     feed(running.stderr, sink(2));
-    if (options.signal) options.signal.addEventListener('abort', () => child.kill(), { once: true });
     stop = (signal) => running.kill(signal);
     running.exited.then(({ code, signal }) => finish(code, signal));
   }
@@ -347,7 +379,6 @@ function spawn(file, args, options) {
     const abort = new AbortController();
     let killedWith = null;
     stop = (signal) => { killedWith = signal; abort.abort(); };
-    if (options.signal) options.signal.addEventListener('abort', () => child.kill(), { once: true });
     const input = await readStdin(child.stdin);
     let result;
     try {
@@ -442,7 +473,10 @@ function execFile(file, args, options, callback) {
   const err = collect('stderr');
   let timer;
   if (options.timeout > 0) timer = setTimeout(() => child.kill(options.killSignal ?? 'SIGTERM'), options.timeout);
+  let settled = false;
   const settle = (error, code, signal) => {
+    if (settled) return;
+    settled = true;
     clearTimeout(timer);
     const stdout = out();
     const stderr = err();
@@ -454,8 +488,16 @@ function execFile(file, args, options, callback) {
     if (error) error.cmd = cmd;
     callback?.(error ?? null, stdout, stderr);
   };
-  child.once('error', (error) => settle(error, error.errno, null));
-  child.once('close', (code, signal) => { if (code !== -2) settle(null, code, signal); });
+  // An 'error' of the child is the callback's at once, as in Node (errorhandler):
+  // the command is not there, or the signal stopped the child. The callback has
+  // what was read by then, nothing more is read, and how the child ends after
+  // that is not told a second time.
+  child.on('error', (error) => {
+    child.stdout?.destroy();
+    child.stderr?.destroy();
+    settle(error);
+  });
+  child.once('close', (code, signal) => settle(null, code, signal));
   return child;
 }
 

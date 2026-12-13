@@ -8,6 +8,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import net from 'node:net';
+import { getEventListeners } from 'node:events';
 import os from 'node:os';
 import path from 'node:path';
 import { Writable } from 'node:stream';
@@ -121,4 +122,35 @@ test("a linked program's output to a descriptor is in the file when it has exite
     if (ticks.length >= 15) printing.kill();
   });
   assert.equal(await closes(printing), 'SIGTERM');
+});
+
+// What stops a linked program before its time is what stops any child of spawn (child-process.test.mjs): its
+// timeout, its signal, a kill in the tick of the call. What is expected is what Node 22 and 24 tell of a program of
+// their own that prints as this one does.
+test("a linked program is stopped by spawn's timeout, by its signal with an AbortError, and by a kill in the tick of the call", async () => {
+  /** The events of `program` started with `options`, in order; `act` is what is done to it in the tick of the call. One still there after 5 s is killed. */
+  const seenOf = (options, act = () => {}, program = 'ticks') => new Promise((resolve) => {
+    const child = cp.spawn('python3', ['-c', program], { cwd: home, ...options });
+    const seen = [];
+    const timer = setTimeout(() => { seen.push(['still there']); child.kill('SIGKILL'); }, 5000);
+    child.stdout.resume();
+    child.stderr.resume();
+    child.on('spawn', () => seen.push(['spawn']));
+    child.on('error', (error) => seen.push(['error', error.name, error.code]));
+    child.on('exit', (code, signal) => seen.push(['exit', code, signal]));
+    child.on('close', (code, signal) => { clearTimeout(timer); seen.push(['close', code, signal]); resolve(seen); });
+    act(child);
+  });
+  const stoppedBy = (signal) => [['exit', null, signal], ['close', null, signal]];
+  const aborted = ['error', 'AbortError', 'ABORT_ERR'];
+  assert.deepEqual(await seenOf({ timeout: 300 }), [['spawn'], ...stoppedBy('SIGTERM')]);
+  assert.deepEqual(await seenOf({ timeout: 300, killSignal: 'SIGKILL' }), [['spawn'], ...stoppedBy('SIGKILL')]);
+  assert.deepEqual(await seenOf({ signal: AbortSignal.abort() }), [['spawn'], aborted, ...stoppedBy('SIGTERM')]);
+  const controller = new AbortController();
+  assert.deepEqual(await seenOf({ signal: controller.signal, killSignal: 'SIGKILL' }, (child) => child.stdout.once('data', () => controller.abort())), [['spawn'], aborted, ...stoppedBy('SIGKILL')]);
+  assert.deepEqual(await seenOf({}, (child) => child.kill()), [['spawn'], ...stoppedBy('SIGTERM')]);
+  // A program that has ended by itself: nothing listens to its signal any more.
+  const unused = new AbortController();
+  assert.deepEqual(await seenOf({ signal: unused.signal }, undefined, 'small'), [['spawn'], ['exit', 0, null], ['close', 0, null]]);
+  assert.equal(getEventListeners(unused.signal, 'abort').length, 0);
 });
