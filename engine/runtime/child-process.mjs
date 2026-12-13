@@ -408,7 +408,13 @@ function execFile(file, args, options, callback) {
   args ??= [];
   options = { encoding: 'utf8', maxBuffer: DEFAULT_MAX_BUFFER, ...options };
   checkMaxBuffer(options.maxBuffer);
-  const child = spawn(file, args, options);
+  // Of the options, spawn is handed what Node's execFile hands it and no more:
+  // where the child runs, its environment, whether a shell runs it, and what
+  // aborts it. (Node's hands on four more, which nothing here acts on: uid, gid,
+  // windowsHide, windowsVerbatimArguments.) So nothing is read of a `stdio`: the
+  // child's stdin, stdout and stderr are pipes whatever it says, its output
+  // being what the callback is handed, and an 'ipc' in it gets no channel.
+  const child = spawn(file, args, { cwd: options.cwd, env: options.env, shell: options.shell, signal: options.signal });
   const encoding = options.encoding !== 'buffer' && Buffer.isEncoding(options.encoding) ? options.encoding : null;
   let past;
   /** Collect `child[name]`; the result gives what was read. */

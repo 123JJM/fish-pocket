@@ -1091,6 +1091,131 @@ test("a command that is not Node has no channel, whatever its stdio asks for", a
   assert.deepEqual(await spawned(dir, ['/nonexistent/program'], { stdio: andChannel }), { ...none, seen: [['error', 'ENOENT']], out: '', err: '' });
 });
 
+// execFile() and exec() and the options they are given. Node's hand spawn none of a stdio: the child's stdin, stdout
+// and stderr are pipes whatever it says, what the child writes is what the callback is handed, and an 'ipc' in it
+// gets no channel. A caller makes its call once with each of the options it is given and tells, each time, what it
+// has of the child's streams and of a channel, whether the call failed, what it was handed and how the child ended.
+// To the child's stdin it writes 'typed'. The script says on its stdout what it has of a channel and what it read,
+// and 'err' on its stderr; the line for the shell repeats what it read and says 'err' too. $file in a stdio is a file
+// the caller opened, and what the file holds afterwards is told. After each call the caller prints a line on its own
+// stdout and stderr, so that what a child wrote there is seen with its call. A `signal` among the options stands for
+// one that aborts when the child, then a script that goes on for two seconds, has printed its first line.
+const HANDED_CHILD = `
+  let typed = '';
+  process.stdin.on('data', (chunk) => { typed += chunk; }).on('end', () => {
+    process.stdout.write('out ' + typeof process.send + ' ' + typed + '\\n');
+    process.stderr.write('err\\n');
+  });
+`;
+const HANDED_LASTING = `
+  process.stdout.write('started\\n');
+  setTimeout(() => process.stdout.write('finished\\n'), 2000);
+`;
+const HANDED_CALLER = `
+  const cp = require('node:child_process');
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const util = require('node:util');
+  const [way, each] = JSON.parse(process.argv[2]);
+  const log = path.join(__dirname, way.replace(/\\W/g, '-') + '.txt');
+  const call = (given) => new Promise((resolve) => {
+    const options = { ...given };
+    const fd = String(given.stdio).includes('$file') ? fs.openSync(log, 'w') : undefined;
+    if (fd !== undefined) options.stdio = given.stdio.map((entry) => (entry === '$file' ? fd : entry));
+    const abort = new AbortController();
+    if (given.signal) options.signal = abort.signal;
+    const script = path.join(__dirname, given.signal ? 'lasting.js' : 'show.js');
+    let handed;
+    let ended;
+    let timer;
+    const tell = () => {
+      if (!handed || !ended) return;
+      clearTimeout(timer);
+      const file = fd === undefined ? {} : (fs.closeSync(fd), { file: fs.readFileSync(log, 'utf8') });
+      resolve({ streams, has, ...handed, ended, ...file });
+    };
+    const done = (error, stdout, stderr) => { handed = { failed: Boolean(error), stdout, stderr }; tell(); };
+    const promised = (fn, ...args) => {
+      const promise = util.promisify(fn)(...args);
+      promise.then(({ stdout, stderr }) => done(null, stdout, stderr), (error) => done(error, error.stdout, error.stderr));
+      return promise.child;
+    };
+    const child = {
+      'execFile': () => cp.execFile(process.execPath, [script], options, done),
+      'execFile, promisified': () => promised(cp.execFile, process.execPath, [script], options),
+      'exec': () => cp.exec('node ' + JSON.stringify(script), options, done),
+      'exec of a line for the shell': () => cp.exec('cat; echo err >&2', options, done),
+      'exec of a line for the shell, promisified': () => promised(cp.exec, 'cat; echo err >&2', options),
+    }[way]();
+    const streams = child.stdio.map((stream) => (stream ? 'stream' : stream));
+    const has = { send: typeof child.send, connected: child.connected };
+    timer = setTimeout(() => { handed ??= { failed: 'never handed' }; ended ??= 'never ended'; tell(); }, 5000);
+    child.on('close', (code, signal) => { ended = [code, signal]; tell(); });
+    if (given.signal) child.stdout?.once('data', () => abort.abort());
+    else child.stdin?.end('typed');
+  });
+  (async () => {
+    for (const given of each) {
+      const told = await call(given);
+      process.stderr.write('\\n--\\n');
+      process.stdout.write('\\n-- ' + JSON.stringify(told) + '\\n');
+    }
+  })();
+`;
+/** What the caller of `dir` told of the call it made in `way` with each of the options in `each`, and in `ours` what else came out of its own stdout and stderr with that call. */
+function handed(dir, way, each) {
+  return new Promise((resolve) => {
+    const caller = cp.spawn(process.execPath, [path.join(dir, 'caller.js'), JSON.stringify([way, each])], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] });
+    const printed = { stdout: '', stderr: '' };
+    for (const name of ['stdout', 'stderr']) caller[name].on('data', (chunk) => { printed[name] += chunk; });
+    caller.on('close', () => {
+      const out = printed.stdout.split(/\n-- (.*)\n/);
+      const err = printed.stderr.split('\n--\n');
+      resolve(each.map((given, i) => ({ ...JSON.parse(out[2 * i + 1] ?? '{}'), ours: [out[2 * i], err[i]] })));
+    });
+  });
+}
+function handedProject() {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, 'caller.js'), HANDED_CALLER);
+  fs.writeFileSync(path.join(dir, 'show.js'), HANDED_CHILD);
+  fs.writeFileSync(path.join(dir, 'lasting.js'), HANDED_LASTING);
+  return dir;
+}
+// What these expect is what Node 22 and 24 told of the same calls: with any stdio, what they tell with none.
+const threePipes = { streams: ['stream', 'stream', 'stream'], has: { send: 'undefined', connected: false }, failed: false, stderr: 'err\n', ended: [0, null], ours: ['', ''] };
+const HANDED_WAYS = {
+  execFile: { ...threePipes, stdout: 'out undefined typed\n' },
+  'execFile, promisified': { ...threePipes, stdout: 'out undefined typed\n' },
+  exec: { ...threePipes, stdout: 'out undefined typed\n' },
+  'exec of a line for the shell': { ...threePipes, stdout: 'typed' },
+  'exec of a line for the shell, promisified': { ...threePipes, stdout: 'typed' },
+};
+const UNREAD_STDIO = [
+  // The words spawn knows, and one it does not.
+  'inherit', 'ignore', 'pipe', 'no such word',
+  // Each of the three by itself: none, the caller's own by its name and by its number, a file the caller opened.
+  ['ignore', 'inherit', 'inherit'], ['ignore', 'pipe', 'pipe'], ['pipe', 'ignore', 'ignore'], [0, 1, 2], ['pipe', '$file', '$file'],
+  // An 'ipc', which gets a spawn its channel.
+  ['pipe', 'pipe', 'pipe', 'ipc'], ['ipc', 'pipe', 'pipe'],
+];
+
+test("execFile and exec hand spawn nothing of the stdio they are given: the child's three are pipes, the callback is handed its output, an 'ipc' gets no channel", async () => {
+  const dir = handedProject();
+  const each = [{}, ...UNREAD_STDIO.map((stdio) => ({ stdio }))];
+  const ways = Object.keys(HANDED_WAYS);
+  const told = await Promise.all(ways.map((way) => handed(dir, way, each)));
+  const table = (cell) => Object.fromEntries(ways.map((way, i) => [way, Object.fromEntries(each.map((given, j) => [JSON.stringify(given), cell(way, i, j)]))]));
+  assert.deepEqual(table((way, i, j) => told[i][j]), table((way, i, j) => ({ ...HANDED_WAYS[way], ...(String(each[j].stdio).includes('$file') ? { file: '' } : {}) })));
+});
+
+test('execFile and exec hand spawn the signal they are given: when it aborts, the child is stopped', async () => {
+  const dir = handedProject();
+  // Node's callback has an AbortError then, and here the error of a command that failed: told is what both have.
+  const stopped = { ...threePipes, failed: true, stdout: 'started\n', stderr: '', ended: [null, 'SIGTERM'] };
+  for (const way of ['execFile', 'execFile, promisified', 'exec']) assert.deepEqual(await handed(dir, way, [{ signal: 'aborts at the first output' }]), [stopped], way);
+});
+
 test('pnpm runs as a worker and installs a package', { timeout: 120000 }, async () => {
   const dir = tmp();
   fs.writeFileSync(path.join(dir, 'package.json'), '{"name":"t","private":true}');
