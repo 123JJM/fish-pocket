@@ -94,7 +94,7 @@ function installControlChannel() {
     else if (data?.controlEnd) {
       control.push(null);
       // Nothing else will arrive on it; the channel no longer holds the thread.
-      parentPort.unref();
+      release('control');
     }
   });
   const Base = net.Socket;
@@ -108,8 +108,71 @@ function installControlChannel() {
   net.Socket = ControlSocket;
   syncBuiltinESMExports();
   // Like a process's pipe, the channel is the child's reason to stay alive.
-  parentPort.ref();
+  hold('control');
   return control;
+}
+
+/**
+ * fork()'s channel, as a forked process has it: process.send, process.disconnect,
+ * process.connected, process.channel and the 'message' and 'disconnect' events.
+ * As in Node (lib/child_process.js, lib/internal/child_process.js) the channel
+ * keeps the child alive only while something listens for 'message' or
+ * 'disconnect', or process.channel.ref() asked for it: a child that listens for
+ * nothing ends when its own work is done.
+ */
+function installIpc() {
+  let listeners = 0;
+  let chosen = false;
+  const channel = {
+    ref() { chosen = true; if (process.connected) hold('ipc'); },
+    unref() { chosen = true; release('ipc'); },
+  };
+  const count = (by) => (name) => {
+    if (name !== 'message' && name !== 'disconnect') return;
+    listeners += by;
+    if (chosen || !process.connected) return;
+    if (listeners > 0) hold('ipc'); else release('ipc');
+  };
+  const error = (message, code) => Object.assign(new Error(message), { code });
+  // The channel is gone, from either end: it holds the child no longer.
+  const closed = () => {
+    if (!process.connected) return;
+    process.connected = false;
+    process.channel = null;
+    process.nextTick(() => { release('ipc'); process.emit('disconnect'); });
+  };
+  process.connected = true;
+  process.channel = channel;
+  process.send = (message, handle, options, callback) => {
+    callback = [handle, options, callback].find((value) => typeof value === 'function');
+    if (!process.connected) {
+      const failure = error('Channel closed', 'ERR_IPC_CHANNEL_CLOSED');
+      process.nextTick(() => (callback ? callback(failure) : process.emit('error', failure)));
+      return false;
+    }
+    parentPort.postMessage({ ipc: message });
+    if (callback) process.nextTick(callback, null);
+    return true;
+  };
+  process.disconnect = () => {
+    if (!process.connected) { process.emit('error', error('IPC channel is already disconnected', 'ERR_IPC_DISCONNECTED')); return; }
+    parentPort.postMessage({ ipcDisconnect: true });
+    closed();
+  };
+  process.on('newListener', count(1));
+  process.on('removeListener', count(-1));
+  return { closed };
+}
+
+/** Why this thread waits on the parent's port. With no reason left, the port no longer keeps it alive. */
+const holds = new Set();
+function hold(reason) {
+  holds.add(reason);
+  parentPort.ref();
+}
+function release(reason) {
+  holds.delete(reason);
+  if (holds.size === 0) parentPort.unref();
 }
 
 // Options Node refuses to start with: node-worker.mjs has said which on stderr, and this is Node's exit code for it.
@@ -119,25 +182,24 @@ emulateCwd(workerData.cwd);
 process.argv[1] = workerData.script ?? '[eval]';
 
 // The parent's messages: stdin chunks and fork() IPC. The port only keeps
-// this thread alive while there is a reason to wait on it — IPC is
-// connected, or the script is actually reading stdin — so a script that
-// never touches stdin exits when its own work is done, like a process.
+// this thread alive while there is a reason to wait on it — the script is
+// actually reading stdin, something listens on the IPC channel, the control
+// channel is open — so a script that touches none of them exits when its own
+// work is done, like a process.
 let stdin;
 if (workerData.stdin) {
-  stdin = new Readable({ read() { parentPort.ref(); } });
+  stdin = new Readable({ read() { hold('stdin'); } });
   Object.defineProperty(process, 'stdin', { value: stdin, configurable: true });
 }
+const ipc = workerData.ipc ? installIpc() : undefined;
 parentPort.on('message', (data) => {
   if (data?.stdin !== undefined) stdin?.push(Buffer.from(data.stdin));
-  else if (data?.stdinEnd) { stdin?.push(null); if (!workerData.ipc && !workerData.control) parentPort.unref(); }
+  else if (data?.stdinEnd) { stdin?.push(null); release('stdin'); }
+  else if (data?.ipcDisconnect) ipc.closed();
   else if (data && 'ipc' in data) process.emit('message', data.ipc);
 });
-if (workerData.ipc) {
-  process.send = (message, ...rest) => { parentPort.postMessage({ ipc: message }); rest.find((a) => typeof a === 'function')?.(null); return true; };
-  process.connected = true;
-} else if (!workerData.control) {
-  parentPort.unref();
-}
+// Listening on the port made Node wait on it.
+if (holds.size === 0) parentPort.unref();
 if (workerData.control) installControlChannel();
 installSegmenter();
 installTextDecoder();

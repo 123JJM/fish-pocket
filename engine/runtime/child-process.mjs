@@ -188,13 +188,35 @@ function spawn(file, args, options) {
   const plan = route(file, args, options, env);
   trace(`${plan.kind} ${described(file, args, stdio)} shell=${Boolean(options.shell)}`);
   let stop = () => {};
-  // fork(): messages sent before the worker starts are queued.
+  // fork(): what is sent before the worker starts is queued.
   const outbox = [];
-  let postIpc = (message) => { outbox.push(message); };
+  let post = (data) => { outbox.push(data); };
+  // The channel is gone: the child closed it, or has ended.
+  const disconnected = () => {
+    if (!child.connected) return;
+    child.connected = false;
+    child.emit('disconnect');
+  };
   if (options.ipc) {
+    const error = (message, code) => Object.assign(new Error(message), { code });
     child.connected = true;
-    child.send = (message, ...rest) => { try { postIpc(message); } catch {} rest.find((a) => typeof a === 'function')?.(null); return true; };
-    child.disconnect = () => { child.connected = false; child.emit('disconnect'); };
+    child.send = (message, handle, sendOptions, callback) => {
+      callback = [handle, sendOptions, callback].find((value) => typeof value === 'function');
+      if (!child.connected) {
+        const failure = error('Channel closed', 'ERR_IPC_CHANNEL_CLOSED');
+        process.nextTick(() => (callback ? callback(failure) : child.emit('error', failure)));
+        return false;
+      }
+      try { post({ ipc: message }); } catch {}
+      if (callback) process.nextTick(callback, null);
+      return true;
+    };
+    child.disconnect = () => {
+      if (!child.connected) { child.emit('error', error('IPC channel is already disconnected', 'ERR_IPC_DISCONNECTED')); return; }
+      post({ ipcDisconnect: true });
+      child.connected = false;
+      process.nextTick(() => child.emit('disconnect'));
+    };
   }
   child.ref = () => {};
   child.unref = () => {};
@@ -210,6 +232,7 @@ function spawn(file, args, options) {
     for (const fd of dups) { try { fs.closeSync(fd); } catch {} }
     child.exitCode = code;
     child.signalCode = signal;
+    disconnected();
     child.emit('exit', code, signal);
     // Node destroys the stdin pipe of a child that has exited. execa waits for
     // every stdio stream to settle, so one left open hangs it — pnpm resolving a
@@ -241,9 +264,12 @@ function spawn(file, args, options) {
     if (parsed.version) { sink(1)?.write(`${process.version}\n`); return finish(0, null); }
     const worker = startNodeWorker({ ...parsed, cwd: options.cwd, env: parsed.env ?? env, stdin: stdio[0] === 'pipe', ipc: options.ipc === true });
     if (options.ipc) {
-      worker.worker.on('message', (data) => { if (data && 'ipc' in data) child.emit('message', data.ipc); });
-      for (const message of outbox.splice(0)) worker.worker.postMessage({ ipc: message });
-      postIpc = (message) => worker.worker.postMessage({ ipc: message });
+      worker.worker.on('message', (data) => {
+        if (data?.ipcDisconnect) disconnected();
+        else if (data && 'ipc' in data) child.emit('message', data.ipc);
+      });
+      post = (data) => worker.worker.postMessage(data);
+      for (const data of outbox.splice(0)) post(data);
     }
     if (child.stdin) child.stdin.pipe(worker.stdin);
     const out = sink(1);

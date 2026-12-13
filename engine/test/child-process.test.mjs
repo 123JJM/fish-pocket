@@ -347,6 +347,88 @@ test('fork has an IPC channel', async () => {
   assert.deepEqual(reply, { echo: 'ping' });
 });
 
+/**
+ * Fork `script` of `dir` and tell what its parent saw of it, in order, and what
+ * it printed. `drive` plays the parent: it is given the child, and `seen` to
+ * note what it does. A child still there after 5 s is killed, which shows as
+ * ['exit', null, 'SIGTERM'].
+ */
+function forked(dir, script, drive = () => {}, args = []) {
+  return new Promise((resolve) => {
+    const child = cp.fork(path.join(dir, script), args, { silent: true });
+    const seen = [];
+    let printed = '';
+    for (const stream of [child.stdout, child.stderr]) stream.on('data', (chunk) => { printed += chunk; });
+    child.on('message', (message) => seen.push(['message', message]));
+    child.on('disconnect', () => seen.push(['disconnect', child.connected]));
+    child.on('exit', (code, signal) => seen.push(['exit', code, signal]));
+    const timer = setTimeout(() => child.kill(), 5000);
+    child.on('close', () => { clearTimeout(timer); resolve({ seen, printed }); });
+    drive(child, seen);
+  });
+}
+const ended = [['disconnect', false], ['exit', 0, null]];
+
+// What each of these expects is what Node 22 and 24 did with the same parent and child.
+test('a forked child that listens for nothing ends when its work is done', async () => {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, 'plain.js'), 'console.log(process.argv.slice(2).join(), typeof process.send, typeof process.disconnect, process.connected, typeof process.channel);');
+  assert.deepEqual(await forked(dir, 'plain.js', undefined, ['a', 'b']), { seen: ended, printed: 'a,b function function true object\n' });
+  // What it sent on its way out arrives.
+  fs.writeFileSync(path.join(dir, 'sends.js'), 'process.send({ hi: 1 }); process.send({ hi: 2 }, () => console.log("sent"));');
+  assert.deepEqual(await forked(dir, 'sends.js'), { seen: [['message', { hi: 1 }], ['message', { hi: 2 }], ...ended], printed: 'sent\n' });
+});
+
+test('a forked child stays while it listens on the channel, until the channel closes or it stops listening', async () => {
+  const dir = tmp();
+  // The child closes the channel.
+  fs.writeFileSync(path.join(dir, 'replies.js'), 'process.on("message", (m) => { process.send({ got: m.n * 2 }); process.disconnect(); });');
+  assert.deepEqual(await forked(dir, 'replies.js', (child) => child.send({ n: 21 })), { seen: [['message', { got: 42 }], ...ended], printed: '' });
+  // Its parent does.
+  fs.writeFileSync(path.join(dir, 'listens.js'), 'process.on("message", (m) => process.send(m + 1)); process.on("disconnect", () => console.log("closed", process.connected));');
+  assert.deepEqual(await forked(dir, 'listens.js', (child) => { child.on('message', () => child.disconnect()); child.send(1); }), { seen: [['message', 2], ...ended], printed: 'closed false\n' });
+  // The parent has said everything, and closes it at once: what it sent still arrives.
+  fs.writeFileSync(path.join(dir, 'hears.js'), 'process.on("message", (m) => console.log("got", m));');
+  assert.deepEqual(await forked(dir, 'hears.js', (child) => { child.send(1); child.send(2, () => child.disconnect()); }), { seen: ended, printed: 'got 1\ngot 2\n' });
+  // Its only listener goes.
+  fs.writeFileSync(path.join(dir, 'once.js'), 'process.once("message", (m) => console.log("got", m));');
+  assert.deepEqual(await forked(dir, 'once.js', (child) => child.send('x')), { seen: ended, printed: 'got x\n' });
+  // The parent kills it.
+  assert.deepEqual(await forked(dir, 'listens.js', (child) => { child.on('message', () => child.kill()); child.send(1); }), { seen: [['message', 2], ['disconnect', false], ['exit', null, 'SIGTERM']], printed: '' });
+});
+
+test('process.channel holds a forked child, or lets it go, whatever is listening', async () => {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, 'held.js'), 'process.channel.ref(); process.send("ready");');
+  const waited = (child, seen) => child.on('message', () => setTimeout(() => { seen.push('the parent closes the channel'); child.disconnect(); }, 100));
+  assert.deepEqual((await forked(dir, 'held.js', waited)).seen, [['message', 'ready'], 'the parent closes the channel', ...ended]);
+  fs.writeFileSync(path.join(dir, 'let-go.js'), 'process.on("message", () => {}); process.channel.unref();');
+  assert.deepEqual((await forked(dir, 'let-go.js')).seen, ended);
+});
+
+test('a forked child and its parent are told when they use a channel that is closed', async () => {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, 'after.js'), `
+    process.on('message', () => {
+      process.disconnect();
+      console.log(process.connected, process.channel);
+      console.log(process.send('late', (error) => console.log('send:', error.code)));
+      try { process.disconnect(); } catch (error) { console.log('disconnect:', error.code); }
+    });
+  `);
+  const told = [];
+  const { seen, printed } = await forked(dir, 'after.js', (child) => {
+    child.on('disconnect', () => {
+      told.push(child.send('too late', (error) => told.push(error.code)));
+      try { child.disconnect(); } catch (error) { told.push(error.code); }
+    });
+    child.send('go');
+  });
+  assert.deepEqual(seen, ended);
+  assert.equal(printed, 'false null\nfalse\ndisconnect: ERR_IPC_DISCONNECTED\nsend: ERR_IPC_CHANNEL_CLOSED\n');
+  assert.deepEqual(told, [false, 'ERR_IPC_DISCONNECTED', 'ERR_IPC_CHANNEL_CLOSED']);
+});
+
 test('pnpm runs as a worker and installs a package', { timeout: 120000 }, async () => {
   const dir = tmp();
   fs.writeFileSync(path.join(dir, 'package.json'), '{"name":"t","private":true}');

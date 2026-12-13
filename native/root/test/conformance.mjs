@@ -154,6 +154,18 @@ await check('an emulated child', async () => {
   fs.writeFileSync(`${H}/t/main.mjs`, 'console.log(import.meta.main, import.meta.url);');
   assert.equal((await run('node main.js')).out.trim(), `true ${H}/t/main.js`);
   assert.equal((await run('node main.mjs')).out.trim(), `true file://${H}/t/main.mjs`);
+  // A forked child ends when its work is done, and one that listens on the channel
+  // ends when its parent closes it. One still there after 10 s is killed.
+  fs.writeFileSync(`${H}/t/forked.js`, 'if (process.argv[2]) process.on("message", (m) => process.send(m + 1));');
+  const ending = (child) => new Promise((resolve) => {
+    const timer = setTimeout(() => child.kill(), 10000);
+    child.on('exit', (code, signal) => { clearTimeout(timer); resolve(signal ?? code); });
+  });
+  assert.equal(await ending(childProcess.fork(`${H}/t/forked.js`)), 0);
+  const listening = childProcess.fork(`${H}/t/forked.js`, ['listen']);
+  listening.on('message', (reply) => { assert.equal(reply, 2); listening.disconnect(); });
+  listening.send(1);
+  assert.equal(await ending(listening), 0);
   // Its preloads run before it, found from its directory, which is not this thread's.
   // worker-main.mjs gets --require from Module._preloadModules and --import from a
   // module compiled as the file `<cwd>/`, and Node documents neither.
