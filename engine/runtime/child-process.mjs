@@ -54,6 +54,10 @@ function normalizeStdio(stdio) {
     if (value === 'pipe' || value === 'overlapped') return 'pipe';
     if (i === 0) return 'ignore';
     if (value === 'inherit') return { std: i };
+    // Our own streams themselves. In a child they hold no descriptor to go by:
+    // they are its thread's, not a process's.
+    if (value === process.stdout) return { std: 1 };
+    if (value === process.stderr) return { std: 2 };
     // A descriptor, or a stream holding one (`process.stderr`).
     const fd = typeof value === 'number' ? value : value?.fd;
     // Ours, in either slot: a real child would write where we do, so it goes

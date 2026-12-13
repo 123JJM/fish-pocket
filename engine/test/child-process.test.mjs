@@ -807,7 +807,7 @@ test('a child forked as DS Bot forks its scripts, a heap cap in execArgv and no 
 // entry of the child's stdio a stream or null, what it read from those streams, what the child read, how
 // the child ended, and what is in the files it opened for the child. What else the parent prints is what
 // the child wrote to the streams it inherited. A "$name" in the options stands for what JSON cannot carry:
-// a file of that name, opened for the child.
+// the parent's own stream of that name, or a file of that name opened for the child.
 const FORK_CHILD = `
   let read = '';
   process.stdin.on('data', (chunk) => { read += chunk; }).on('end', () => {
@@ -823,6 +823,7 @@ const FORK_PARENT = `
   const options = JSON.parse(process.argv[2]);
   const files = [];
   const named = (entry) => {
+    if (entry === '$stdout' || entry === '$stderr') return process[entry.slice(1)];
     if (typeof entry !== 'string' || !entry.startsWith('$')) return entry;
     files.push(entry.slice(1));
     return fs.openSync(entry.slice(1), 'a');
@@ -880,6 +881,7 @@ const FORK_STDIO = [
   [{ stdio: ['pipe', 'inherit', 'pipe', 'ipc'] }, { ...piped, streams: ['stream', null, 'stream', null], stdout: '', ours: ['child out\n', ''] }],
   // The parent's own, each given the other's place.
   [{ stdio: ['ignore', 2, 1, 'ipc'] }, crossed],
+  [{ stdio: ['ignore', '$stderr', '$stdout', 'ipc'] }, crossed],
   // Files the parent opened.
   [{ stdio: ['ignore', '$out.txt', '$err.txt', 'ipc'] }, { ...dropped, files: ['child out\n', 'child err\n'] }],
   // Neither a word nor an array: piped when `silent`, else the parent's own.
@@ -1081,6 +1083,14 @@ test('our own stdout and stderr given as descriptors go through our streams', as
   assert.match(seen.stderr, /to-out/);
   assert.match(seen.stdout, /to-err/);
   assert.match(seen.stderr, /sync-out/);
+});
+
+// In a child process.stdout and process.stderr hold no descriptor: they are its thread's. Given to a
+// child of its own, they are still where that one writes, as Node 22 and 24 have it.
+test("a child's own stdout and stderr, given to a child of its own as the streams they are, are where that one writes", async () => {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, 'outer.js'), `require('node:child_process').spawn(process.execPath, ['-e', 'console.log("to out"); console.error("to err")'], { stdio: ['ignore', process.stderr, process.stdout] });`);
+  assert.deepEqual(await ends(cp.spawn('node', ['outer.js'], { cwd: dir })), { code: 0, stdout: 'to err\n', stderr: 'to out\n' });
 });
 
 test('shell options may follow -c, as bash parses them', async () => {
