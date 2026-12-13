@@ -174,7 +174,10 @@ function spawn(file, args, options) {
     stdout: stdio[1] === 'pipe' ? new PassThrough() : null,
     stderr: stdio[2] === 'pipe' ? new PassThrough() : null,
   });
-  child.stdio = [child.stdin, child.stdout, child.stderr];
+  // As in Node, an entry for each one `stdio` has. Past the third there is no
+  // stream to give: fork's 'ipc' has none, and none other is served.
+  const beyond = Array.isArray(options.stdio) ? options.stdio.slice(3) : [];
+  child.stdio = [child.stdin, child.stdout, child.stderr, ...beyond.map(() => null)];
   const sinks = [];
   const sink = (i) => {
     if (stdio[i] === 'pipe') return child.stdio[i];
@@ -452,10 +455,25 @@ for (const fn of [execFile, exec]) {
  * that forks. Here process.execArgv is not that: in the engine it is the app's
  * own, and in a child what its thread was started with (node-worker.mjs), not
  * the options the child was given.
+ *
+ * The child's stdin, stdout and stderr are what `stdio` names, read as Node's
+ * fork reads it: one word for all three, or an array, whose first three they
+ * are and which has to ask for the channel with an 'ipc' of its own. Given
+ * neither, all three are piped when `silent`, and the caller's own otherwise.
  */
 function fork(modulePath, args, options) {
   if (!Array.isArray(args)) { options = args; args = []; }
-  return spawn(process.execPath, [...(options?.execArgv ?? []), String(modulePath), ...(args ?? [])], { ...options, stdio: options?.silent ? 'pipe' : 'inherit', ipc: true });
+  const all = (word) => [word, word, word, 'ipc'];
+  let stdio = options?.stdio;
+  if (typeof stdio === 'string') {
+    if (!['pipe', 'overlapped', 'ignore', 'inherit'].includes(stdio)) throw Object.assign(new TypeError(`The argument 'stdio' is invalid. Received ${util.inspect(stdio)}`), { code: 'ERR_INVALID_ARG_VALUE' });
+    stdio = all(stdio);
+  } else if (!Array.isArray(stdio)) {
+    stdio = all(options?.silent ? 'pipe' : 'inherit');
+  } else if (!stdio.includes('ipc')) {
+    throw Object.assign(new Error("Forked processes must have an IPC channel, missing value 'ipc' in options.stdio"), { code: 'ERR_CHILD_PROCESS_IPC_REQUIRED' });
+  }
+  return spawn(process.execPath, [...(options?.execArgv ?? []), String(modulePath), ...(args ?? [])], { ...options, stdio, ipc: true });
 }
 
 // One helper per thread, created on first use; unref'd so it never keeps the thread alive.

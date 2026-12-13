@@ -776,12 +776,134 @@ test('fork starts the child with the execArgv it is given, ahead of the script a
   assert.deepEqual(await shown([], []), [['message', { early: null, args: [] }], ['exit', 0, null]]);
 });
 
+/** What reaches our own stdout and stderr while `run` runs, of the lines `ours` matches; those are kept out of the test's output. */
+async function reachesOurs(ours, run) {
+  const seen = { stdout: '', stderr: '' };
+  const originals = { stdout: process.stdout.write, stderr: process.stderr.write };
+  for (const name of ['stdout', 'stderr']) {
+    process[name].write = function (chunk, ...rest) {
+      const text = Buffer.from(chunk).toString();
+      if (!ours.test(text)) return originals[name].call(this, chunk, ...rest);
+      seen[name] += text;
+      return true;
+    };
+  }
+  try { await run(); } finally { for (const name of ['stdout', 'stderr']) process[name].write = originals[name]; }
+  return seen;
+}
+
 test('a child forked as DS Bot forks its scripts, a heap cap in execArgv and no stdio but the channel, talks with its parent', async () => {
   const dir = tmp();
-  fs.writeFileSync(path.join(dir, 'script.js'), 'process.on("message", (m) => { process.send({ type: "done", answer: String(m.n * 2) }); process.disconnect(); });');
+  fs.writeFileSync(path.join(dir, 'script.js'), 'console.log("script out"); console.error("script err"); process.on("message", (m) => { process.send({ type: "done", answer: String(m.n * 2) }); process.disconnect(); });');
   const options = { execArgv: ['--max-old-space-size=128'], env: { ...process.env }, stdio: ['ignore', 'ignore', 'ignore', 'ipc'], serialization: 'json', windowsHide: true };
-  const talked = await forked(dir, 'script.js', (child) => child.send({ type: 'run', n: 21 }), [], options);
-  assert.deepEqual(said(talked), [['message', { type: 'done', answer: '42' }], ['exit', 0, null]]);
+  const talks = async (given) => assert.deepEqual(said(await forked(dir, 'script.js', (child) => child.send({ type: 'run', n: 21 }), [], given)), [['message', { type: 'done', answer: '42' }], ['exit', 0, null]]);
+  // What the script prints is dropped: it is not ours to print. Forked with no stdio, it would print where we do.
+  assert.deepEqual(await reachesOurs(/^script /, () => talks(options)), { stdout: '', stderr: '' });
+  assert.deepEqual(await reachesOurs(/^script /, () => talks({ execArgv: options.execArgv })), { stdout: 'script out\n', stderr: 'script err\n' });
+});
+
+// fork() and the stdio it is given. A parent forks a child that reads its stdin to the end, then writes
+// a line to its stdout and a line to its stderr, and the parent tells what it has of the child: for each
+// entry of the child's stdio a stream or null, what it read from those streams, what the child read, how
+// the child ended, and what is in the files it opened for the child. What else the parent prints is what
+// the child wrote to the streams it inherited. A "$name" in the options stands for what JSON cannot carry:
+// a file of that name, opened for the child.
+const FORK_CHILD = `
+  let read = '';
+  process.stdin.on('data', (chunk) => { read += chunk; }).on('end', () => {
+    process.stdout.write('child out\\n');
+    process.stderr.write('child err\\n');
+    process.send({ read });
+  });
+`;
+const FORK_PARENT = `
+  const fs = require('node:fs');
+  const path = require('node:path');
+  const { fork } = require('node:child_process');
+  const options = JSON.parse(process.argv[2]);
+  const files = [];
+  const named = (entry) => {
+    if (typeof entry !== 'string' || !entry.startsWith('$')) return entry;
+    files.push(entry.slice(1));
+    return fs.openSync(entry.slice(1), 'a');
+  };
+  if (Array.isArray(options.stdio)) options.stdio = options.stdio.map(named);
+  const tell = (told) => process.stdout.write('told ' + JSON.stringify(told) + '\\n');
+  let child;
+  try { child = fork(path.join(__dirname, 'child.js'), [], options); } catch (error) { tell({ threw: [error.name, error.code, error.message] }); }
+  if (child) {
+    const told = { streams: [child.stdin, child.stdout, child.stderr, ...child.stdio.slice(3)].map((stream) => (stream ? 'stream' : stream)), stdout: '', stderr: '' };
+    child.stdout?.on('data', (chunk) => { told.stdout += chunk; });
+    child.stderr?.on('data', (chunk) => { told.stderr += chunk; });
+    child.on('message', (message) => { told.read = message.read; });
+    child.on('exit', (code, signal) => { told.exit = signal ?? code; });
+    const timer = setTimeout(() => child.kill(), 5000);
+    child.on('close', () => { clearTimeout(timer); tell({ ...told, files: files.map((file) => fs.readFileSync(file, 'utf8')) }); });
+    child.stdin?.end('typed\\n');
+  }
+`;
+/** What the parent of `dir` told of the child it forked with `options`, and in `ours` what else came out of the parent's stdout and stderr. */
+function forks(dir, options) {
+  return new Promise((resolve) => {
+    const parent = cp.spawn(process.execPath, [path.join(dir, 'parent.js'), JSON.stringify(options)], { cwd: fs.mkdtempSync(path.join(dir, 'run-')), stdio: ['ignore', 'pipe', 'pipe'] });
+    const printed = { stdout: '', stderr: '' };
+    for (const name of ['stdout', 'stderr']) parent[name].on('data', (chunk) => { printed[name] += chunk; });
+    parent.on('close', () => {
+      const told = /^told (.*)\n/m.exec(printed.stdout);
+      resolve({ ...(told ? JSON.parse(told[1]) : {}), ours: [printed.stdout.replace(/^told .*\n/m, ''), printed.stderr] });
+    });
+  });
+}
+// What each of these expects is what Node 22 and 24 told of the same fork.
+const piped = { streams: ['stream', 'stream', 'stream', null], stdout: 'child out\n', stderr: 'child err\n', read: 'typed\n', exit: 0, files: [], ours: ['', ''] };
+const inherited = { streams: [null, null, null, null], stdout: '', stderr: '', read: '', exit: 0, files: [], ours: ['child out\n', 'child err\n'] };
+const dropped = { ...inherited, ours: ['', ''] };
+const crossed = { ...inherited, ours: ['child err\n', 'child out\n'] };
+const noChannel = { threw: ['Error', 'ERR_CHILD_PROCESS_IPC_REQUIRED', "Forked processes must have an IPC channel, missing value 'ipc' in options.stdio"], ours: ['', ''] };
+const FORK_STDIO = [
+  // One word, for all three.
+  [{ stdio: 'pipe' }, piped],
+  [{ stdio: 'overlapped' }, piped],
+  [{ stdio: 'ignore' }, dropped],
+  [{ stdio: 'inherit' }, inherited],
+  // Given a stdio, `silent` says nothing.
+  [{ stdio: 'inherit', silent: true }, inherited],
+  [{ stdio: 'ignore', silent: true }, dropped],
+  [{ stdio: 'pipe', silent: false }, piped],
+  // An array: its first three are the streams, and 'ipc' asks for the channel.
+  [{ stdio: ['pipe', 'pipe', 'pipe', 'ipc'] }, piped],
+  [{ stdio: [null, null, null, 'ipc'] }, piped],
+  [{ stdio: ['ignore', 'ignore', 'ignore', 'ipc'] }, dropped],
+  [{ stdio: ['inherit', 'inherit', 'inherit', 'ipc'] }, inherited],
+  [{ stdio: [0, 1, 2, 'ipc'] }, inherited],
+  [{ stdio: ['ignore', 'pipe', 'inherit', 'ipc'] }, { ...dropped, streams: [null, 'stream', null, null], stdout: 'child out\n', ours: ['', 'child err\n'] }],
+  [{ stdio: ['pipe', 'inherit', 'pipe', 'ipc'] }, { ...piped, streams: ['stream', null, 'stream', null], stdout: '', ours: ['child out\n', ''] }],
+  // The parent's own, each given the other's place.
+  [{ stdio: ['ignore', 2, 1, 'ipc'] }, crossed],
+  // Files the parent opened.
+  [{ stdio: ['ignore', '$out.txt', '$err.txt', 'ipc'] }, { ...dropped, files: ['child out\n', 'child err\n'] }],
+  // Neither a word nor an array: piped when `silent`, else the parent's own.
+  [{}, inherited],
+  [{ silent: false }, inherited],
+  [{ silent: true }, piped],
+  [{ stdio: null, silent: true }, piped],
+  [{ stdio: 5 }, inherited],
+  // An array that asks for no channel, and a word that is none of the four.
+  [{ stdio: ['pipe', 'pipe', 'pipe'] }, noChannel],
+  [{ stdio: ['ignore', 'ignore', 'ignore'], silent: true }, noChannel],
+  [{ stdio: [] }, noChannel],
+  [{ stdio: 'bogus' }, { threw: ['TypeError', 'ERR_INVALID_ARG_VALUE', "The argument 'stdio' is invalid. Received 'bogus'"], ours: ['', ''] }],
+  [{ stdio: '' }, { threw: ['TypeError', 'ERR_INVALID_ARG_VALUE', "The argument 'stdio' is invalid. Received ''"], ours: ['', ''] }],
+];
+
+test('fork gives its child the stdin, stdout and stderr that the stdio it is given names', async () => {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, 'parent.js'), FORK_PARENT);
+  fs.writeFileSync(path.join(dir, 'child.js'), FORK_CHILD);
+  const told = [];
+  // A few at a time: each is two children.
+  for (let i = 0; i < FORK_STDIO.length; i += 6) told.push(...await Promise.all(FORK_STDIO.slice(i, i + 6).map(([options]) => forks(dir, options))));
+  assert.deepEqual(Object.fromEntries(FORK_STDIO.map(([options], i) => [JSON.stringify(options), told[i]])), Object.fromEntries(FORK_STDIO.map(([options, expected]) => [JSON.stringify(options), expected])));
 });
 
 test('pnpm runs as a worker and installs a package', { timeout: 120000 }, async () => {
