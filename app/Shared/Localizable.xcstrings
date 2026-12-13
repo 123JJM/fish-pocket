@@ -7290,36 +7290,36 @@
         }
       }
     },
-    "桌宠显示在会话和 Bot 聊天里，跟着你打字、陪 AI 干活，拖动可以换位置。开着待机动作时，10 秒没有动静它会打个盹。" : {
+    "桌宠显示在会话和 Bot 聊天里，跟着你打字、陪 AI 干活，拖动可以换位置，长按可以关闭。开着待机动作时，10 秒没有动静它会打个盹。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The desk pet appears in sessions and Bot chats. It reacts as you type and keeps the AI company while it works. Drag it to move it. With the idle animation on, it naps after 10 quiet seconds."
+            "value" : "The desk pet appears in sessions and Bot chats. It reacts as you type and keeps the AI company while it works. Drag it to move it, or long-press it to hide it. With the idle animation on, it naps after 10 quiet seconds."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "La mascota aparece en las sesiones y los chats con Bots: reacciona mientras escribes y acompaña a la IA mientras trabaja. Arrástrala para moverla. Con la animación de reposo activada, se echa una siesta tras 10 segundos sin actividad."
+            "value" : "La mascota aparece en las sesiones y los chats con Bots: reacciona mientras escribes y acompaña a la IA mientras trabaja. Arrástrala para moverla o mantenla pulsada para ocultarla. Con la animación de reposo activada, se echa una siesta tras 10 segundos sin actividad."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "デスクペットはセッションと Bot チャットに表示され、入力に合わせて動き、AI の作業に付き添います。ドラッグで位置を変えられます。待機アニメーションがオンのときは、10 秒間何もないと居眠りします。"
+            "value" : "デスクペットはセッションと Bot チャットに表示され、入力に合わせて動き、AI の作業に付き添います。ドラッグで位置を変えられ、長押しで非表示にできます。待機アニメーションがオンのときは、10 秒間何もないと居眠りします。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "데스크톱 펫은 세션과 Bot 채팅에 나타나 입력에 반응하고 AI가 일하는 동안 곁을 지켜요. 드래그하면 위치를 바꿀 수 있어요. 대기 애니메이션을 켜 두면 10초 동안 아무 움직임이 없을 때 꾸벅꾸벅 졸아요."
+            "value" : "데스크톱 펫은 세션과 Bot 채팅에 나타나 입력에 반응하고 AI가 일하는 동안 곁을 지켜요. 드래그하면 위치를 바꿀 수 있고, 길게 누르면 숨길 수 있어요. 대기 애니메이션을 켜 두면 10초 동안 아무 움직임이 없을 때 꾸벅꾸벅 졸아요."
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "桌寵會出現在對話和 Bot 聊天裡，跟著你打字、陪 AI 工作，拖移可以換位置。開啟待機動作時，10 秒沒有動靜它會打個盹。"
+            "value" : "桌寵會出現在對話和 Bot 聊天裡，跟著你打字、陪 AI 工作，拖移可以換位置，長按可以關閉。開啟待機動作時，10 秒沒有動靜它會打個盹。"
           }
         }
       }
@@ -165096,6 +165096,74 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這是從檔案匯入的 Mini App，在受限模式下執行：不能呼叫 Agent，也不能用手機的本機能力。讓你的 Agent 讀一遍它的程式碼、轉成你自己的 Mini App 後，就能完整使用。"
+          }
+        }
+      }
+    },
+    "关闭桌宠" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hide Desk Pet"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ocultar mascota de escritorio"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "デスクペットを非表示"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "데스크톱 펫 숨기기"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "關閉桌寵"
+          }
+        }
+      }
+    },
+    "可在「探索 → 桌宠」里重新打开" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn it back on in Explore → Desk Pet"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Puedes volver a activarla en Explorar → Mascota de escritorio"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「探索 → デスクペット」で再表示できます"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「탐색 → 데스크톱 펫」에서 다시 켤 수 있어요"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可在「探索 → 桌寵」裡重新開啟"
           }
         }
       }
