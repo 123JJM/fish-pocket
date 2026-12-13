@@ -408,6 +408,81 @@ test('the code of -e that cannot run ends the child with what stops it', async (
   assert.deepEqual(await ending(['-e', 'process.exitCode = 4; console.log("code 4")'], { cwd: dir }), { code: 4, stdout: 'code 4\n', stderr: '' });
 });
 
+/** Files for `node --check` to pass or refuse. Those with a console.log would say so if they were run. */
+function checkProject() {
+  const dir = tmp();
+  const write = (name, text) => {
+    fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+    fs.writeFileSync(path.join(dir, name), text);
+  };
+  write('ok.js', 'const a = 1;\nconsole.log("ok.js ran");\n');
+  write('bad.js', 'const a = ;\nconsole.log("bad.js ran");\n');
+  write('shebang.js', '#!/usr/bin/env node\nreturn;\n');
+  write('ok.mjs', 'import fs from "node:fs";\nexport const x = await Promise.resolve(1);\nconsole.log("ok.mjs ran");\n');
+  write('bad.mjs', 'import fs from "node:fs";\nexport const = 1;\n');
+  write('missing-import.mjs', 'import "./nowhere.mjs";\nconsole.log("missing-import.mjs ran");\n');
+  // .js files of packages that say what they are, and of none.
+  write('mod/package.json', '{"type":"module"}');
+  write('mod/ok.js', 'import fs from "node:fs";\nconsole.log("mod/ok.js ran");\n');
+  write('mod/bad.js', 'import fs from "node:fs";\nlet = ;\n');
+  write('cjs/package.json', '{"type":"commonjs"}');
+  write('cjs/esm.js', 'import fs from "node:fs";\n');
+  write('esm-syntax.js', 'import fs from "node:fs";\nconsole.log("esm-syntax.js ran");\n');
+  write('tla.js', 'const require = 1;\nconsole.log(await 2);\n');
+  write('tla-return.js', 'console.log(await 1);\nreturn;\n');
+  return dir;
+}
+
+// In these as well, what is expected is what Node 22 and 24 did with the same files.
+test('node --check compiles the file it is given and runs nothing', async () => {
+  const dir = checkProject();
+  const passes = [
+    ['--check', 'ok.js'], ['-c', 'ok.js'], ['--check', 'ok'], ['--check', '--', 'ok.js'], ['--check', 'shebang.js'],
+    // An ES module: by its extension, by its package, by its syntax where neither says.
+    ['--check', 'ok.mjs'], ['--check', 'mod/ok.js'], ['--check', 'esm-syntax.js'], ['--check', 'tla.js'],
+    // What a module imports is not looked for, and only the first file is checked.
+    ['--check', 'missing-import.mjs'], ['--check', 'ok.js', 'bad.js'],
+  ];
+  for (const args of passes) assert.deepEqual(await ending(args, { cwd: dir }), { code: 0, stdout: '', stderr: '' }, args.join(' '));
+  // After the file it is an argument of the program.
+  assert.equal(await printed(dir, 'ok.js', '--check'), 'ok.js ran\n');
+});
+
+test('node --check shows the syntax error of the file with its line, and exits 1', async () => {
+  const dir = checkProject();
+  const refused = async (file) => {
+    const { code, stdout, stderr } = await ending(['--check', file], { cwd: dir });
+    assert.deepEqual({ code, stdout }, { code: 1, stdout: '' }, file);
+    return stderr;
+  };
+  assert.ok((await refused('bad.js')).startsWith(`${dir}/bad.js:1\nconst a = ;\n          ^\n\nSyntaxError: Unexpected token ';'\n`));
+  assert.ok((await refused('bad.mjs')).startsWith(`${dir}/bad.mjs:2\nexport const = 1;\n             ^\n\nSyntaxError: Unexpected token '='\n`));
+  assert.ok((await refused('mod/bad.js')).startsWith(`${dir}/mod/bad.js:2\nlet = ;\n^^^\n\nSyntaxError: Unexpected strict mode reserved word\n`));
+  // Its package says CommonJS.
+  assert.ok((await refused('cjs/esm.js')).includes(`${dir}/cjs/esm.js:1\nimport fs from "node:fs";\n^^^^^^\n\nSyntaxError: Cannot use import statement outside a module\n`));
+  // The await would make it a module, the return makes it none: the error is the script's.
+  assert.ok((await refused('tla-return.js')).startsWith(`${dir}/tla-return.js:1\nconsole.log(await 1);\n            ^^^^^\n\nSyntaxError: missing ) after argument list\n`));
+  assert.match(await refused('nope.js'), /Cannot find module/);
+});
+
+test('node --check takes no code of -e, and with no file checks the program on stdin', async () => {
+  const dir = checkProject();
+  const both = { code: 9, stdout: '', stderr: 'node: either --check or --eval can be used, not both\n' };
+  assert.deepEqual(await ending(['--check', '-e', 'console.log(1)'], { cwd: dir }), both);
+  assert.deepEqual(await ending(['-e', 'console.log(1)', '--check'], { cwd: dir }), both);
+  assert.deepEqual(await ending(['--check', '-p', '1'], { cwd: dir }), both);
+  const sh = (command) => new Promise((resolve) => {
+    cp.exec(command, { cwd: dir }, (error, stdout, stderr) => resolve({ code: error ? error.code : 0, stdout, stderr }));
+  });
+  assert.deepEqual(await sh("echo 'const a = 1; console.log(a)' | node --check"), { code: 0, stdout: '', stderr: '' });
+  const bad = await sh("echo 'const a = ;' | node --check");
+  assert.equal(bad.code, 1);
+  assert.ok(bad.stderr.startsWith("[stdin]:1\nconst a = ;\n          ^\n\nSyntaxError: Unexpected token ';'\n"), bad.stderr);
+  // There it is CommonJS, whatever its syntax, unless --input-type says a module.
+  assert.equal((await sh(`echo 'import x from "y"' | node --check`)).code, 1);
+  assert.deepEqual(await sh(`echo 'import x from "y"' | node --input-type=module --check`), { code: 0, stdout: '', stderr: '' });
+});
+
 test('node children resolve bare relative fs paths against their cwd', async () => {
   const dir = tmp();
   fs.mkdirSync(path.join(dir, 'sub'));

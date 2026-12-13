@@ -177,6 +177,16 @@ await check('an emulated child', async () => {
   const syntax = await run('node -e "const a = ;"');
   assert.equal(syntax.code, 1);
   assert.ok(syntax.out.startsWith('[eval]:1\nconst a = ;\n'), syntax.out);
+  // --check compiles a file and runs nothing. An ES module is parsed by vm.SourceTextModule,
+  // which the child's Worker has under --experimental-vm-modules, and the line of its syntax
+  // error is the one vm adds to an error that leaves a script it runs.
+  fs.writeFileSync(`${H}/t/checked.mjs`, 'import fs from "node:fs";\nconsole.log("checked.mjs ran");\n');
+  fs.writeFileSync(`${H}/t/refused.mjs`, 'import fs from "node:fs";\nexport const = 1;\n');
+  assert.deepEqual(await run('node --check main.js'), { code: 0, out: '' });
+  assert.deepEqual(await run('node --check checked.mjs'), { code: 0, out: '' });
+  const refused = await run('node --check refused.mjs');
+  assert.equal(refused.code, 1);
+  assert.ok(refused.out.startsWith(`${H}/t/refused.mjs:2\nexport const = 1;\n             ^\n\nSyntaxError: Unexpected token '='\n`), refused.out);
   // Its preloads run before it, found from its directory, which is not this thread's.
   // worker-main.mjs gets --require from Module._preloadModules and --import from a
   // module compiled as the file `<cwd>/`, and Node documents neither.
