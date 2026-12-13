@@ -282,6 +282,48 @@ test('a child starts node with its own process.execArgv', async () => {
   assert.equal((await execFile('node', ['-C', 'custom', 'runner.js'], { cwd: dir })).stdout, 'custom\n');
 });
 
+/** What `node ...args` prints in `cwd`, once it has ended well and said nothing on stderr. */
+async function printed(cwd, ...args) {
+  const { code, stdout, stderr } = await ending(args, { cwd });
+  assert.deepEqual({ code, stderr }, { code: 0, stderr: '' });
+  return stdout;
+}
+
+// What each of these expects is what Node 22 and 24 printed for the same arguments.
+test('node takes the code of -e and -p as Node does: -pe, -p -e, --eval=, the last -e', async () => {
+  const dir = tmp();
+  assert.equal(await printed(dir, '-pe', '1 + 1'), '2\n');
+  assert.equal(await printed(dir, '-p', '-e', '1 + 1'), '2\n');
+  assert.equal(await printed(dir, '--print', '6 * 7'), '42\n');
+  assert.equal(await printed(dir, '--eval=console.log("eq form")'), 'eq form\n');
+  // What -p prints is the value of the code -e gave, wherever -p is.
+  assert.equal(await printed(dir, '-e', 'console.log(1)', '-p'), '1\nundefined\n');
+  assert.equal(await printed(dir, '-e', 'console.log("a")', '-e', 'console.log("b")'), 'b\n');
+  // Alone, -p prints the value of the program on stdin.
+  assert.equal((await promisify(cp.exec)("echo '6 * 7' | node -p", { cwd: dir })).stdout, '42\n');
+});
+
+test("after the code of -e come more of node's options, then the arguments of the code", async () => {
+  const dir = preloadProject();
+  // The code is no file: its arguments come right after the executable.
+  assert.equal(await printed(dir, '-e', 'console.log(process.argv.length, typeof process.argv[1])'), '1 undefined\n');
+  assert.equal(await printed(dir, '-pe', 'process.argv.slice(1)', 'a', 'b'), "[ 'a', 'b' ]\n");
+  assert.equal(await printed(dir, '-e', 'console.log(process.argv.slice(1))', '--', 'x'), "[ 'x' ]\n");
+  // Options go on until the first argument that is not one.
+  assert.equal(await printed(dir, '-e', 'console.log(process.argv.slice(1))', '--no-warnings', 'x', '--y'), "[ 'x', '--y' ]\n");
+  assert.equal(await printed(dir, '-e', 'console.log(globalThis.ran, process.argv.slice(1))', '-r', './pre.cjs', 'x', '-r', './nope.cjs'), "[ 'pre.cjs' ] [ 'x', '-r', './nope.cjs' ]\n");
+});
+
+test('node -e without its code exits 9, as Node does', async () => {
+  const dir = tmp();
+  const refused = (args) => ending(args, { cwd: dir });
+  assert.deepEqual(await refused(['-e']), { code: 9, stdout: '', stderr: 'node: -e requires an argument\n' });
+  assert.deepEqual(await refused(['--eval']), { code: 9, stdout: '', stderr: 'node: --eval requires an argument\n' });
+  assert.deepEqual(await refused(['-pe']), { code: 9, stdout: '', stderr: 'node: --eval requires an argument\n' });
+  // Another option is not the code.
+  assert.deepEqual(await refused(['-e', '--no-warnings']), { code: 9, stdout: '', stderr: 'node: -e requires an argument\n' });
+});
+
 test('node children resolve bare relative fs paths against their cwd', async () => {
   const dir = tmp();
   fs.mkdirSync(path.join(dir, 'sub'));

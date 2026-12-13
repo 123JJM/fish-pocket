@@ -179,7 +179,10 @@ function release(reason) {
 if (workerData.refused) process.exit(9);
 
 emulateCwd(workerData.cwd);
-process.argv[1] = workerData.script ?? '[eval]';
+// The script takes the place of this file in process.argv. The code of `-e` is
+// no file: its arguments follow the executable.
+if (workerData.script !== undefined) process.argv[1] = workerData.script;
+else process.argv.splice(1, 1);
 
 // The parent's messages: stdin chunks and fork() IPC. The port only keeps
 // this thread alive while there is a reason to wait on it — the script is

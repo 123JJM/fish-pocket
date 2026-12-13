@@ -66,32 +66,48 @@ const ENV_FILES = new Set(['--env-file', '--env-file-if-exists']);
 const VALUED = new Set([...Object.keys(PRELOADS), ...ENV_FILES, ...WORKER_VALUES, '--input-type', '--title', '--max-old-space-size']);
 
 /**
- * Parse `node [options] [script | -e code | -p code] [args...]`.
- * `flags` keeps the options before the program, for startNodeWorker to act on:
- * PTC's bootstrap passes `--experimental-vm-modules` there, and its heap cap
- * arrives the same way.
- * @returns {{ script?: string, code?: string, print?: boolean, args: string[], flags: string[], version?: boolean }}
+ * Parse `node [options] [script | -e code | -p code] [args...]` as Node does:
+ * its options go on until the first argument that is not one, or `--`, so they
+ * may follow the code of `-e`, and the last `-e` is the one that runs. `-p code`
+ * and `-pe code` are `--print --eval code`.
+ * `flags` keeps the other options, for startNodeWorker to act on: PTC's
+ * bootstrap passes `--experimental-vm-modules` there, and its heap cap arrives
+ * the same way. `refused` is Node's own usage error for what it will not start.
+ * @returns {{ script?: string, code?: string, print?: boolean, args: string[], flags: string[], version?: boolean, refused?: string }}
  */
 export function parseNodeArgv(args, cwd) {
   const flags = [];
+  let code;
+  let print = false;
+  let rest = [];
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];
     if (arg === '-v' || arg === '--version') return { version: true, args: [], flags };
-    if (arg === '-e' || arg === '--eval' || arg === '-p' || arg === '--print') {
-      return { code: args[i + 1] ?? '', print: arg === '-p' || arg === '--print', args: args.slice(i + 2), flags };
-    }
-    if (arg === '--') return { script: path.resolve(cwd, args[i + 1]), args: args.slice(i + 2), flags };
-    if (arg.startsWith('-')) {
+    if (arg === '--') { rest = args.slice(i + 1); break; }
+    if (!arg.startsWith('-')) { rest = args.slice(i); break; }
+    if (arg === '-e' || arg === '--eval' || arg === '-pe') {
+      const value = args[++i];
+      // Node takes the next argument for the code, unless that is another option.
+      if (value === undefined || value.startsWith('-')) return { refused: `${arg === '-pe' ? '--eval' : arg} requires an argument`, args: [], flags };
+      code = value;
+      if (arg === '-pe') print = true;
+    } else if (arg.startsWith('--eval=')) {
+      code = arg.slice('--eval='.length);
+    } else if (arg === '-p' || arg === '--print') {
+      print = true;
+      // Alone, it prints the value of the program on stdin.
+      if (args[i + 1] !== undefined && !args[i + 1].startsWith('-')) code = args[++i];
+    } else {
       flags.push(arg);
       if (VALUED.has(arg)) {
         const value = args[i + 1];
         if (value !== undefined) flags.push(value);
         i++;
       }
-      continue;
     }
-    return { script: path.resolve(cwd, arg), args: args.slice(i + 1), flags };
   }
+  if (code !== undefined || print) return { code, print, args: rest, flags };
+  if (rest.length > 0) return { script: path.resolve(cwd, rest[0]), args: rest.slice(1), flags };
   return { args: [], flags };
 }
 
@@ -196,13 +212,13 @@ function controlPipe(worker) {
  * Run one emulated Node child. A child that signals itself (self-signal.cjs) ends
  * with that signal: `signal` names it, and `exited` gives 128 plus its number, as a
  * shell reports it.
- * @param {object} spec - { script | code (+print), args, flags, cwd, env, stdin: boolean, ipc: boolean, control: boolean }
+ * @param {object} spec - what parseNodeArgv returns, and { cwd, env, stdin: boolean, ipc: boolean, control: boolean }
  * @returns {{ worker: Worker, stdin?: import('node:stream').Writable, stdout, stderr, control?: import('node:stream').Duplex, exited: Promise<number>, signal: string | null }}
  */
-export function startNodeWorker({ script, code, print, args = [], flags = [], cwd, env, stdin = false, ipc = false, control = false }) {
+export function startNodeWorker({ script, code, print, refused: usage, args = [], flags = [], cwd, env, stdin = false, ipc = false, control = false }) {
   const options = readOptions(flags);
-  const files = options.refused ? { notes: [] } : readEnvFiles(options.envFiles, cwd);
-  let refused = options.refused ?? files.refused;
+  const files = usage ?? options.refused ? { notes: [] } : readEnvFiles(options.envFiles, cwd);
+  let refused = usage ?? options.refused ?? files.refused;
   // As in Node, a variable the child was given wins over a file's.
   const workerEnv = { ...files.variables, ...(env ?? process.env) };
   // The child entry reads this and opens fd 7; it is consumed, not inherited.
@@ -214,7 +230,7 @@ export function startNodeWorker({ script, code, print, args = [], flags = [], cw
   const limits = workerLimits(flags);
   const start = (execArgv) => new Worker(MAIN, {
     workerData: { script, code, print, cwd, ipc, stdin, control, preload: options.preload, refused: refused !== undefined },
-    // process.argv is [execPath, <worker entry>, ...argv]; worker-main puts the script at [1].
+    // process.argv is [execPath, <worker entry>, ...argv]; worker-main puts the script at [1], or nothing for `-e`.
     argv: args,
     env: workerEnv,
     stdout: true,
