@@ -998,6 +998,99 @@ test('arguments and options that are left out, undefined or null leave what else
   );
 });
 
+// spawn() and the channel an 'ipc' among its stdio asks for. A parent spawns a command and tells what it has of a
+// channel, the child's streams, what it heard from the child and how the child ended. To the script it says 'hello',
+// and 'bye' once that is answered; the script answers what it hears and closes the channel on 'bye'. The script says
+// on its stdout what it has of a channel, and on its stderr that the channel has closed. A child that prints 'later'
+// is noted among what was heard, where that came. In a command, $node is Node's own path and $echo the script; in
+// what is told, VERSION is Node's version.
+const IPC_CHILD = `#!/usr/bin/env node
+  process.stdout.write('child ' + typeof process.send + ' ' + process.connected + '\\n');
+  process.on('message', (message) => {
+    process.send({ echo: message });
+    if (message === 'bye') process.disconnect();
+  });
+  process.on('disconnect', () => process.stderr.write('child disconnected\\n'));
+`;
+const IPC_PARENT = `
+  const cp = require('node:child_process');
+  const path = require('node:path');
+  const [command, options] = JSON.parse(process.argv[2]);
+  const [file, ...args] = command.map((word) => word.replace('$node', process.execPath).replace('$echo', path.join(__dirname, 'echo.js')));
+  const child = options.shell ? cp.spawn(file, options) : cp.spawn(file, args, options);
+  const told = { has: { send: typeof child.send, disconnect: typeof child.disconnect, connected: child.connected }, streams: child.stdio.map((stream) => (stream ? 'stream' : stream)), seen: [], out: '', err: '' };
+  child.stdout?.on('data', (chunk) => { told.out += chunk; if (String(chunk).includes('later')) told.seen.push(['later']); });
+  child.stderr?.on('data', (chunk) => { told.err += chunk; });
+  child.on('message', (message) => { told.seen.push(['message', message]); if (message.echo === 'hello') child.send('bye'); });
+  child.on('disconnect', () => told.seen.push(['disconnect', child.connected]));
+  child.on('error', (error) => told.seen.push(['error', error.code]));
+  child.on('exit', (code, signal) => told.seen.push(['exit', signal ?? code]));
+  const timer = setTimeout(() => child.kill(), 5000);
+  child.on('close', () => { clearTimeout(timer); process.stdout.write('told ' + JSON.stringify(told).replace(process.version, 'VERSION') + '\\n'); });
+  if (child.send && process.argv[2].includes('$echo')) child.send('hello');
+  child.stdin?.end();
+`;
+/** What the parent of `dir` told of the `command` it spawned with `options`, and in `ours` what else came out of the parent's stdout and stderr. */
+function spawned(dir, command, options) {
+  return new Promise((resolve) => {
+    const parent = cp.spawn(process.execPath, [path.join(dir, 'parent.js'), JSON.stringify([command, options])], { cwd: dir, stdio: ['ignore', 'pipe', 'pipe'] });
+    const printed = { stdout: '', stderr: '' };
+    for (const name of ['stdout', 'stderr']) parent[name].on('data', (chunk) => { printed[name] += chunk; });
+    parent.on('close', () => {
+      const told = /^told (.*)\n/m.exec(printed.stdout);
+      resolve({ ...(told ? JSON.parse(told[1]) : {}), ours: [printed.stdout.replace(/^told .*\n/m, ''), printed.stderr] });
+    });
+  });
+}
+function ipcProject() {
+  const dir = tmp();
+  fs.writeFileSync(path.join(dir, 'parent.js'), IPC_PARENT);
+  fs.writeFileSync(path.join(dir, 'echo.js'), IPC_CHILD, { mode: 0o755 });
+  return dir;
+}
+// What each of these expects is what Node 22 and 24 told of the same spawn.
+const andChannel = ['pipe', 'pipe', 'pipe', 'ipc'];
+const talking = { has: { send: 'function', disconnect: 'function', connected: true }, streams: ['stream', 'stream', 'stream', null], seen: [['message', { echo: 'hello' }], ['message', { echo: 'bye' }], ['disconnect', false], ['exit', 0]], out: 'child function true\n', err: 'child disconnected\n', ours: ['', ''] };
+const alone = { has: { send: 'undefined', disconnect: 'undefined', connected: false }, streams: ['stream', 'stream', 'stream'], seen: [['exit', 0]], out: 'child undefined undefined\n', err: '', ours: ['', ''] };
+const SPAWN_IPC = [
+  // Node under its own path: the channel beside the three streams, whatever they are, in the place of the first, or further on.
+  [['$node', '$echo'], { stdio: andChannel }, talking],
+  [['$node', '$echo'], { stdio: ['ignore', 'ignore', 'ignore', 'ipc'] }, { ...talking, streams: [null, null, null, null], out: '', err: '' }],
+  [['$node', '$echo'], { stdio: ['ignore', 'inherit', 'inherit', 'ipc'] }, { ...talking, streams: [null, null, null, null], out: '', err: '', ours: ['child function true\n', 'child disconnected\n'] }],
+  [['$node', '$echo'], { stdio: ['ipc', 'pipe', 'pipe'] }, { ...talking, streams: [null, 'stream', 'stream'] }],
+  [['$node', '$echo'], { stdio: ['pipe', 'pipe', 'pipe', 'ignore', 'ipc'] }, { ...talking, streams: ['stream', 'stream', 'stream', null, null] }],
+  // Node by its name, a script whose first line names it, a command line for a shell.
+  [['node', '$echo'], { stdio: andChannel }, talking],
+  [['$echo'], { stdio: andChannel }, talking],
+  [['node $echo'], { stdio: andChannel, shell: true }, talking],
+  // Code on the command line, and a child that is done before it has a use for the channel.
+  [['$node', '-e', 'process.send({ from: "the code" })'], { stdio: andChannel }, { ...talking, seen: [['message', { from: 'the code' }], ['disconnect', false], ['exit', 0]], out: '', err: '' }],
+  [['$node', '--version'], { stdio: andChannel }, { ...talking, seen: [['disconnect', false], ['exit', 0]], out: 'VERSION\n', err: '' }],
+  // A child that closes the channel and goes on: the parent hears of it then, not when the child ends.
+  [['$node', '-e', 'process.disconnect(); setTimeout(() => console.log("later"), 300)'], { stdio: andChannel }, { ...talking, seen: [['disconnect', false], ['later'], ['exit', 0]], out: 'later\n', err: '' }],
+  // No 'ipc' asks for none.
+  [['$node', '$echo'], { stdio: 'pipe' }, alone],
+  [['$node', '$echo'], { stdio: ['pipe', 'pipe', 'pipe'] }, alone],
+  [['$node', '$echo'], {}, alone],
+];
+
+test("spawn gives a child that is Node the channel an 'ipc' among its stdio asks for, as fork does", async () => {
+  const dir = ipcProject();
+  const told = [];
+  // A few at a time: each is two children.
+  for (let i = 0; i < SPAWN_IPC.length; i += 6) told.push(...await Promise.all(SPAWN_IPC.slice(i, i + 6).map(([command, options]) => spawned(dir, command, options))));
+  const named = ([command, options]) => `${command.join(' ')} ${JSON.stringify(options)}`;
+  assert.deepEqual(Object.fromEntries(SPAWN_IPC.map((row, i) => [named(row), told[i]])), Object.fromEntries(SPAWN_IPC.map((row) => [named(row), row[2]])));
+});
+
+test("a command that is not Node has no channel, whatever its stdio asks for", async () => {
+  const dir = ipcProject();
+  // In Node the parent has its end of one to these too, which nothing answers. Here what the shell serves, and what is not found, has none.
+  const none = { has: { send: 'undefined', disconnect: 'undefined', connected: false }, streams: ['stream', 'stream', 'stream', null], ours: ['', ''] };
+  assert.deepEqual(await spawned(dir, ['sh', '-c', 'echo hi; echo oops >&2'], { stdio: andChannel }), { ...none, seen: [['exit', 0]], out: 'hi\n', err: 'oops\n' });
+  assert.deepEqual(await spawned(dir, ['/nonexistent/program'], { stdio: andChannel }), { ...none, seen: [['error', 'ENOENT']], out: '', err: '' });
+});
+
 test('pnpm runs as a worker and installs a package', { timeout: 120000 }, async () => {
   const dir = tmp();
   fs.writeFileSync(path.join(dir, 'package.json'), '{"name":"t","private":true}');

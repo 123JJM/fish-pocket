@@ -189,7 +189,7 @@ function spawn(file, args, options) {
     stderr: stdio[2] === 'pipe' ? new PassThrough() : null,
   });
   // As in Node, an entry for each one `stdio` has. Past the third there is no
-  // stream to give: fork's 'ipc' has none, and none other is served.
+  // stream to give: an 'ipc' has none, and none other is served.
   const beyond = Array.isArray(options.stdio) ? options.stdio.slice(3) : [];
   child.stdio = [child.stdin, child.stdout, child.stderr, ...beyond.map(() => null)];
   const sinks = [];
@@ -213,8 +213,12 @@ function spawn(file, args, options) {
   const env = stringEnv(options.env ?? process.env);
   const plan = route(file, args, options, env);
   trace(`${plan.kind} ${described(file, args, stdio)} shell=${Boolean(options.shell)}`);
+  // An 'ipc' among the stdio asks for a channel, as fork's does. A child that is
+  // Node has one: process.send and 'message' there, send and 'message' here.
+  // What the shell serves and the programs linked into the app have none.
+  const ipc = plan.kind === 'node' && Array.isArray(options.stdio) && options.stdio.includes('ipc');
   let stop = () => {};
-  // fork(): what is sent before the worker starts is queued.
+  // What is sent before the worker starts is queued.
   const outbox = [];
   let post = (data) => { outbox.push(data); };
   // The channel is gone: the child closed it, or has ended.
@@ -223,7 +227,7 @@ function spawn(file, args, options) {
     child.connected = false;
     child.emit('disconnect');
   };
-  if (options.ipc) {
+  if (ipc) {
     const error = (message, code) => Object.assign(new Error(message), { code });
     child.connected = true;
     child.send = (message, handle, sendOptions, callback) => {
@@ -301,8 +305,8 @@ function spawn(file, args, options) {
 
   function runNode(parsed) {
     if (parsed.version) { sink(1)?.write(`${process.version}\n`); return finish(0, null); }
-    const worker = startNodeWorker({ ...parsed, cwd: options.cwd, env: parsed.env ?? env, stdin: stdio[0] === 'pipe', ipc: options.ipc === true });
-    if (options.ipc) {
+    const worker = startNodeWorker({ ...parsed, cwd: options.cwd, env: parsed.env ?? env, stdin: stdio[0] === 'pipe', ipc });
+    if (ipc) {
       worker.worker.on('message', (data) => {
         if (data?.ipcDisconnect) disconnected();
         else if (data && 'ipc' in data) child.emit('message', data.ipc);
@@ -479,6 +483,7 @@ for (const fn of [execFile, exec]) {
  * fork reads it: one word for all three, or an array, whose first three they
  * are and which has to ask for the channel with an 'ipc' of its own. Given
  * neither, all three are piped when `silent`, and the caller's own otherwise.
+ * The 'ipc' is what gets the child its channel, as for any spawn.
  */
 function fork(modulePath, args, options) {
   [args, options] = argsAndOptions(args, options);
@@ -492,7 +497,7 @@ function fork(modulePath, args, options) {
   } else if (!stdio.includes('ipc')) {
     throw Object.assign(new Error("Forked processes must have an IPC channel, missing value 'ipc' in options.stdio"), { code: 'ERR_CHILD_PROCESS_IPC_REQUIRED' });
   }
-  return spawn(process.execPath, [...(options?.execArgv ?? []), String(modulePath), ...args], { ...options, stdio, ipc: true });
+  return spawn(process.execPath, [...(options?.execArgv ?? []), String(modulePath), ...args], { ...options, stdio });
 }
 
 // One helper per thread, created on first use; unref'd so it never keeps the thread alive.
