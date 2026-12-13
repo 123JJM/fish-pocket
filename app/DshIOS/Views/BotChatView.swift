@@ -24,7 +24,7 @@ struct BotChatView: View {
                 tools: true
             ))
             .id(bot.sessionId)
-            .environment(\.botTimeline, BotTimeline(hiddenTurns: team.hiddenTurns(of: bot), earlierFrom: bot.parts.isEmpty ? nil : bot.sessionId, showsThinking: team.showsThinking, sessionId: bot.sessionId, ownsFailure: BotFailureCard.shows(bot, in: team)))
+            .environment(\.botTimeline, BotTimeline(hiddenTurns: team.hiddenTurns(of: bot), earlierFrom: bot.parts.isEmpty || bot.followsCleanPart ? nil : bot.sessionId, showsThinking: team.showsThinking, sessionId: bot.sessionId, ownsFailure: BotFailureCard.shows(bot, in: team)))
             .environment(\.botComposer, .bot(bot.id))
             .environment(\.userBubbleTint, team.bubbleTint(of: bot))
             .openingOtherSessions($selection, from: bot.sessionId)
@@ -257,7 +257,7 @@ private struct BotFailureCard: View {
                 var payload: [String: JSON] = ["botId": .string(bot.id), "sessionId": .string(bot.sessionId)]
                 if clean { payload["clean"] = true }
                 guard await app.botTeam.run("new-part", payload) else { return false }
-                app.showToast(String(localized: "已开始新的一段，之前的对话还能往上翻到"))
+                app.showToast(clean ? String(localized: "已开始新的一段，之前的对话在菜单的「更早的消息」里") : String(localized: "已开始新的一段，之前的对话还能往上翻到"))
                 return true
             }
         }
@@ -571,6 +571,8 @@ private struct BotModelPicker: View {
 struct BotChatMenu: View {
     @Environment(AppModel.self) private var app
     @State private var choosingModel = false
+    /// The earlier parts of a chat whose current part was started clean, in a sheet.
+    @State private var earlierOf: String?
     let target: BotComposer
     let model: SessionModel
     /// The conversation's tools, for a chat that has them.
@@ -612,14 +614,18 @@ struct BotChatMenu: View {
                     Button {
                         Task {
                             guard await team.run("new-part", ["botId": .string(id), "sessionId": .string(bot.sessionId), "manual": true, "clean": true]) else { return }
-                            app.showToast(String(localized: "已开始新的一段，之前的对话还能往上翻到"))
+                            app.showToast(String(localized: "已开始新的一段，之前的对话在菜单的「更早的消息」里"))
                         }
                     } label: {
                         Text("开始新的一段")
-                        Text("之前的对话还在，往上翻、搜索都找得到")
+                        Text("之前的对话还在，菜单里的「更早的消息」和搜索都找得到")
                         Image(systemName: "arrow.clockwise")
                     }
                     .disabled(bot.waiting || team.isWorking(id))
+                    // A clean part draws nothing of the earlier ones above it (ds-bot's web).
+                    if bot.followsCleanPart {
+                        Button { earlierOf = bot.sessionId } label: { Label("更早的消息", systemImage: "clock.arrow.circlepath") }
+                    }
                     Button { BotAutoRead.shared.toggle(bot.sessionId, team: team) } label: {
                         Label(BotAutoRead.shared.isOn(bot.sessionId) ? "停止自动朗读" : "自动朗读回复", systemImage: BotAutoRead.shared.isOn(bot.sessionId) ? "speaker.slash" : "speaker.wave.2")
                     }
@@ -634,6 +640,9 @@ struct BotChatMenu: View {
             case .room(let id):
                 if let room = team.room(id) {
                     let title = team.name(of: room)
+                    if room.followsCleanPart {
+                        Button { earlierOf = room.sessionId } label: { Label("更早的消息", systemImage: "clock.arrow.circlepath") }
+                    }
                     Button { presentShareSheet(MarkdownFile(name: title, text: model.markdown(title: title, team: team, botName: nil)).shareItems) } label: {
                         Label("导出为 Markdown", systemImage: "arrow.down.doc")
                     }
@@ -649,5 +658,13 @@ struct BotChatMenu: View {
         .sheet(isPresented: $choosingModel) {
             if case .bot(let id) = target { CatalogModelSheet(target: .bot(id)) }
         }
+        .sheet(item: Binding(get: { earlierOf.map(EarlierSheet.init) }, set: { earlierOf = $0?.id })) { sheet in
+            BotEarlierPartsSheet(sessionId: sheet.id)
+        }
     }
+}
+
+/// The chat whose earlier parts the menu opens.
+private struct EarlierSheet: Identifiable {
+    let id: String
 }

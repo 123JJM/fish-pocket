@@ -28,7 +28,8 @@ struct BotChatTools {
 struct BotTimeline: Equatable {
     var hiddenTurns: Set<Int> = []
     var room = false
-    /// The current part, when the chat has earlier ones: they are read with `earlier` from it.
+    /// The current part, when the chat has earlier ones it carries on from (a handoff): they are
+    /// read with `earlier` from it and drawn above it. After a clean part they open from the menu.
     var earlierFrom: String?
     /// Reasoning is drawn (ds-bot's `thinking` preference); off, a reply shows its steps without it.
     var showsThinking = false
@@ -183,7 +184,7 @@ struct BotRoomView: View {
                 menu: { model, tools in AnyView(BotChatMenu(target: .room(room.id), model: model, tools: tools)) },
                 roomId: room.id
             ))
-            .environment(\.botTimeline, BotTimeline(room: true, earlierFrom: room.json["ownParts"].array.isEmpty ? nil : room.sessionId, showsThinking: team.showsThinking, sessionId: room.sessionId))
+            .environment(\.botTimeline, BotTimeline(room: true, earlierFrom: room.ownParts.isEmpty || room.followsCleanPart ? nil : room.sessionId, showsThinking: team.showsThinking, sessionId: room.sessionId))
             .environment(\.botComposer, .room(room.id))
             // The round's replies as each member speaks.
             .task(id: room.id) { await team.followRounds(of: room.id) }
