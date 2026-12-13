@@ -163,8 +163,18 @@ function writeAll(fd, data) {
   }
 }
 
+/**
+ * The arguments and the options of a call, as Node reads them
+ * (normalizeSpawnArguments): either may be left out, and arguments that are
+ * undefined or null are none, with the options still the ones that follow.
+ */
+function argsAndOptions(args, options) {
+  if (Array.isArray(args)) return [args, options];
+  return args == null ? [[], options] : [[], args];
+}
+
 function spawn(file, args, options) {
-  if (!Array.isArray(args)) { options = args; args = []; }
+  [args, options] = argsAndOptions(args, options);
   options = { ...options, cwd: options?.cwd ? path.resolve(String(options.cwd)) : process.cwd() };
   args = args.map(String);
   const stdio = normalizeStdio(options.stdio);
@@ -384,9 +394,14 @@ function checkMaxBuffer(maxBuffer) {
  * was read with ERR_CHILD_PROCESS_STDIO_MAXBUFFER.
  */
 function execFile(file, args, options, callback) {
-  if (typeof args === 'function') { callback = args; args = []; options = {}; }
-  else if (!Array.isArray(args)) { callback = options; options = args; args = []; }
-  if (typeof options === 'function') { callback = options; options = {}; }
+  // The arguments, the options and the callback as Node reads them
+  // (normalizeExecFileArgs): each may be left out, and arguments or options
+  // that are undefined or null are none, with the rest where it stands. So
+  // what stands first and is no list of arguments is the options, with the
+  // callback after it, and a function where the options would be is the callback.
+  if (args != null && !Array.isArray(args)) { callback = options; options = args; args = null; }
+  if (typeof options === 'function') { callback = options; options = null; }
+  args ??= [];
   options = { encoding: 'utf8', maxBuffer: DEFAULT_MAX_BUFFER, ...options };
   checkMaxBuffer(options.maxBuffer);
   const child = spawn(file, args, options);
@@ -466,7 +481,7 @@ for (const fn of [execFile, exec]) {
  * neither, all three are piped when `silent`, and the caller's own otherwise.
  */
 function fork(modulePath, args, options) {
-  if (!Array.isArray(args)) { options = args; args = []; }
+  [args, options] = argsAndOptions(args, options);
   const all = (word) => [word, word, word, 'ipc'];
   let stdio = options?.stdio;
   if (typeof stdio === 'string') {
@@ -477,7 +492,7 @@ function fork(modulePath, args, options) {
   } else if (!stdio.includes('ipc')) {
     throw Object.assign(new Error("Forked processes must have an IPC channel, missing value 'ipc' in options.stdio"), { code: 'ERR_CHILD_PROCESS_IPC_REQUIRED' });
   }
-  return spawn(process.execPath, [...(options?.execArgv ?? []), String(modulePath), ...(args ?? [])], { ...options, stdio, ipc: true });
+  return spawn(process.execPath, [...(options?.execArgv ?? []), String(modulePath), ...args], { ...options, stdio, ipc: true });
 }
 
 // One helper per thread, created on first use; unref'd so it never keeps the thread alive.
@@ -497,7 +512,7 @@ function syncHelper() {
  * maxBuffer that is there and undefined are no limit there.
  */
 function spawnSync(file, args, options) {
-  if (!Array.isArray(args)) { options = args; args = []; }
+  [args, options] = argsAndOptions(args, options);
   options = { maxBuffer: DEFAULT_MAX_BUFFER, ...options };
   checkMaxBuffer(options.maxBuffer);
   const { input, timeout = 0, killSignal = 'SIGTERM', maxBuffer, encoding = 'buffer' } = options;
@@ -551,7 +566,7 @@ function spawnSync(file, args, options) {
 
 /** execFileSync(): stdout on success, or a thrown error carrying status/stdout/stderr — as Node does. */
 function execFileSync(file, args, options) {
-  if (!Array.isArray(args)) { options = args; args = []; }
+  [args, options] = argsAndOptions(args, options);
   // As Node: given no stdio, stderr is read like stdout, counted with it against
   // maxBuffer, and shown on our own stderr once the command is done.
   const result = spawnSync(file, args, options);

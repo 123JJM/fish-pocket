@@ -908,6 +908,96 @@ test('fork gives its child the stdin, stdout and stderr that the stdio it is giv
   assert.deepEqual(Object.fromEntries(FORK_STDIO.map(([options], i) => [JSON.stringify(options), told[i]])), Object.fromEntries(FORK_STDIO.map(([options, expected]) => [JSON.stringify(options), expected])));
 });
 
+// The arguments, the options and the callback of each function, left out or given as undefined or null. A
+// caller makes every such call of one function, and tells of each what the child said it was given (its
+// arguments, its working directory, a variable of its environment), which of the child's streams the caller
+// has, and what kind of output it was handed: by the callback, by the promise or on return. A call is named
+// by what follows the file in it: A the arguments ['one', 'two'], O the options (the directory 'there', MARK
+// in the environment, and one of the function's own: a stdio without stdin, or an encoding that is not its
+// default), C the callback, U undefined, N null. 'promised' is execFile through util.promisify.
+const ARRANGED_CHILD = `#!/usr/bin/env node
+  const said = { args: process.argv.slice(2), cwd: require('node:path').basename(process.cwd()), mark: process.env.MARK ?? null };
+  if (process.send) process.send(said); else process.stdout.write(JSON.stringify(said));
+`;
+const ARRANGED_CALLER = `
+  const cp = require('node:child_process');
+  const path = require('node:path');
+  const util = require('node:util');
+  const [fn, ...shapes] = process.argv.slice(2);
+  const show = path.join(__dirname, 'show.js');
+  const own = { spawn: { stdio: ['ignore', 'pipe', 'pipe'] }, fork: { stdio: ['ignore', 'pipe', 'pipe', 'ipc'] }, spawnSync: { encoding: 'utf8' }, execFileSync: { encoding: 'utf8' }, execSync: { encoding: 'utf8' } }[fn] ?? { encoding: 'buffer' };
+  const options = { cwd: path.join(__dirname, 'there'), env: { ...process.env, MARK: 'set' }, ...own };
+  // exec and execSync take a command line: the arguments are in it.
+  const first = fn === 'exec' || fn === 'execSync' ? JSON.stringify(show) + ' one two' : show;
+  const call = (shape) => new Promise((resolve) => {
+    const told = {};
+    const tell = () => resolve([shape, told]);
+    const handed = (output) => Object.assign(told, JSON.parse(String(output)), { handed: Buffer.isBuffer(output) ? 'buffer' : typeof output });
+    const given = [...shape].map((letter) => ({ A: ['one', 'two'], O: options, C: (error, stdout) => handed(stdout), U: undefined, N: null })[letter]);
+    // A call that never tells its caller how it went is told of as it stands.
+    setTimeout(tell, 4000).unref();
+    if (fn.endsWith('Sync')) {
+      const result = cp[fn](first, ...given);
+      handed(fn === 'spawnSync' ? result.stdout : result);
+      return tell();
+    }
+    if (fn === 'promised') return util.promisify(cp.execFile)(first, ...given).then(({ stdout }) => { handed(stdout); tell(); });
+    const child = cp[fn](first, ...given);
+    told.streams = [child.stdin, child.stdout, child.stderr].map((stream) => (stream ? 'stream' : stream));
+    let out = '';
+    child.stdout?.on('data', (chunk) => { out += chunk; });
+    child.on('message', (message) => Object.assign(told, message));
+    child.on('close', () => { if (out && !told.handed) Object.assign(told, JSON.parse(out)); setImmediate(tell); });
+  });
+  Promise.all(shapes.map(call)).then((all) => { process.stdout.write('told ' + JSON.stringify(all) + '\\n'); process.exit(0); });
+`;
+/** What the caller of `dir` tells of the calls of `fn` that `shapes` name. */
+function arranged(dir, fn, shapes) {
+  return new Promise((resolve) => {
+    const caller = cp.spawn(process.execPath, [path.join(dir, 'caller.js'), fn, ...shapes], { cwd: path.join(dir, 'here'), stdio: ['ignore', 'pipe', 'inherit'] });
+    let printed = '';
+    caller.stdout.on('data', (chunk) => { printed += chunk; });
+    caller.on('close', () => resolve(Object.fromEntries(JSON.parse(/^told (.*)$/m.exec(printed)?.[1] ?? '[]'))));
+  });
+}
+// The calls Node 22 and 24 take without complaint, leaving aside two of one thing (an options after an options).
+const ARRANGED = {
+  spawn: ['', 'A', 'O', 'AO', 'U', 'N', 'UO', 'NO', 'AU', 'UU', 'NU', 'OU'],
+  fork: ['', 'A', 'O', 'AO', 'U', 'N', 'UO', 'NO', 'AU', 'AN', 'UU', 'UN', 'NU', 'NN', 'OU'],
+  execFile: ['', 'C', 'A', 'AC', 'O', 'OC', 'AO', 'AOC', 'U', 'N', 'UC', 'NC', 'UO', 'NO', 'UOC', 'NOC', 'UUC', 'UNC', 'NUC', 'NNC', 'AUC', 'ANC', 'AU', 'UU'],
+  promised: ['', 'A', 'O', 'AO', 'U', 'N', 'UO', 'NO', 'UU', 'NN', 'AU', 'AN'],
+  exec: ['', 'C', 'O', 'OC', 'U', 'N', 'UC', 'NC'],
+  spawnSync: ['', 'A', 'O', 'AO', 'U', 'N', 'UO', 'NO', 'AU', 'UU', 'OU'],
+  execFileSync: ['', 'A', 'O', 'AO', 'U', 'N', 'UO', 'NO', 'AU', 'AN', 'UU', 'NN', 'OU'],
+  execSync: ['', 'O', 'U', 'N'],
+};
+/** What Node 22 and 24 tell of every one of them: what a call is given counts, wherever undefined and null stand in it. */
+function arrangedAs(fn, shape) {
+  const [args, options, callback] = [...'AOC'].map((letter) => shape.includes(letter));
+  const told = { args: args || fn === 'exec' || fn === 'execSync' ? ['one', 'two'] : [], cwd: options ? 'there' : 'here', mark: options ? 'set' : null };
+  // The child's stdin, stdout and stderr: spawn pipes them and fork gives the caller's own, unless the options say; execFile and exec pipe them.
+  if (fn === 'spawn') told.streams = options ? [null, 'stream', 'stream'] : ['stream', 'stream', 'stream'];
+  if (fn === 'fork') told.streams = options ? [null, 'stream', 'stream'] : [null, null, null];
+  if (fn === 'execFile' || fn === 'exec') told.streams = ['stream', 'stream', 'stream'];
+  // The output is handed over in the encoding the options name: text unless they say, and bytes from the synchronous ones.
+  if (callback || fn === 'promised') told.handed = options ? 'buffer' : 'string';
+  if (fn.endsWith('Sync')) told.handed = options ? 'string' : 'buffer';
+  return told;
+}
+
+test('arguments and options that are left out, undefined or null leave what else a call is given where Node reads it', async () => {
+  const dir = tmp();
+  for (const name of ['here', 'there']) fs.mkdirSync(path.join(dir, name));
+  fs.writeFileSync(path.join(dir, 'show.js'), ARRANGED_CHILD, { mode: 0o755 });
+  fs.writeFileSync(path.join(dir, 'caller.js'), ARRANGED_CALLER);
+  const told = await Promise.all(Object.entries(ARRANGED).map(([fn, shapes]) => arranged(dir, fn, shapes)));
+  const named = (fn, shape) => `${fn}(${['file', ...shape].join(', ')})`;
+  assert.deepEqual(
+    Object.fromEntries(Object.entries(ARRANGED).flatMap(([fn, shapes], i) => shapes.map((shape) => [named(fn, shape), told[i][shape]]))),
+    Object.fromEntries(Object.entries(ARRANGED).flatMap(([fn, shapes]) => shapes.map((shape) => [named(fn, shape), arrangedAs(fn, shape)]))),
+  );
+});
+
 test('pnpm runs as a worker and installs a package', { timeout: 120000 }, async () => {
   const dir = tmp();
   fs.writeFileSync(path.join(dir, 'package.json'), '{"name":"t","private":true}');
