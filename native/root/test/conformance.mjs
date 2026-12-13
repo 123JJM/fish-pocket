@@ -198,6 +198,15 @@ await check('an emulated child', async () => {
     reader.on('finish', () => { clearTimeout(timer); resolve(); });
   });
   assert.deepEqual(read, { bytes: 2000000, end: '       99\n' });
+  // A child that grows past its --max-old-space-size ends alone, and says why. The cap
+  // is not V8's: as the limit of the child's thread it ended the whole process when the
+  // table of a Map doubled past it. The thread that started the child watches its heap
+  // (node-worker.mjs). One still there after 10 s is killed.
+  const grown = await new Promise((resolve) => {
+    childProcess.exec(`node --max-old-space-size=64 -e "const m = new Map(); for (let i = 0; ; i++) m.set('key' + i, { i })"`, { cwd: `${H}/t`, timeout: 10000 }, (error, stdout, stderr) => resolve({ code: error?.signal ?? error?.code ?? 0, stderr }));
+  });
+  assert.equal(grown.code, 1);
+  assert.match(grown.stderr, /ERR_WORKER_OUT_OF_MEMORY/);
   // The code of -e is a script in the global scope, or an ES module when it has the
   // syntax of one. worker-main.mjs runs the first from a module compiled as the file
   // `<cwd>/[eval]`, which Node does not document, and hands Node the source of the

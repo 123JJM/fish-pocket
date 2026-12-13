@@ -179,12 +179,31 @@ function readEnvFiles(files, cwd) {
 }
 
 /**
- * The worker's own heap cap (`resourceLimits`), from the child's `--max-old-space-size`.
- * Only a cap below this isolate's limit applies: a worker's default is already
- * about that, and a larger one would let a runaway child grow until iOS kills
- * the whole app, where the default makes only the child fail.
+ * The child's `--max-old-space-size`, in MB, when it is below this isolate's own
+ * limit. A larger one is left out: V8's default is about this isolate's limit
+ * already, and it is that which then stops a child that grows without end.
+ *
+ * The cap is not handed to V8 as the Worker's `resourceLimits`. V8 takes an
+ * allocation that does not fit under an isolate's limit for fatal to the whole
+ * process: Node ends a Worker that reaches its limit, but gives it 16 MB more to
+ * get there (Worker::NearHeapLimit), and the table of a Map or Set as it doubles,
+ * or one array larger than the cap, asks for more than that at once. In the app
+ * that took the app down with the child. So the thread that started the child
+ * watches its heap, and ends it (watchHeap).
+ *
+ * What that leaves:
+ * - V8 does not know of the cap, and collects no sooner as the heap nears it.
+ *   Garbage it has not collected yet counts, so a child can be ended with less
+ *   live data than the cap, where under V8's own limit it would be collected and
+ *   go on. In the app's Node (V8 in lite mode, which collects early whatever the
+ *   limit) heaps were seen at up to twice their live data; a desktop Node lets
+ *   several times as much garbage stand.
+ * - One allocation larger than V8's default limit, or than the device gives the
+ *   app, still ends the app, as it does from a child without a cap.
+ * - A long built-in, filling an array of hundreds of MB, is not interrupted: the
+ *   look at the heap, and the end of the child, wait for it to return.
  */
-function workerLimits(flags) {
+function heapCap(flags) {
   let mb;
   for (let i = 0; i < flags.length && mb === undefined; i++) {
     const inline = /^--max-old-space-size=(\d+)$/.exec(flags[i]);
@@ -193,7 +212,54 @@ function workerLimits(flags) {
   }
   if (!(mb > 0)) return undefined;
   const ceiling = v8.getHeapStatistics().heap_size_limit / 2 ** 20;
-  return mb < ceiling ? { maxOldGenerationSizeMb: mb } : undefined;
+  return mb < ceiling ? mb : undefined;
+}
+
+/**
+ * How long a capped child runs between two looks at its heap, in ms. A heap that
+ * only grows was measured in the app at 150 to 250 MB a second, so a child passes
+ * its cap by 15 to 25 MB before it is seen, twice that when a look comes a tick
+ * late: of the order of the 16 MB Node gives a Worker beyond its own limit.
+ */
+const LOOK_AFTER_MS = 100;
+
+/** What a child ended for its heap leaves on stderr: Node's words for a Worker that reached its own limit. */
+const OUT_OF_MEMORY = 'Error [ERR_WORKER_OUT_OF_MEMORY]: Worker terminated due to reaching memory limit: JS heap out of memory\n';
+
+/**
+ * Call `over` when the heap of `worker` is found above `capMb`, for as long as
+ * the child lives. A look interrupts the child (worker.getHeapStatistics()), so
+ * one is taken when the child has run for LOOK_AFTER_MS since the last. How long
+ * it has run is read without disturbing it (eventLoopUtilization(): the time its
+ * loop was not waiting), so a child that waits is left alone however long it
+ * lives, as the one PTC keeps between programs. A child in something that is not
+ * interrupted, a long built-in or a synchronous wait, answers when it is out of
+ * it, and is not asked again before that.
+ */
+function watchHeap(worker, capMb, over) {
+  let ranAtLastLook = 0;
+  let looking = false;
+  const look = async () => {
+    if (looking) return;
+    const { active } = worker.performance.eventLoopUtilization();
+    if (active - ranAtLastLook < LOOK_AFTER_MS) return;
+    ranAtLastLook = active;
+    looking = true;
+    try {
+      const { used_heap_size: used } = await worker.getHeapStatistics();
+      if (used > capMb * 2 ** 20) over();
+    } catch {
+      // The child ended first.
+    }
+    looking = false;
+  };
+  let timer;
+  // From when its loop runs: its running time is counted from there.
+  worker.once('online', () => {
+    timer = setInterval(look, LOOK_AFTER_MS);
+    timer.unref();
+  });
+  worker.once('exit', () => clearInterval(timer));
 }
 
 /**
@@ -253,7 +319,6 @@ export function startNodeWorker({ script, code, print, check, refused: usage, ar
   const token = randomUUID();
   workerEnv.DSH_IOS_PROCESS = token;
   let signal = null;
-  const limits = workerLimits(flags);
   const start = (execArgv) => new Worker(MAIN, {
     workerData: { script, code, print, check, inputType: options.inputType, cwd, ipc, stdin, control, preload: options.preload, refused: refused !== undefined },
     // process.argv is [execPath, <worker entry>, ...argv]; worker-main puts the script at [1], or nothing for `-e`.
@@ -262,7 +327,6 @@ export function startNodeWorker({ script, code, print, check, refused: usage, ar
     stdout: true,
     stderr: true,
     execArgv: [...PRELOAD, ...execArgv],
-    ...(limits ? { resourceLimits: limits } : {}),
     // Node's per-worker fd bookkeeping misreads module-loader fds on iOS and
     // floods stderr with "unmanaged mode" warnings; the worker owns no fds we close.
     trackUnmanagedFds: false,
@@ -291,9 +355,16 @@ export function startNodeWorker({ script, code, print, check, refused: usage, ar
     signal = name;
     worker.terminate();
   });
+  // What ended the thread, as a process prints the error it dies of: after all it wrote itself.
+  let failure;
+  const cap = heapCap(flags);
+  if (cap !== undefined) {
+    watchHeap(worker, cap, () => {
+      failure ??= OUT_OF_MEMORY;
+      worker.terminate();
+    });
+  }
   const exited = new Promise((resolve) => {
-    // What ended the thread, as a process prints the error it dies of: after all it wrote itself.
-    let failure;
     worker.on('error', (error) => { failure = `${failure ?? ''}${error?.stack ?? error}\n`; });
     worker.on('exit', (exitCode) => {
       children.delete(token);
