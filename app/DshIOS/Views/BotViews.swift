@@ -102,9 +102,11 @@ struct RoomAvatar: View {
                 Image(systemName: "person.2.fill").font(.system(size: size * 0.4)).foregroundStyle(Palette.secondary)
                     .frame(width: size, height: size).background(Palette.control, in: Circle())
             } else {
+                // One left (the other Bot deleted): in the middle, not in the corner of a pair.
+                let alone = members.count == 1
                 ForEach(Array(members.enumerated()), id: \.offset) { index, bot in
                     BotAvatar(bot: bot, size: size * 0.68, outline: Palette.background)
-                        .offset(x: index == 0 ? 0 : size * 0.32, y: index == 0 ? 0 : size * 0.32)
+                        .offset(x: alone ? size * 0.16 : index == 0 ? 0 : size * 0.32, y: alone ? size * 0.16 : index == 0 ? 0 : size * 0.32)
                 }
             }
         }
@@ -139,16 +141,19 @@ struct BotRowText: View {
     let line: BotRowLine
     var tag: String?
     var compact = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 6) {
-                Text(title).font(compact ? .subheadline.weight(.semibold) : .body.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
-                if let tag {
-                    Text(tag).font(.caption2).foregroundStyle(Palette.secondary)
-                        .padding(.horizontal, 6).padding(.vertical, 1)
-                        .background(Palette.control, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+            if typeSize.isAccessibilitySize, tag != nil {
+                // At the largest text sizes a name and its tag don't fit side by side in a narrow
+                // column (the iPad list): the tag squeezed the name down to "…". It goes under it.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) { name; tagLabel }
+                    VStack(alignment: .leading, spacing: 2) { name; tagLabel }
                 }
+            } else {
+                HStack(spacing: 6) { name; tagLabel }
             }
             switch line {
             case .none: EmptyView()
@@ -160,6 +165,19 @@ struct BotRowText: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var name: some View {
+        Text(title).font(compact ? .subheadline.weight(.semibold) : .body.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
+    }
+
+    @ViewBuilder private var tagLabel: some View {
+        if let tag {
+            Text(tag).font(.caption2).foregroundStyle(Palette.secondary).lineLimit(1)
+                .padding(.horizontal, 6).padding(.vertical, 1)
+                .background(Palette.control, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                .fixedSize()
+        }
     }
 }
 
@@ -188,6 +206,7 @@ extension BotModel {
 /// The Bot page: the team's Bots and group chats, or the way to switch the feature on.
 struct BotHomeView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.dynamicTypeSize) private var typeSize
     let openDrawer: (() -> Void)?
     /// The chat beside the list, where they are side by side; nil where a row pushes its chat.
     var selection: Binding<BotRoute?>?
@@ -456,9 +475,12 @@ struct BotHomeView: View {
         let team = app.botTeam
         return HStack(spacing: 12) {
             BotAvatar(bot: bot, size: 44, live: true)
-            BotRowText(title: bot.name, line: team.rowLine(for: bot), tag: team.isMain(bot) ? String(localized: "主 Bot") : nil)
+            VStack(alignment: .leading, spacing: 4) {
+                BotRowText(title: bot.name, line: team.rowLine(for: bot), tag: team.isMain(bot) ? String(localized: "主 Bot") : nil)
+                if stacked { trailing(.bot(bot)) }
+            }
             if bot.pinned { Image(systemName: "pin.fill").font(.caption2).foregroundStyle(Palette.faint) }
-            trailing(.bot(bot))
+            if !stacked { trailing(.bot(bot)) }
         }
         .padding(.vertical, 4)
         .opacity(bot.hidden ? 0.5 : 1)
@@ -468,9 +490,12 @@ struct BotHomeView: View {
     private func roomRow(_ room: RoomInfo) -> some View {
         HStack(spacing: 12) {
             RoomAvatar(room: room, size: 44)
-            BotRowText(title: app.botTeam.name(of: room), line: app.botTeam.roomPaused(room) ? .waiting(String(localized: "群聊先停下了")) : room.preview.map { .text($0) } ?? .none)
+            VStack(alignment: .leading, spacing: 4) {
+                BotRowText(title: app.botTeam.name(of: room), line: app.botTeam.roomPaused(room) ? .waiting(String(localized: "群聊先停下了")) : room.preview.map { .text($0) } ?? .none)
+                if stacked { trailing(.room(room)) }
+            }
             if room.pinned { Image(systemName: "pin.fill").font(.caption2).foregroundStyle(Palette.faint) }
-            trailing(.room(room))
+            if !stacked { trailing(.room(room)) }
         }
         .padding(.vertical, 4)
         .opacity(room.hidden ? 0.5 : 1)
@@ -545,8 +570,13 @@ struct BotHomeView: View {
         .tint(Palette.secondary)
     }
 
+    /// At the largest text sizes the time and the unread dot go under the name, as Mail has them:
+    /// beside it they took most of a phone's row, and the name was left a letter and "…".
+    private var stacked: Bool { typeSize.isAccessibilitySize }
+
     private func trailing(_ entry: BotListEntry) -> some View {
-        VStack(alignment: .trailing, spacing: 6) {
+        let layout = stacked ? AnyLayout(HStackLayout(spacing: 6)) : AnyLayout(VStackLayout(alignment: .trailing, spacing: 6))
+        return layout {
             if let date = app.botTeam.activeAt(entry) {
                 // As the 会话 list says it. The system's relative format counts seconds, which stand still
                 // until the row is drawn again, and a reply stamped just ahead of this clock read "in 0 seconds".

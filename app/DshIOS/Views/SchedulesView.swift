@@ -132,7 +132,7 @@ struct SchedulesView: View {
         }
         .overlay { overlay }
         .groupedList()
-        .searchable(text: $query, prompt: "搜索自动化任务")
+        .searchableDrawn(text: $query, prompt: "搜索自动化任务")
         .navigationTitle(String(localized: "schedules.title", defaultValue: "自动化任务", comment: "The list page; the same words on a timeline card name one task"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {

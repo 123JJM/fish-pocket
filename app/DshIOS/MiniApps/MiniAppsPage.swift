@@ -305,6 +305,8 @@ private struct MiniAppRequestBar: View {
                         Text(idea).font(.subheadline).foregroundStyle(Palette.ink.opacity(0.85))
                             .padding(.horizontal, 16)
                             .frame(minHeight: 40)
+                            // The page's grid scrolls under the bar: filled, so its icons and names do not show through.
+                            .background(Palette.background, in: Capsule())
                             .overlay(Capsule().strokeBorder(Palette.control))
                             .hitTarget()
                     }

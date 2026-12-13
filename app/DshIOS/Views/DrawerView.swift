@@ -1614,6 +1614,19 @@ extension View {
             self
         }
     }
+
+    /// A sheet's search. From iOS 26 an iPhone puts it at the bottom, by the keyboard. Anywhere
+    /// else it sits in the bar, held open as the other sheets' searches are: left to fold away
+    /// with the scroll, the list opened partway through the fold and drew the field faded (on an
+    /// iPad) or blank, with no magnifier or prompt (on an iPhone before iOS 26), until tapped.
+    @ViewBuilder
+    func searchableDrawn(text: Binding<String>, prompt: LocalizedStringKey) -> some View {
+        if #available(iOS 26.0, *), UIDevice.current.userInterfaceIdiom == .phone {
+            searchable(text: text, prompt: prompt)
+        } else {
+            searchable(text: text, placement: .navigationBarDrawer(displayMode: .always), prompt: prompt)
+        }
+    }
 }
 
 /// The 新会话 buttons' icon, a spinner in its place while a new conversation is on its way

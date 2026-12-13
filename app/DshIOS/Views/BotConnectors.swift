@@ -163,7 +163,7 @@ struct BotConnectorsPage: View {
         .groupedList()
         .navigationTitle("连接器")
         .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $query, prompt: "搜索服务")
+        .searchableDrawn(text: $query, prompt: "搜索服务")
         .sheet(isPresented: $adding) { CustomConnectorSheet() }
         .task { await team.refreshState() }
         .task { await ConnectorCatalog.shared.refresh(force: true) }
