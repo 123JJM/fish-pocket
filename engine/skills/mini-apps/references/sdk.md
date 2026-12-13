@@ -31,6 +31,7 @@ Every method returns a promise. A failure is a `fishpocket.FishPocketError` with
 | `not-declared` | the capability is not under `permissions` in app.json |
 | `denied` | the user said no (on the card, or in iOS Settings) |
 | `unavailable` | not here: outside Fish Pocket, in the agent's browser, or the device cannot |
+| `restricted` | the app was imported from a file and runs restricted (`~/apps-imported`); it works once the user's own Agent makes the app theirs |
 | `not-found` | no such session |
 | `too-large` | a stored value over 10 MB |
 | `invalid-data` | a data file that is not valid JSON |

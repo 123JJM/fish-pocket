@@ -276,10 +276,11 @@ function miniApps() {
   const native = { x: 690, y: 600, w: 170, h: 76, kind: 'bridge', title: '本机能力', lines: ['先过 App 的授权卡片', '和 Agent 同一张能力表'] };
   const sessions = { x: 470, y: 600, w: 180, h: 76, kind: 'eng', title: 'Mini App 的会话', lines: ['单独的工作区', '列表里叫「Mini Apps」'] };
   const bg = { x: 230, y: 460, w: 200, h: 76, kind: 'app', title: '后台脚本', lines: ['页面关了也在跑', 'JavaScriptCore · 同一份 SDK'] };
+  const imported = { x: 40, y: 600, w: 210, h: 76, kind: 'data', title: '导入的（国际版）', lines: ['`~/apps-imported/<id>/`', '受限：只给网页本来有的'] };
   return {
     h: 740,
-    label: 'Mini Apps：Agent 写开发版，App 发布成快照，由 MiniAppServer 提供给全屏页面；页面经 MiniAppBridge 读写应用数据、调 Agent、在用户允许后用本机能力；用户允许后台运行的，另有后台脚本接着跑',
-    boxes: [agent, dev, pub, build, preview, server, browser, entries, screen, sdk, data, native, sessions, bg],
+    label: 'Mini Apps：Agent 写开发版，App 发布成快照，由 MiniAppServer 提供给全屏页面；页面经 MiniAppBridge 读写应用数据、调 Agent、在用户允许后用本机能力；用户允许后台运行的，另有后台脚本接着跑；国际版从文件导入的放在单独的目录、受限运行，用户的 Agent 读过代码、复制进 ~/apps 后才是用户自己的',
+    boxes: [agent, dev, pub, build, preview, server, browser, entries, screen, sdk, data, native, sessions, bg, imported],
     edges: [
       edge(agent, dev, { from: 'r', to: 'l' }),
       edge(dev, pub, { from: 'r', to: 'l' }),
@@ -296,6 +297,7 @@ function miniApps() {
       edge(sdk, native),
       edge(bg, data, { from: 'r', to: 'l' }),
       edge(sessions, data, { from: 't', to: 'b', dashed: true, label: 'Agent 直接读写', labelAt: [560, 572] }),
+      edge(imported, agent, { from: 'l', to: 'l', points: [[20, 638], [20, 78]], dashed: true, label: 'Agent 读过代码，复制进 ~/apps', labelAt: [128, 580] }),
     ],
     notes: [{ x: 450, y: 720, anchor: 'middle', text: '打开 Mini App 不需要引擎：发布、提供文件、编译都在 App 里；页面调 Agent 时才用到引擎' }],
   };
