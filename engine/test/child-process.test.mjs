@@ -483,6 +483,117 @@ test('node --check takes no code of -e, and with no file checks the program on s
   assert.deepEqual(await sh(`echo 'import x from "y"' | node --input-type=module --check`), { code: 0, stdout: '', stderr: '' });
 });
 
+/**
+ * How a child ended and what it printed. One that prints without end is killed
+ * after a megabyte, and of that only the start is kept; one still there after
+ * 10 s is killed too.
+ */
+const start = (text) => (text.length > 1 << 20 ? `${text.slice(0, 40)}… (${text.length} characters)` : text);
+function ends(child) {
+  return new Promise((resolve) => {
+    const printed = { stdout: '', stderr: '' };
+    for (const name of ['stdout', 'stderr']) {
+      child[name].on('data', (chunk) => {
+        printed[name] += chunk;
+        if (printed[name].length > 1 << 20) child.kill();
+      });
+    }
+    const timer = setTimeout(() => child.kill(), 10000);
+    child.on('close', (code, signal) => {
+      clearTimeout(timer);
+      resolve({ code: signal ?? code, stdout: start(printed.stdout), stderr: start(printed.stderr) });
+    });
+  });
+}
+
+/** How `node ...args` ends in `cwd`, with nothing on its stdin. */
+function ran(cwd, ...args) {
+  const child = cp.spawn('node', args, { cwd });
+  child.stdin.end();
+  return ends(child);
+}
+
+/** The ways to give node the program `code`: a CommonJS file, the code of -e, an ES module file. */
+function threeWays(dir, code) {
+  fs.writeFileSync(path.join(dir, 'program.js'), code);
+  fs.writeFileSync(path.join(dir, 'program.mjs'), code);
+  return [['program.js'], ['-e', code], ['program.mjs']];
+}
+
+// What a child prints is read by the thread that started it, and waiting for that keeps
+// the child's own thread alive, where a process has written to its pipe and is done. So
+// Node emits 'beforeExit' in the child once more when what its listener printed has been
+// read: a listener that prints was called without end. worker-main.mjs does not pass that
+// one on. It wraps process.emit, which Node calls by that name for the event, and knows
+// the wait for unread output by what process.getActiveResourcesInfo() lists for it. When
+// these fail after a Node upgrade, with a child that prints without end, look at how Node
+// now emits the event (ProcessEmit in src/api/hooks.cc) and how a worker waits for its
+// output to be read (WritableWorkerStdio in lib/internal/worker/io.js).
+// What each of these expects is what Node 22 and 24 printed for the same program.
+test('a beforeExit listener that prints is called once, as in a process', async () => {
+  const dir = tmp();
+  const bye = { code: 0, stdout: 'bye\n', stderr: '' };
+  const lines = Array.from({ length: 2000 }, (_, i) => `line ${i}\n`).join('');
+  const programs = [
+    [`process.on('beforeExit', () => console.log('bye'));`, bye],
+    [`process.on('beforeExit', () => console.error('bye'));`, { code: 0, stdout: '', stderr: 'bye\n' }],
+    [`process.on('beforeExit', () => { process.stdout.write('b'); process.stdout.write('ye\\n'); });`, bye],
+    [`process.on('beforeExit', () => console.log('a')); process.on('beforeExit', () => process.stderr.write('b\\n'));`, { code: 0, stdout: 'a\n', stderr: 'b\n' }],
+    // It prints after it has returned: in a promise job, in a tick.
+    [`process.on('beforeExit', async () => { await null; await null; await Promise.resolve(); console.log('bye'); });`, bye],
+    [`process.on('beforeExit', () => process.nextTick(() => process.nextTick(() => console.log('bye'))));`, bye],
+    // The program has printed too, and what an 'exit' listener prints follows.
+    [`console.log('main'); process.on('beforeExit', () => console.log('bye'));`, { code: 0, stdout: 'main\nbye\n', stderr: '' }],
+    [`process.on('beforeExit', () => console.log('before')); process.on('exit', (code) => console.log('exit', code));`, { code: 0, stdout: 'before\nexit 0\n', stderr: '' }],
+    // The exit code is the listener's to read, to set, and to end the child with.
+    [`process.exitCode = 3; process.on('beforeExit', (code) => console.log('code', code));`, { code: 3, stdout: 'code 3\n', stderr: '' }],
+    [`process.on('beforeExit', () => { console.log('bye'); process.exitCode = 4; });`, { code: 4, stdout: 'bye\n', stderr: '' }],
+    [`process.on('beforeExit', () => { console.log('bye'); process.exit(5); });`, { code: 5, stdout: 'bye\n', stderr: '' }],
+    // More than the parent reads at once.
+    [`process.on('beforeExit', () => { for (let i = 0; i < 2000; i++) console.log('line', i); });`, { code: 0, stdout: lines, stderr: '' }],
+  ];
+  for (const [code, expected] of programs) {
+    for (const args of threeWays(dir, code)) assert.deepEqual(await ran(dir, ...args), expected, `node ${args[0]}, of: ${code}`);
+  }
+  // More than a pipe holds. A process that prints this to a file is called once, and so
+  // is a child here. One that prints it to a pipe is not: Node writes what did not fit
+  // later, which is work, and calls the listener again when that is done, without end.
+  const much = `process.on('beforeExit', () => console.log('x'.repeat(200000)));`;
+  assert.deepEqual(await ran(dir, '-e', much), { code: 0, stdout: `${'x'.repeat(200000)}\n`, stderr: '' });
+});
+
+test('a beforeExit listener is called again when it gave the child more to do, as in a process', async () => {
+  const dir = tmp();
+  const printed = (stdout) => ({ code: 0, stdout, stderr: '' });
+  const programs = [
+    // A timer, an immediate: the listener is called again when they are done, and prints again.
+    [`let n = 0; process.on('beforeExit', () => { n++; console.log('bye', n); if (n === 1) setTimeout(() => console.log('timer'), 20); });`, printed('bye 1\ntimer\nbye 2\n')],
+    [`let n = 0; process.on('beforeExit', () => { n++; console.log('bye', n); if (n < 3) setImmediate(() => {}); });`, printed('bye 1\nbye 2\nbye 3\n')],
+    [`let n = 0; process.on('beforeExit', async () => { if (n++ >= 2) return; await new Promise((resolve) => setTimeout(resolve, 5)); console.log('after', n); });`, printed('after 1\nafter 2\n')],
+    [`let n = 0; process.on('beforeExit', () => { if (n++ < 2) setImmediate(() => console.log('tick', n)); });`, printed('tick 1\ntick 2\n')],
+    // A timer that does not keep a process alive gives it nothing to do.
+    [`let n = 0; process.on('beforeExit', () => { n++; console.log('pass', n); setTimeout(() => console.log('never'), 1000).unref(); });`, printed('pass 1\n')],
+    // One that prints nothing is called as often as before.
+    [`let n = 0; process.on('beforeExit', () => { n++; }); process.on('exit', () => console.log('calls', n));`, printed('calls 1\n')],
+    [`let n = 0; process.on('beforeExit', () => { n++; if (n < 3) setTimeout(() => {}, 5); }); process.on('exit', () => console.log('calls', n));`, printed('calls 3\n')],
+  ];
+  for (const [code, expected] of programs) {
+    for (const args of threeWays(dir, code)) assert.deepEqual(await ran(dir, ...args), expected, `node ${args[0]}, of: ${code}`);
+  }
+  // What the stand-in gives a child to wait for: a child of its own, a shell, a thread, a file, its stdin.
+  fs.writeFileSync(path.join(dir, 'kid.js'), 'console.log("kid");');
+  fs.writeFileSync(path.join(dir, 'thread.js'), 'require("node:worker_threads").parentPort.postMessage("thread");');
+  const again = (work) => `let n = 0; process.on('beforeExit', () => { n++; console.log('pass', n); if (n === 1) ${work}; });`;
+  const waits = [
+    [again(`require('node:child_process').execFile('node', ['kid.js'], (error, stdout) => console.log('got', stdout.trim()))`), 'pass 1\ngot kid\npass 2\n'],
+    [again(`require('node:child_process').exec('echo hi', (error, stdout) => console.log('got', stdout.trim()))`), 'pass 1\ngot hi\npass 2\n'],
+    [again(`new (require('node:worker_threads').Worker)('./thread.js').on('message', (said) => console.log('got', said))`), 'pass 1\ngot thread\npass 2\n'],
+    [again(`require('node:fs').readFile('kid.js', () => console.log('read'))`), 'pass 1\nread\npass 2\n'],
+    [again(`process.stdin.on('data', () => {}).on('end', () => console.log('end'))`), 'pass 1\nend\npass 2\n'],
+  ];
+  for (const [code, stdout] of waits) assert.deepEqual(await ran(dir, '-e', code), printed(stdout), code);
+});
+
 test('node children resolve bare relative fs paths against their cwd', async () => {
   const dir = tmp();
   fs.mkdirSync(path.join(dir, 'sub'));
@@ -628,6 +739,23 @@ test('a forked child and its parent are told when they use a channel that is clo
   assert.deepEqual(seen, ended);
   assert.equal(printed, 'false null\nfalse\ndisconnect: ERR_IPC_DISCONNECTED\nsend: ERR_IPC_CHANNEL_CLOSED\n');
   assert.deepEqual(told, [false, 'ERR_IPC_DISCONNECTED', 'ERR_IPC_CHANNEL_CLOSED']);
+});
+
+test("a child that waits for its stdin, or on fork's channel, gets its beforeExit when that is over, once", async () => {
+  const dir = tmp();
+  // Its stdin ends a while after it has nothing else to do.
+  const reads = cp.spawn('node', ['-e', `let read = ''; process.stdin.on('data', (chunk) => { read += chunk; }).on('end', () => console.log('end', read.trim().split('\\n').join(' '))); process.on('beforeExit', () => console.log('bye'));`], { cwd: dir });
+  reads.stdin.write('one\n');
+  setTimeout(() => reads.stdin.end('two\n'), 200);
+  assert.deepEqual(await ends(reads), { code: 0, stdout: 'end one two\nbye\n', stderr: '' });
+  // Its parent closes the channel it listens on, a while after its reply.
+  const told = ({ seen, printed }) => ({ seen, printed: start(printed) });
+  fs.writeFileSync(path.join(dir, 'listens.js'), `process.on('message', (m) => process.send(m + 1)); process.on('beforeExit', () => console.log('bye'));`);
+  const waited = (child, seen) => { child.on('message', () => setTimeout(() => { seen.push('the parent closes the channel'); child.disconnect(); }, 200)); child.send(1); };
+  assert.deepEqual(told(await forked(dir, 'listens.js', waited)), { seen: [['message', 2], 'the parent closes the channel', ...ended], printed: 'bye\n' });
+  // It closes the channel itself.
+  fs.writeFileSync(path.join(dir, 'replies.js'), `process.on('message', (m) => { process.send(m * 2); process.disconnect(); }); process.on('disconnect', () => console.log('closed')); process.on('beforeExit', () => console.log('bye'));`);
+  assert.deepEqual(told(await forked(dir, 'replies.js', (child) => child.send(21))), { seen: [['message', 42], ...ended], printed: 'closed\nbye\n' });
 });
 
 test('pnpm runs as a worker and installs a package', { timeout: 120000 }, async () => {

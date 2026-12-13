@@ -166,6 +166,17 @@ await check('an emulated child', async () => {
   listening.on('message', (reply) => { assert.equal(reply, 2); listening.disconnect(); });
   listening.send(1);
   assert.equal(await ending(listening), 0);
+  // A 'beforeExit' listener that prints is called once, and again when it gave the child
+  // more to do. What it printed keeps the child's thread until it is read, and Node then
+  // emits the event once more: worker-main.mjs keeps that one from the listeners, in a
+  // process.emit Node calls by that name, by what process.getActiveResourcesInfo() lists.
+  // A child that prints without end is stopped after 10 s.
+  const leaving = (command) => new Promise((resolve) => {
+    childProcess.exec(command, { cwd: `${H}/t`, timeout: 10000 }, (error, stdout) => resolve(error ? `${error.signal ?? error.code}: ${stdout.slice(0, 40)}` : stdout));
+  });
+  fs.writeFileSync(`${H}/t/leaving.mjs`, "let n = 0; process.on('beforeExit', () => { console.log('bye', ++n); if (n === 1) setTimeout(() => console.log('timer'), 20); });");
+  assert.equal(await leaving(`node -e "process.on('beforeExit', () => console.log('bye'))"`), 'bye\n');
+  assert.equal(await leaving('node leaving.mjs'), 'bye 1\ntimer\nbye 2\n');
   // The code of -e is a script in the global scope, or an ES module when it has the
   // syntax of one. worker-main.mjs runs the first from a module compiled as the file
   // `<cwd>/[eval]`, which Node does not document, and hands Node the source of the

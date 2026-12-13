@@ -318,6 +318,56 @@ function installIpc() {
   return { closed };
 }
 
+/**
+ * 'beforeExit' as a process gets it: each time the child has run out of work,
+ * and only then. What a child prints goes to the thread that started it, and
+ * waiting for that thread to read it keeps this one alive (WritableWorkerStdio
+ * in lib/internal/worker/io.js), where a process has written to its pipe and is
+ * done. So when a listener prints, Node finds this thread out of work once more
+ * as soon as the output is read, and emits the event again: a listener that
+ * prints was called without end.
+ *
+ * The emit that only the reading of output brings is not passed on. After one
+ * that is, once the promise jobs and ticks its listeners queued have run, the
+ * thread waits for nothing else if stdout or stderr holds output that is not
+ * read yet and process.getActiveResourcesInfo() lists one 'MessagePort' and no
+ * more: the port that output goes over. A timer, a request, a child, or the
+ * parent's port held for stdin would be listed beside it, and then the next emit
+ * is the listeners' due, as in a process.
+ *
+ * Node emits the event by calling `process.emit`, which it looks up by that
+ * name (ProcessEmit in src/api/hooks.cc), so it calls the one put here. "a
+ * beforeExit listener that prints is called once, as in a process" in
+ * test/child-process.test.mjs and "an emulated child" in
+ * native/root/test/conformance.mjs fail, with a child that prints without end,
+ * when a Node upgrade changes that or what is listed for unread output.
+ *
+ * Two things are not told apart. An emit of the event that the program makes
+ * itself counts as Node's. And the look is taken in a tick queued from a promise
+ * job: a tick that a listener queues after its second `await`, or from a job
+ * that a tick queued, runs later, and what it prints or starts is not seen.
+ */
+function installBeforeExit() {
+  const emit = process.emit;
+  let outputOnly = false;
+  process.emit = function (name, ...args) {
+    if (name !== 'beforeExit') return emit.call(this, name, ...args);
+    if (outputOnly) {
+      outputOnly = false;
+      return false;
+    }
+    const delivered = emit.call(this, name, ...args);
+    // A tick queued from a promise job runs after every job the listeners queued, an
+    // `await` in them included, and after the ticks queued before those jobs.
+    queueMicrotask(() => process.nextTick(() => {
+      const waiting = process.getActiveResourcesInfo();
+      const unread = process.stdout.writableLength > 0 || process.stderr.writableLength > 0;
+      outputOnly = unread && waiting.length === 1 && waiting[0] === 'MessagePort';
+    }));
+    return delivered;
+  };
+}
+
 /** Why this thread waits on the parent's port. With no reason left, the port no longer keeps it alive. */
 const holds = new Set();
 function hold(reason) {
@@ -358,6 +408,7 @@ parentPort.on('message', (data) => {
 // Listening on the port made Node wait on it.
 if (holds.size === 0) parentPort.unref();
 if (workerData.control) installControlChannel();
+installBeforeExit();
 installSegmenter();
 installTextDecoder();
 // Children of this child go through the same emulation.
