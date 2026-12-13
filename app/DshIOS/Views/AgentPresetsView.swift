@@ -71,6 +71,7 @@ struct AgentPresetsPage: View {
     }
 
     private func description(_ preset: JSON) -> String? {
+        if let own = AgentPresetCatalog.ownCopy(preset["id"].string ?? "") { return own.description }
         if let text = localized(preset["description"]), !text.isEmpty { return text }
         switch preset["id"].string {
         case "standard": return String(localized: "处理代码、文件和资料，适合大多数任务。Agent 会按需使用检索、编辑和终端等工具。")
@@ -178,7 +179,9 @@ private struct AgentPresetReader: View {
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
             if let content {
-                ToolbarItem(placement: .topBarTrailing) { ShareLink(item: content) }
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { presentShareSheet([content]) } label: { Label("分享", systemImage: "square.and.arrow.up") }
+                }
             }
         }
         .task {

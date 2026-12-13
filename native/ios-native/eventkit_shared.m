@@ -28,14 +28,35 @@ NSString *DshISO8601(NSDate *date) {
   return date == nil ? @"" : [formatter stringFromDate:date];
 }
 
+NSString *DshCalendarColorHex(EKCalendar *calendar) {
+  CGColorRef color = calendar.CGColor;
+  if (color == NULL) return nil;
+  CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+  CGColorRef matched = CGColorCreateCopyByMatchingToColorSpace(space, kCGRenderingIntentDefault, color, NULL);
+  CGColorSpaceRelease(space);
+  if (matched == NULL) return nil;
+  NSString *hex = nil;
+  if (CGColorGetNumberOfComponents(matched) >= 3) {
+    const CGFloat *parts = CGColorGetComponents(matched);
+    int channel[3];
+    for (int index = 0; index < 3; index++) {
+      CGFloat value = parts[index] < 0 ? 0 : parts[index] > 1 ? 1 : parts[index];
+      channel[index] = (int)lround(value * 255);
+    }
+    hex = [NSString stringWithFormat:@"#%02X%02X%02X", channel[0], channel[1], channel[2]];
+  }
+  CGColorRelease(matched);
+  return hex;
+}
+
 /// The not-asked-yet refusal. Deliberately not a localised string: it is read by
 /// the model, which relays it in the user's own language. It describes where the
 /// switch is rather than quoting the screen's title, because this file is not
 /// translated and a quoted title here would drift from the one on screen.
 static NSString *const kNotEnabledMessage =
-    @"the user has not switched this capability on for this app yet. Nothing was read or changed. "
+    DSH_REFUSED("off") @"the user has not switched this capability on for this app yet. Nothing was read or changed. "
      "Tell them they can turn it on themselves under Device capabilities in Connectors on the app's Explore "
-     "tab (in the sidebar on an iPad before iOS 18) — only they can grant it, and iOS asks once per app, so the app will not ask on its own.";
+     "tab — only they can grant it, and iOS asks once per app, so the app will not ask on its own.";
 
 /// Shared tail of both entry points: iOS answered, so turn that answer into
 /// either a go-ahead or a sentence the agent can read out.
@@ -56,7 +77,7 @@ static void settle(EKAuthorizationStatus status, BOOL writeOnlyIsEnough, NSStrin
       if (writeOnlyIsEnough) {
         next(YES, nil);
       } else {
-        next(NO, @"this app has add-only access, which cannot read. Reading needs Full Access, "
+        next(NO, DSH_REFUSED("insufficient") @"this app has add-only access, which cannot read. Reading needs Full Access, "
                   "which the user can switch on in Settings > Privacy & Security");
       }
       return;
@@ -80,12 +101,16 @@ void DshEventKitRequireAccess(EKEntityType type, BOOL writeOnlyIsEnough, NSStrin
 void DshEventKitGrantAccess(EKEntityType type, NSString *deniedMessage,
                             void (^done)(BOOL granted, NSString *error)) {
   BOOL resolved = NO;
-  // The grant screen always asks for full access, so add-only can only be
-  // something the user chose in Settings: report it, do not ask again.
-  settle([EKEventStore authorizationStatusForEntityType:type], NO, deniedMessage, done, &resolved);
-  // Already answered, one way or the other: iOS will not ask again, and `settle`
-  // has already said what the answer was.
-  if (resolved) return;
+  EKAuthorizationStatus status = [EKEventStore authorizationStatusForEntityType:type];
+  // Add-only is what a Mini App's `addEvent` asks for, or what the user chose in
+  // Settings. Asking for full access then puts iOS's upgrade question up; one the
+  // user already turned down comes back as a no at once.
+  if (status != EKAuthorizationStatusWriteOnly) {
+    settle(status, NO, deniedMessage, done, &resolved);
+    // Already answered, one way or the other: iOS will not ask again, and
+    // `settle` has already said what the answer was.
+    if (resolved) return;
+  }
 
   // The prompt is UI. It is also the only place the user is ever told what this
   // app does with their data, which is why the Info.plist wording matters as

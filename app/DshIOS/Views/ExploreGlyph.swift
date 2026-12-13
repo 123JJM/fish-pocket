@@ -12,6 +12,8 @@ struct ExploreGlyph: View {
     enum Kind {
         case models, deskPet, miniApps, plugins, connectors, phoneControl, remote, watch, shortcuts, web, share, settings, shop
         case rate, site, feedback, wechat, discord, follow
+        /// Fish Pocket Global, the other edition.
+        case global
         /// What Fish Pocket credits are spent on.
         case chat, imageGen, voice
         /// 活动: nothing to keep running; kept running; work to do, but the switch is off.
@@ -41,6 +43,7 @@ struct ExploreGlyph: View {
             case .shop: pen.shop()
             case .rate: pen.rate()
             case .site: pen.site()
+            case .global: pen.global()
             case .feedback: pen.feedback()
             case .wechat: pen.wechat()
             case .discord: pen.discord()
@@ -234,6 +237,14 @@ private struct Pen {
         var spark = lines([(31, 3.5), (32.3, 7.7), (36.5, 9), (32.3, 10.3), (31, 14.5), (29.7, 10.3), (25.5, 9), (29.7, 7.7)])
         spark.closeSubpath()
         fill(spark)
+    }
+
+    /// A globe, and the place past it lit.
+    mutating func global() {
+        stroke(dot(18, 20, 13))
+        stroke(Path(ellipseIn: CGRect(x: 12, y: 7, width: 12, height: 26)))
+        stroke(lines([(5, 20), (31, 20)]))
+        fill(dot(30.5, 8, 4))
     }
 
     /// A compass, its needle set.

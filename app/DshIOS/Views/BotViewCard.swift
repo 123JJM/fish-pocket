@@ -227,8 +227,11 @@ struct BotViewBody: View {
                         if asTable { chartTables.remove(path) } else { chartTables.insert(path) }
                     } label: { Label(asTable ? "看图表" : "看表格", systemImage: asTable ? "chart.bar" : "tablecells") }
                     Button { copyToPasteboard(Self.tsv(data)) } label: { Label("复制数据", systemImage: "doc.on.doc") }
-                    if let image = ImageRenderer(content: drawn.frame(width: 640, height: 360).padding(16).background(Color.white).environment(\.colorScheme, .light)).uiImage {
-                        ShareLink(item: Image(uiImage: image), preview: SharePreview(String(localized: "图表"), image: Image(uiImage: image))) {
+                    if let image = ImageRenderer(content: Self.picture(of: drawn)).uiImage {
+                        Button {
+                            let title = String(localized: "图表")
+                            presentShareSheet([SharedImage(image, title: title, file: SharedPicture(name: title, image: image).file)])
+                        } label: {
                             Label("保存或分享图片", systemImage: "square.and.arrow.up")
                         }
                     }
@@ -261,6 +264,18 @@ struct BotViewBody: View {
             }
             if !node["caption"].isNull { Text(Self.display(node["caption"], scope)).font(.caption2).foregroundStyle(Palette.faint) }
         }
+    }
+
+    /// The chart as the picture to save or share: on white, with the AI label in its bottom right
+    /// corner. The picture comes out about 670 × 420 points.
+    private static func picture(of chart: ChartPicture) -> some View {
+        VStack(alignment: .trailing, spacing: 10) {
+            chart.frame(width: 640, height: 360)
+            AIPictureMark()
+        }
+        .padding(16)
+        .background(Color.white)
+        .environment(\.colorScheme, .light)
     }
 
     /// The chart's numbers as tab-separated rows, for a spreadsheet.

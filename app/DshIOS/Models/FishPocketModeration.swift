@@ -18,7 +18,7 @@ enum FishPocketModeration {
 extension FishPocketModeration {
     /// The title a conversation whose first message was refused gets: an automatic one would come
     /// from that message (and be the refusal, or worse, a summary of what was refused).
-    static var neutralTitle: String { String(localized: "未通过内容审核的对话") }
+    static var neutralTitle: String { String(localized: "无法处理的对话") }
 
     /// Whether a conversation's first message from the user is a refused one.
     static func firstTurnRefused(_ items: [TimelineItem]) -> Bool {

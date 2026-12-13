@@ -45,7 +45,7 @@ struct ComposerDrop: ViewModifier {
             }
         }
         guard !files.isEmpty else { return }
-        composer.addFiles(files)
+        composer.addFiles(files, origin: .drop)
         for file in files { try? FileManager.default.removeItem(at: file.deletingLastPathComponent()) }
     }
 

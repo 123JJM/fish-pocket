@@ -27,8 +27,14 @@ struct ComposerTray: View {
     @State private var contentHeight: CGFloat?
     /// At full height: dragged there, or a page of the tray pushed.
     @State private var expanded = false
+    /// What is ticked in the photo row.
+    @State private var ticked = LibraryPick()
 
     private var composer: ComposerModel { model.composer }
+
+    /// The chat mode (`ChatModeSwitch`) has no tools for the connectors, the access mode, the commands,
+    /// references or a team: the tray keeps what goes into a message, the model and thinking.
+    private var chat: Bool { bot == nil && ChatModeSwitch.isOn(model, app.agentPresets) }
 
     /// The tray is a few rows, not a half screen: the sheet is as tall as they are, rather than
     /// ending in an empty half.
@@ -58,14 +64,25 @@ struct ComposerTray: View {
         NavigationStack {
             List {
                 Section {
+                    // The latest photos across the whole row; the full library (albums, search) is
+                    // the 照片 tile below.
+                    RecentPhotos(draft: composer.libraryDraft, pick: $ticked)
+                        .clipShape(RoundedRectangle(cornerRadius: 18, style: .continuous))
+                        .listRowInsets(EdgeInsets())
+                        .listRowBackground(Color.clear)
+                }
+                Section {
                     HStack(spacing: 10) {
+                        // The whole library first, under the latest photos it goes on from.
+                        TrayTile(title: "照片", systemImage: "photo.on.rectangle", action: photos)
                         TrayTile(title: "相机", systemImage: "camera", action: camera)
                             .disabled(!UIImagePickerController.isSourceTypeAvailable(.camera))
-                        TrayTile(title: "照片", systemImage: "photo.on.rectangle", action: photos)
                         TrayTile(title: "文件", systemImage: "folder", action: files)
                         // Ordinary conversations and Bots both reach the connected services.
                         // A button, not a link: a link would take the whole row's taps.
-                        TrayTile(title: "连接器", systemImage: "point.3.connected.trianglepath.dotted") { showingConnectors = true }
+                        if !chat {
+                            TrayTile(title: "连接器", systemImage: "point.3.connected.trianglepath.dotted") { showingConnectors = true }
+                        }
                     }
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
@@ -73,49 +90,55 @@ struct ComposerTray: View {
                 // A Bot's model, thinking level and permission are its own, set on its page;
                 // a group's members each answer on theirs.
                 if bot == nil { modelSettings }
-                Section {
-                    NavigationLink {
-                        expandsFitted(CandidateList(model: model, context: context, trigger: "@", pick: pick))
-                    } label: {
-                        Label(bot == nil ? "引用文件或对话" : "提到 Bot、文件或对话", systemImage: "at")
-                    }
-                    if bot == nil {
+                // The chat mode has no workspace files, commands or other conversations to bring in.
+                if !chat {
+                    Section {
                         NavigationLink {
-                            expandsFitted(CandidateList(model: model, context: context, trigger: "/", leading: composer.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, pick: pick))
+                            expandsFitted(CandidateList(model: model, context: context, trigger: "@", pick: pick))
                         } label: {
-                            Label("指令", systemImage: "command")
+                            Label(bot == nil ? "引用文件或对话" : "提到 Bot、文件或对话", systemImage: "at")
                         }
-                    } else {
-                        // DSH's commands set this session's model, mode and goal, which a Bot
-                        // keeps as its own; what a Bot is given to do on a schedule is here.
-                        if case .bot(let id) = bot {
-                            // A quick question answered from the chat so far, kept out of it.
+                        if bot == nil {
+                            NavigationLink {
+                                expandsFitted(CandidateList(model: model, context: context, trigger: "/", leading: composer.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, pick: pick))
+                            } label: {
+                                Label("指令", systemImage: "command")
+                            }
+                        } else {
+                            // DSH's commands set this session's model, mode and goal, which a Bot
+                            // keeps as its own; what a Bot is given to do on a schedule is here.
+                            if case .bot(let id) = bot {
+                                // A quick question answered from the chat so far, kept out of it.
+                                Button {
+                                    dismiss()
+                                    app.botTeam.sideChatRequest = id
+                                } label: {
+                                    Label("旁支提问", systemImage: "bubble.left.and.text.bubble.right")
+                                }
+                                .foregroundStyle(Palette.ink)
+                            }
                             Button {
                                 dismiss()
-                                app.botTeam.sideChatRequest = id
+                                app.botTeam.scheduleRequest = bot
                             } label: {
-                                Label("旁支提问", systemImage: "bubble.left.and.text.bubble.right")
+                                Label("定时任务", systemImage: "clock")
                             }
                             .foregroundStyle(Palette.ink)
                         }
-                        Button {
-                            dismiss()
-                            app.botTeam.scheduleRequest = bot
-                        } label: {
-                            Label("定时任务", systemImage: "clock")
-                        }
-                        .foregroundStyle(Palette.ink)
                     }
+                    .groupedRow()
                 }
-                .groupedRow()
-                if bot == nil { sessionModes }
+                if bot == nil && !chat { sessionModes }
             }
             .groupedList()
-            .modifier(FittedTrayHeight(height: $contentHeight))
+            .addPickedButton(ticked) { dismiss() }
+            .modifier(FittedTrayHeight(height: $contentHeight, less: ticked.shown ? AddPickedButton.height : 0))
             .toolbar(.hidden, for: .navigationBar)
             .navigationDestination(isPresented: $showingConnectors) { expandsFitted(BotConnectorsPage().settingsStyle()) }
         }
-        .frame(height: popoverHeight)
+        // The height the popover asks for, not one it must keep: above a keyboard in landscape
+        // it gets less, and the list scrolls from its top rather than being cut at both ends.
+        .frame(idealHeight: popoverHeight)
         .inkTint()
         .permissionConfirmation($confirmingPermission, confirm: setPermission)
         .alert("确认停用智能体团队协作？", isPresented: $confirmingTeamOff) {
@@ -149,7 +172,7 @@ struct ComposerTray: View {
                     Label("思考", systemImage: "lightbulb")
                 }
             }
-            if !context.permissionOptions.isEmpty, model.permission != nil {
+            if !chat, !context.permissionOptions.isEmpty, model.permission != nil {
                 Picker(selection: Binding(get: { model.permission ?? "" }, set: { choosePermission($0) })) {
                     ForEach(context.permissionOptions, id: \.value) { option in
                         Label(ComposerView.permissionTitle(option), systemImage: ComposerView.permissionIcon(option.value)).tag(option.value)
@@ -214,13 +237,15 @@ struct ComposerTray: View {
 
 /// The height the tray's first page needs to show all its rows, insets included: from iOS 18,
 /// which reports a list's scroll geometry. Before it, the tray keeps the half-screen sheet.
-private struct FittedTrayHeight: ViewModifier {
+struct FittedTrayHeight: ViewModifier {
     @Binding var height: CGFloat?
+    /// An inset not counted: something laid over the bottom rows (`AddPickedButton`).
+    var less: CGFloat = 0
 
     func body(content: Content) -> some View {
         if #available(iOS 18.0, *) {
             content.onScrollGeometryChange(for: CGFloat.self) { geometry in
-                (geometry.contentSize.height + geometry.contentInsets.top + geometry.contentInsets.bottom).rounded(.up)
+                (geometry.contentSize.height + geometry.contentInsets.top + geometry.contentInsets.bottom - less).rounded(.up)
             } action: { _, new in
                 LayoutLoopGuard.tick("ComposerTray.height")
                 if new > 0 { height = new }
@@ -232,7 +257,7 @@ private struct FittedTrayHeight: ViewModifier {
 }
 
 /// A large button in the tray's first row.
-private struct TrayTile: View {
+struct TrayTile: View {
     let title: LocalizedStringKey
     let systemImage: String
     let action: () -> Void

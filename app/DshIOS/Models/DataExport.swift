@@ -88,6 +88,7 @@ final class DataExport {
                 "format": .string(Self.format),
                 "version": .number(Double(Self.version)),
                 "exportedAt": .string(Self.time(Date())),
+                "notice": .string(AIMark.words),
                 "app": [
                     "name": "Fish Pocket",
                     "version": .string(info?["CFBundleShortVersionString"] as? String ?? ""),
@@ -98,7 +99,8 @@ final class DataExport {
             ]
             let encoder = JSONEncoder()
             encoder.outputFormatting = [.prettyPrinted, .withoutEscapingSlashes]
-            let data = try encoder.encode(document)
+            // The AI label is the mainland edition's: the global edition's file has no `notice`.
+            let data = try encoder.encode(AIMark.applies ? document : .object(document.object.filter { $0.key != "notice" }))
             let folder = FileManager.default.temporaryDirectory.appendingPathComponent("export-\(UUID().uuidString)", isDirectory: true)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
             let file = folder.appendingPathComponent(String(localized: "Fish Pocket 导出 \(Self.day(Date()))") + ".fishpocket")

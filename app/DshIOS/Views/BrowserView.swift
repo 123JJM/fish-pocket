@@ -46,6 +46,8 @@ final class BrowserPage: NSObject {
     @ObservationIgnored let webView: WKWebView
     @ObservationIgnored let origin: URL
     @ObservationIgnored private var observations: [NSKeyValueObservation] = []
+    /// `window.fishpocket` for a Mini App the agent opens here: its data only, on a copy.
+    @ObservationIgnored private let miniApps = MiniAppBridge(.preview)
     /// Why the last load failed, as WebKit said it, for the agent; `failure` is the user's sentence.
     @ObservationIgnored private(set) var loadFailure: NSError?
     /// The agent's operations, one after another: two at once would read a page the other is changing.
@@ -86,6 +88,8 @@ final class BrowserPage: NSObject {
         super.init()
         // The recorder posts from the page's own world, where the page's console and requests are.
         webView.configuration.userContentController.add(LogListener(self), contentWorld: .page, name: LogListener.name)
+        webView.configuration.userContentController.addScriptMessageHandler(miniApps, contentWorld: .page, name: MiniAppBridge.name)
+        miniApps.webView = webView
         installScripts()
         webView.isInspectable = true
         webView.allowsBackForwardNavigationGestures = true
@@ -454,6 +458,8 @@ struct WorkbenchBrowser: View {
                 Palette.background.onAppear { model.reviveSelected() }
             }
         }
+        // Minor mode: the pages, here and full screen, wait for the guardian.
+        .guardianLocked("未成年人模式下，浏览网页要监护人输入密码。")
         .onChange(of: model.selectedId) { _, _ in model.reviveSelected() }
         .onDisappear {
             // The conversation was archived while its page was on screen, where it was left alone:
@@ -592,7 +598,9 @@ private struct BrowserPageView: View {
                 Label("在系统浏览器中打开", systemImage: "safari")
             }
             .disabled(page.page == nil)
-            if let url = page.page { ShareLink("分享", item: url) }
+            if let url = page.page {
+                Button { presentShareSheet([url]) } label: { Label("分享", systemImage: "square.and.arrow.up") }
+            }
             Divider()
             // The way back for the chat's picture the user closed (`BrowserPreviewSetting`). A menu's
             // own checkmark: the window's switch style draws it greyed out here.
@@ -867,6 +875,7 @@ struct FullScreenBrowser: View {
                             .accessibilityLabel("收起浏览器")
                     }
                 }
+                .steadyBar()
                 .safeAreaInset(edge: .top, spacing: 0) {
                     // One browser alone needs no switch.
                     if browsers.count > 1 || (browsers.count == 1 && browsers[0].model !== shown) {

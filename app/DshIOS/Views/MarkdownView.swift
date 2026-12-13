@@ -11,6 +11,8 @@ struct MarkdownView: View {
     var linksFiles = false
     /// Off in the timeline: there a long press is the reply's menu, which has 「选择文本」.
     var selectable = true
+    /// In the timeline: the block's id, under which a double tap picks text from it in place (`InlineSelection`).
+    var pickId: String?
     @Environment(\.fileMentions) private var fileMentions
     /// A remote session: code spans naming a file on the computer open it, as in its own clients.
     @Environment(\.fileLinkScope) private var linkScope
@@ -18,41 +20,74 @@ struct MarkdownView: View {
     @Environment(\.dynamicTypeSize) private var dynamicTypeSize
     /// A formula with colours of its own is drawn for each.
     @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.inlineSelection) private var selection
+    @Environment(\.selectionGroup) private var group
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            ForEach(Array((cached ? MarkdownCache.blocks(text) : MarkdownBlock.parse(text)).enumerated()), id: \.offset) { _, block in
-                view(for: block)
+        // Text being written is not picked from: it changes under the finger.
+        let pickable = cached && pickId != nil
+        #if DEBUG
+        let _ = pickable ? PickProbe.offer(text, selection: selection, group: group, block: pickId) : ()
+        #endif
+        // Picked from or not is decided once for the whole block: a choice made for each run of text
+        // would weigh on every reply in a long conversation, picked from or not (scrolling drops frames).
+        Group {
+            if pickable, PickingState(selection: selection, group: group).block(pickId) {
+                // One text view over the whole block, so a selection runs on from one paragraph into the next.
+                let list = MarkdownCache.blocks(text)
+                blocks(list, starts: Self.partStarts(list), pickedInline) { PickedPart(index: $0) }
+                    .pickedBlock(pickParts(list))
+            } else {
+                blocks(cached ? MarkdownCache.blocks(text) : MarkdownBlock.parse(text), starts: nil) { text, style, bold, secondary, _ in
+                    inline(text, style, bold, secondary)
+                } part: { _ in EmptyModifier() }
             }
         }
         .font(.body)
         .lineSpacing(4)
         .foregroundStyle(Palette.ink)
         .modifier(TextSelecting(enabled: selectable))
+        .doubleTapToPick(pickable ? selection : nil, group: group, block: pickId)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
+    /// The blocks, their runs of text drawn by `inline`, what isn't text marked by `part` (`pickedBlock`).
+    /// `starts`: where each block's runs start among the parts of a block picked from (`partStarts`).
+    private func blocks<Inline: View, Part: ViewModifier>(_ list: [MarkdownBlock], starts: [Int]?,
+                                                         _ inline: @escaping (String, UIFont.TextStyle, Bool, Bool, Int) -> Inline,
+                                                         part: @escaping (Int) -> Part) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            ForEach(Array(list.enumerated()), id: \.offset) { index, block in
+                view(for: block, at: starts?[index] ?? 0, inline, part)
+            }
+        }
+    }
+
+    /// `inline(text, style, bold, secondary, part)`: `bold` and `secondary` say for a text view what the
+    /// modifiers around say for the `Text`; `part` is the run's place among the block's parts, from `first`.
     @ViewBuilder
-    private func view(for block: MarkdownBlock) -> some View {
+    private func view<Inline: View, Part: ViewModifier>(for block: MarkdownBlock, at first: Int,
+                                                       _ inline: @escaping (String, UIFont.TextStyle, Bool, Bool, Int) -> Inline,
+                                                       _ part: @escaping (Int) -> Part) -> some View {
         switch block {
         case .heading(let level, let text):
-            inline(text, level == 1 ? .title2 : level == 2 ? .title3 : .headline)
+            flowing(text, level == 1 ? .title2 : level == 2 ? .title3 : .headline, level <= 2, false, first, inline)
                 .font(level == 1 ? .title2.bold() : level == 2 ? .title3.bold() : .headline)
                 .padding(.top, 4)
         case .paragraph(let text):
             if let linked = MiniAppCard.linkedApp(text) {
-                MiniAppCard(id: linked.id, title: linked.title)
+                MiniAppCard(id: linked.id, title: linked.title).modifier(part(first))
             } else {
-                inline(text)
+                flowing(text, .body, false, false, first, inline)
             }
-        case .list(let items, let ordered):
+        case .list(let items):
             VStack(alignment: .leading, spacing: 4) {
                 ForEach(Array(items.enumerated()), id: \.offset) { index, item in
                     HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(item.checked.map { $0 ? "☑︎" : "☐" } ?? (ordered ? "\(item.number ?? index + 1)." : "•"))
+                        Text(item.mark)
                             .foregroundStyle(Palette.secondary)
                             .monospacedDigit()
-                        inline(item.text)
+                        flowing(item.text, .body, false, false, first + index, inline)
                     }
                     .padding(.leading, CGFloat(item.indent) * 14)
                 }
@@ -60,21 +95,24 @@ struct MarkdownView: View {
         case .quote(let text):
             HStack(spacing: 8) {
                 RoundedRectangle(cornerRadius: 1.5).fill(Palette.stroke).frame(width: 3)
-                inline(text).foregroundStyle(Palette.secondary)
+                flowing(text, .body, false, true, first, inline).foregroundStyle(Palette.secondary)
             }
         case .code(let language, let code):
-            if language == "schemaJson", let node = GenUIView.parse(code) {
-                GenUIView(node: node)
-            } else {
-                CodeBlockView(language: language, code: code)
+            Group {
+                if language == "schemaJson", let node = GenUIView.parse(code) {
+                    GenUIView(node: node)
+                } else {
+                    CodeBlockView(language: language, code: code)
+                }
             }
+            .modifier(part(first))
         case .table(let rows):
             SidewaysScroll {
                 Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 6) {
                     ForEach(Array(rows.enumerated()), id: \.offset) { index, row in
                         GridRow {
                             ForEach(Array(row.enumerated()), id: \.offset) { _, cell in
-                                inline(cell, .callout).font(index == 0 ? .callout.bold() : .callout)
+                                self.inline(cell, .callout).font(index == 0 ? .callout.bold() : .callout)
                             }
                         }
                         if index == 0 { Divider() }
@@ -83,22 +121,109 @@ struct MarkdownView: View {
                 .padding(10)
                 .background(Palette.field, in: RoundedRectangle(cornerRadius: 12, style: .continuous))
             }
+            .modifier(part(first))
         case .rule:
             Divider()
         case .math(let latex):
-            MathBlockView(latex: latex)
+            MathBlockView(latex: latex).modifier(part(first))
         case .image(let alt, let destination):
-            ReplyImage(alt: alt, destination: destination)
+            ReplyImage(alt: alt, destination: destination).modifier(part(first))
         }
     }
 
-    private func inline(_ text: String, _ style: UIFont.TextStyle = .body) -> some View {
-        var string = cached ? MarkdownCache.inline(text) : MarkdownCache.render(text)
+    /// Where each block's parts start among a block picked from (`pickParts`): a list has one for
+    /// each item, a rule none, and every other block one.
+    private static func partStarts(_ list: [MarkdownBlock]) -> [Int] {
+        var starts: [Int] = [], next = 0
+        for block in list {
+            starts.append(next)
+            switch block {
+            case .list(let items): next += items.count
+            case .rule: break
+            default: next += 1
+            }
+        }
+        return starts
+    }
+
+    /// The text of a block picked from, part by part as `view(for:at:)` lays it out (`partStarts`):
+    /// each run of text as the text view sets it; what isn't text as a copy of it gives it, as
+    /// 「选择文本」 does (`RenderedText.document`): code as written, a table's cells set apart by tabs.
+    private func pickParts(_ list: [MarkdownBlock]) -> [PickedRuns.Part] {
+        let dark = colorScheme == .dark
+        func run(_ text: String, _ style: UIFont.TextStyle, bold: Bool = false, secondary: Bool = false) -> PickedRuns.Part {
+            .text(RenderedText.inline(attributed(text), .init(font: RenderedText.font(style, bold: bold),
+                                                              color: UIColor(secondary ? Palette.secondary : Palette.ink), lineSpacing: 4, dark: dark)))
+        }
+        var parts: [PickedRuns.Part] = []
+        for block in list {
+            switch block {
+            case .heading(let level, let text):
+                parts.append(run(text, level == 1 ? .title2 : level == 2 ? .title3 : .headline, bold: level <= 2))
+            case .paragraph(let text):
+                parts.append(MiniAppCard.linkedApp(text).map { .object($0.title) } ?? run(text, .body))
+            case .list(let items):
+                parts += items.map { run($0.text, .body) }
+            case .quote(let text):
+                parts.append(run(text, .body, secondary: true))
+            case .code(_, let code):
+                parts.append(.object(code))
+            case .table(let rows):
+                parts.append(.object(RenderedText.table(rows, dark: dark)))
+            case .rule:
+                continue
+            case .math(let latex):
+                parts.append(.object("$$\(latex)$$"))
+            case .image(let alt, let destination):
+                parts.append(.object(alt.isEmpty ? URL(fileURLWithPath: destination).lastPathComponent : alt))
+            }
+        }
+        return parts
+    }
+
+    /// Running text, drawn by `inline`. A formula that no line can hold (nowhere in it to break) would
+    /// run past the edge, cut off: then the passage is set as wide as that formula and scrolls
+    /// sideways, as a table or a displayed formula too wide for the screen does.
+    @ViewBuilder
+    private func flowing<Inline: View>(_ text: String, _ style: UIFont.TextStyle, _ bold: Bool, _ secondary: Bool, _ part: Int,
+                                       _ inline: @escaping (String, UIFont.TextStyle, Bool, Bool, Int) -> Inline) -> some View {
+        let widest = MathText.widest(parsed(text), size: UIFont.preferredFont(forTextStyle: style).pointSize, dark: colorScheme == .dark)
+        if widest == 0 {
+            inline(text, style, bold, secondary, part)
+        } else {
+            ViewThatFits(in: .horizontal) {
+                inline(text, style, bold, secondary, part).frame(idealWidth: widest, alignment: .leading)
+                SidewaysScroll {
+                    inline(text, style, bold, secondary, part).frame(width: widest, alignment: .leading).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+        }
+    }
+
+    private func inline(_ text: String, _ style: UIFont.TextStyle = .body, _ bold: Bool = false, _ secondary: Bool = false) -> some View {
+        // Links are blue, as in every chat app; the app's own tint is the text's ink.
+        // Where it may be picked from in place, set in lines as it will be when picked (written out
+        // too: the lines don't move when the reply is done).
+        MathText.text(attributed(text), size: UIFont.preferredFont(forTextStyle: style).pointSize, dark: colorScheme == .dark, linkMarks: true)
+            .setAsPicked(pickId != nil && selection != nil)
+            .tint(Palette.link)
+    }
+
+    /// The same run, unseen under the block's text view (`pickedBlock`), whose words it is in `pickParts`.
+    private func pickedInline(_ text: String, _ style: UIFont.TextStyle, _ bold: Bool, _ secondary: Bool, _ part: Int) -> some View {
+        MathText.text(attributed(text), size: UIFont.preferredFont(forTextStyle: style).pointSize, dark: colorScheme == .dark, linkMarks: true)
+            .pickedRun(part)
+    }
+
+    private func parsed(_ text: String) -> AttributedString {
+        cached ? MarkdownCache.inline(text) : MarkdownCache.render(text)
+    }
+
+    private func attributed(_ text: String) -> AttributedString {
+        var string = parsed(text)
         if linksFiles && !fileMentions.isEmpty { string = Self.linkMentions(string, fileMentions) }
         if linkScope?.isRemote == true { string = Self.linkRemotePaths(string) }
-        // Links are blue, as in every chat app; the app's own tint is the text's ink.
-        return MathText.text(string, size: UIFont.preferredFont(forTextStyle: style).pointSize, dark: colorScheme == .dark, linkMarks: true)
-            .tint(Palette.link)
+        return string
     }
 
     /// Links code spans that exactly name a path or its unique basename.
@@ -276,7 +401,9 @@ struct LinkOpening: ViewModifier {
             .environment(\.openURL, OpenURLAction { url in
                 guard let target = LinkTarget(url, scope: scope) else { return .systemAction }
                 switch target {
-                case .web(let url): open(url)
+                case .web(let url):
+                    // Minor mode: a page outside the app waits for the guardian.
+                    Task { if await GuardianPrompt.ask("未成年人模式下，打开网页链接要监护人输入密码。") { open(url) } }
                 case .app(let id): MiniAppPresenter.open(id)
                 case .file: self.target = target
                 }
@@ -447,10 +574,11 @@ struct SidewaysScroll<Content: View>: View {
 }
 
 enum MarkdownBlock {
-    struct Item { var text: String; var indent: Int; var checked: Bool?; var number: Int? }
+    typealias Item = MarkdownList.Item
     case heading(Int, String)
     case paragraph(String)
-    case list([Item], ordered: Bool)
+    /// The items of a list and of the lists inside it, each with its depth and mark.
+    case list([Item])
     case quote(String)
     case code(String?, String)
     case table([[String]])
@@ -506,21 +634,20 @@ enum MarkdownBlock {
             } else if trimmed.hasPrefix("|"), let next = lines.first, next.contains("---") && next.contains("|") {
                 flush()
                 lines = lines.dropFirst()
-                var rows = [cells(trimmed)]
+                var rows = [MarkdownTable.cells(trimmed)]
                 while let row = lines.first, row.trimmingCharacters(in: .whitespaces).hasPrefix("|") {
                     lines = lines.dropFirst()
-                    rows.append(cells(row))
+                    rows.append(MarkdownTable.cells(row))
                 }
                 blocks.append(.table(rows))
-            } else if let item = listItem(line) {
+            } else if let item = MarkdownList.item(line) {
                 flush()
-                var items = [item.item]
-                let ordered = item.ordered
-                while let next = lines.first, let more = listItem(next) {
+                var items = [item]
+                while let next = lines.first, let more = MarkdownList.item(next) {
                     lines = lines.dropFirst()
-                    items.append(more.item)
+                    items.append(more)
                 }
-                blocks.append(.list(items, ordered: ordered))
+                blocks.append(.list(MarkdownList.numbered(items)))
             } else if line.contains("!["), let pieces = splitImages(line) {
                 for piece in pieces {
                     if case .paragraph(let text) = piece { paragraph.append(text) } else { flush(); blocks.append(piece) }
@@ -559,34 +686,5 @@ enum MarkdownBlock {
         let rest = source.substring(from: cursor).trimmingCharacters(in: .whitespaces)
         if !rest.isEmpty { pieces.append(.paragraph(rest)) }
         return pieces
-    }
-
-    private static func cells(_ row: String) -> [String] {
-        var parts = row.trimmingCharacters(in: .whitespaces).split(separator: "|", omittingEmptySubsequences: false).map { $0.trimmingCharacters(in: .whitespaces) }
-        if parts.first == "" { parts.removeFirst() }
-        if parts.last == "" { parts.removeLast() }
-        return parts
-    }
-
-    private static func listItem(_ line: String) -> (item: Item, ordered: Bool)? {
-        let indent = line.prefix(while: { $0 == " " }).count / 2
-        let trimmed = line.trimmingCharacters(in: .whitespaces)
-        var rest: Substring
-        var ordered = false
-        var number: Int?
-        if trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") || trimmed.hasPrefix("+ ") {
-            rest = trimmed.dropFirst(2)
-        } else if let dot = trimmed.firstIndex(of: "."), trimmed[..<dot].allSatisfy(\.isNumber), !trimmed[..<dot].isEmpty,
-                  trimmed.index(after: dot) < trimmed.endIndex, trimmed[trimmed.index(after: dot)] == " " {
-            rest = trimmed[trimmed.index(dot, offsetBy: 2)...]
-            ordered = true
-            number = Int(trimmed[..<dot])
-        } else {
-            return nil
-        }
-        var checked: Bool?
-        if rest.hasPrefix("[ ] ") { checked = false; rest = rest.dropFirst(4) }
-        else if rest.hasPrefix("[x] ") || rest.hasPrefix("[X] ") { checked = true; rest = rest.dropFirst(4) }
-        return (Item(text: String(rest), indent: indent, checked: checked, number: number), ordered)
     }
 }

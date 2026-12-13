@@ -390,6 +390,12 @@ struct TurnFailure {
 
     var isQuota: Bool { code == "QUOTA" || code == "ACCOUNT_QUOTA" }
 
+    /// The Fish Pocket gateway wants a phone number on the account first: its 451 `phone_required`,
+    /// which the engine records as a plain failure with the status and the gateway's words.
+    var isPhoneRequired: Bool {
+        raw.contains("Fish Pocket") && (raw.contains("phone_required") || raw.range(of: #"\b451\b"#, options: .regularExpression) != nil)
+    }
+
     /// What the provider said: the `message` of the body the engine quotes ("401: {…}"), else the text as is.
     var providerMessage: String {
         if let start = raw.firstIndex(of: "{"),

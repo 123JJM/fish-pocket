@@ -9,9 +9,16 @@ struct QuotePreview: View {
     @State private var fullWidth: CGFloat = 0
     @State private var shownWidth: CGFloat = 0
     @State private var showAll = false
+    @Environment(\.userBubbleTint) private var tint
 
     private var line: String { text.split(whereSeparator: \.isNewline).joined(separator: " ") }
     private var clipped: Bool { fullWidth > shownWidth + 1 || text.contains(where: \.isNewline) }
+    /// Sent in a Bot's chat, the bubble has the Bot's colour: the grays don't read on it, its
+    /// text colour dimmed does.
+    private func shade(_ plain: Color, _ opacity: Double) -> Color {
+        guard remove == nil, let tint else { return plain }
+        return tint.text.opacity(opacity)
+    }
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
@@ -24,12 +31,12 @@ struct QuotePreview: View {
                 .padding(-12)
                 .accessibilityLabel("移除引用")
             } else {
-                Image(systemName: "quote.opening").font(.caption2.weight(.semibold)).foregroundStyle(Palette.faint)
+                Image(systemName: "quote.opening").font(.caption2.weight(.semibold)).foregroundStyle(shade(Palette.faint, 0.6))
                     .accessibilityHidden(true)
             }
             Text(line)
                 .lineLimit(1)
-                .foregroundStyle(Palette.secondary)
+                .foregroundStyle(shade(Palette.secondary, 0.75))
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { shownWidth = $0 }
                 .background(alignment: .leading) {
                     Text(line).lineLimit(1).fixedSize().hidden()
@@ -77,23 +84,53 @@ struct QuoteRail: View {
 
 /// A message of the user's with its quotes recognized (`MessageQuotes.segments`); a message
 /// without any is the one `Text` it always was. `lineLimit` folds each run of text.
+/// With `pick` its runs of text can be picked from in place (`InlineSelection`), in that style.
 struct QuotedText: View {
     let text: String
     var lineLimit: Int?
+    var pick: Pick?
+
+    struct Pick {
+        let id: String
+        var style: UIFont.TextStyle = .body
+        var lineSpacing: CGFloat = 3
+    }
+
+    @Environment(\.inlineSelection) private var selection
+    @Environment(\.selectionGroup) private var group
+    @Environment(\.userBubbleTint) private var tint
 
     var body: some View {
         let segments = MessageQuotes.segments(text)
         if segments.count == 1, case .text(let only) = segments[0] {
-            Text(only).lineLimit(lineLimit)
+            run(only, 0)
         } else {
             VStack(alignment: .leading, spacing: 6) {
-                ForEach(Array(segments.enumerated()), id: \.offset) { _, segment in
+                ForEach(Array(segments.enumerated()), id: \.offset) { index, segment in
                     switch segment {
                     case .quote(let quote): QuotePreview(text: quote)
-                    case .text(let text): Text(text).lineLimit(lineLimit)
+                    case .text(let text): run(text, index)
                     }
                 }
             }
         }
+    }
+
+    private func run(_ text: String, _ index: Int) -> some View {
+        let block = pick.map { "\($0.id)-\(index)" }
+        #if DEBUG
+        let _ = PickProbe.offer(text, selection: selection, group: group, block: block)
+        #endif
+        return Group {
+            if let pick, PickingState(selection: selection, group: group).block(block) {
+                Text(text).lineLimit(lineLimit)
+                    .pickedOver(RenderedText.plain(text, .init(font: RenderedText.font(pick.style), color: tint.map { UIColor($0.text) } ?? .label,
+                                                               lineSpacing: pick.lineSpacing, dark: false)),
+                                lineLimit: lineLimit, tint: tint.map { UIColor($0.text) })
+            } else {
+                Text(text).lineLimit(lineLimit)
+            }
+        }
+        .doubleTapToPick(pick != nil ? selection : nil, group: group, block: block)
     }
 }

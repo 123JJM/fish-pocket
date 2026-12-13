@@ -15,6 +15,8 @@ struct RemoteConversationView: View {
     @State private var atBottom = true
     @State private var timelineTop: CGFloat = 0
     @State private var detail: TimelineDetail?
+    /// The message whose text is picked from in place, if any (`InlineSelection`).
+    @State private var inlineSelection = InlineSelection()
     @State private var actionsBox = ConversationActions.Box()
     @State private var scrollBox = TimelineScroll.Box()
     /// Requests swiped away; they stay answerable from the line above the composer.
@@ -38,6 +40,8 @@ struct RemoteConversationView: View {
                     .toolbar { if let openDrawer { ToolbarItem(placement: .topBarLeading) { DrawerButton(action: openDrawer) } } }
             }
         }
+        // Minor mode's day used up closes it, as it does the conversations on this phone.
+        .modifier(ConversationWellbeing(sessionId: sessionId, bot: false))
         .task(id: app.remote.signedIn) {
             guard model == nil, app.remote.signedIn else { return }
             // Kept from the last time it was open, it shows at once and catches up behind.
@@ -67,6 +71,7 @@ struct RemoteConversationView: View {
                 TimelineRows {
                     RemoteTimelineList(model: model)
                         .modifier(LinkOpening())
+                        .environment(\.inlineSelection, inlineSelection)
                     Color.clear.frame(height: 1).id(Self.bottomId)
                 }
             }
@@ -81,7 +86,11 @@ struct RemoteConversationView: View {
             .modifier(BottomFollow(atBottom: $atBottom) { scrollToBottom(proxy, animated: $0) })
             .scrollDismissesKeyboard(.immediately)
             .scrollBounceBehavior(.always)
-            .simultaneousGesture(TapGesture().onEnded { dismissKeyboard() })
+            // A tap off the text picked from in place lets it go.
+            .simultaneousGesture(SpatialTapGesture(coordinateSpace: .global).onEnded { tap in
+                inlineSelection.tapped(at: tap.location)
+                if !inlineSelection.isActive { dismissKeyboard() }
+            })
             .onChange(of: model.rows.last?.id) { _, _ in
                 if case .user? = model.rows.last { atBottom = true; scrollToBottom(proxy) }
             }
@@ -153,7 +162,7 @@ struct RemoteConversationView: View {
         .onChange(of: "\(model.meta?.unread == true)-\(scenePhase == .active)", initial: true) {
             if scenePhase == .active { app.remote.markRead(sessionId) }
         }
-        .sheet(item: interactionBinding(model)) { sheet(for: $0, model) }
+        .cardSheet(item: interactionBinding(model), isCard: \.isCard) { sheet(for: $0, model) }
         .sheet(item: $panel) { panel in
             Group {
                 switch panel {
@@ -302,6 +311,8 @@ struct RemoteConversationView: View {
             if case .notice(let notice) = self { return notice.isApproval }
             return false
         }
+
+        var isCard: Bool { if case .detail = self { false } else { true } }
     }
 
     private func interactions(_ model: RemoteSessionModel) -> [Interaction] {
@@ -340,8 +351,8 @@ struct RemoteConversationView: View {
             ReasoningSheet(id: id, text: text, current: { model.reasoning($0) })
         case .detail(.usage(let usage)):
             TurnUsageSheet(usage: usage)
-        case .detail(.text(let text)):
-            SelectTextSheet(text: text, quote: quoteAction(model))
+        case .detail(.text(let text, let markdown)):
+            SelectTextSheet(text: text, markdown: markdown, quote: quoteAction(model))
         }
     }
 }
@@ -366,8 +377,16 @@ private struct RemoteTitleMenu: View {
     }
 
     var body: some View {
+        BarTitleRoom { capsule } content: { room in
+            menu(room: room)
+                .accessibilityLabel(Text("会话：\(model.meta?.displayTitle ?? "")，\(subtitle)"))
+                .accessibilityHint("打开会话菜单")
+        }
+    }
+
+    private func menu(room: CGFloat?) -> some View {
         let meta = model.meta
-        Menu {
+        return Menu {
             if let meta {
                 Button { app.renameRequest = RenameRequest(target: .session(RemoteStore.selection(meta.id)), initial: meta.title ?? "") } label: {
                     Label("重命名", systemImage: "pencil")
@@ -383,21 +402,23 @@ private struct RemoteTitleMenu: View {
                 }
             }
         } label: {
-            VStack(spacing: 0) {
-                HStack(spacing: 4) {
-                    Text(meta?.displayTitle ?? String(localized: "新会话")).font(.callout.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
-                    Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Palette.secondary)
-                }
-                Text(subtitle).font(.caption2).foregroundStyle(Palette.secondary).lineLimit(1)
-            }
-            .padding(.horizontal, 8)
-            .frame(maxWidth: 200)
-            .frame(minHeight: 44)
-            .contentShape(Rectangle())
-            .barTitleGlass()
+            capsule.frame(maxWidth: room)
         }
-        .accessibilityLabel(Text("会话：\(meta?.displayTitle ?? "")，\(subtitle)"))
-        .accessibilityHint("打开会话菜单")
+    }
+
+    private var capsule: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 4) {
+                Text(model.meta?.displayTitle ?? String(localized: "新会话")).font(.callout.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
+                Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Palette.secondary)
+            }
+            Text(subtitle).font(.caption2).foregroundStyle(Palette.secondary).lineLimit(1)
+        }
+        .padding(.horizontal, 8)
+        .frame(maxWidth: 200)
+        .frame(minHeight: 44)
+        .contentShape(Rectangle())
+        .barTitleGlass()
     }
 
     private func change(_ work: @escaping () async -> String?) {
@@ -444,7 +465,8 @@ private struct RemoteRowView: View, Equatable {
             AssistantTurnView(
                 blocks: turn.blocks, turn: nil, inProgress: turn.inProgress, liveCount: turn.liveCount,
                 startedAt: turn.startedAt, endedAt: turn.inProgress ? nil : turn.endedAt ?? turn.startedAt ?? .distantPast,
-                info: TurnInfo(startedAt: turn.startedAt, closedKind: turn.closed)
+                info: TurnInfo(startedAt: turn.startedAt, closedKind: turn.closed),
+                pickGroup: "turn-\(turn.id)"
             )
         case .notice(_, let text, let isError):
             Label(text, systemImage: isError ? "exclamationmark.triangle" : "info.circle")
@@ -489,28 +511,37 @@ private struct RemoteUserBubble: View {
     let delivery: RemotePendingMessage.Delivery?
     let model: RemoteSessionModel
     @Environment(\.conversationActions) private var actions
+    @Environment(\.inlineSelection) private var selection
 
     var body: some View {
+        let group = "user-\(id)"
+        let picking = PickingState(selection: selection, group: group).active
         VStack(alignment: .trailing, spacing: 6) {
             let images = attachments.filter(\.isImage)
             if !images.isEmpty {
-                HStack(spacing: 6) { ForEach(images) { RemoteImageThumb(attachment: $0, model: model) } }
+                // In as many rows as they need: in one, four of them were wider than a phone, and the
+                // whole timeline widened with them, cut off on both sides (#509).
+                ThumbRows(spacing: 6, alignment: .trailing) { ForEach(images) { RemoteImageThumb(attachment: $0, model: model) } }
             }
             ForEach(attachments.filter { !$0.isImage }) { attachment in
                 RemoteAttachmentCard(attachment: attachment, model: model)
             }
             if !text.isEmpty {
-                QuotedText(text: text)
+                QuotedText(text: text, pick: .init(id: id, style: .callout))
+                    .environment(\.selectionGroup, group)
                     .font(.callout)
                     .lineSpacing(3)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
                     .background(Palette.bubble, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
                     .contextMenu {
-                        Button { copyToPasteboard(text) } label: { Label("复制", systemImage: "doc.on.doc") }
-                        Button { actions.present(.text(text)) } label: { Label("选择文本", systemImage: "selection.pin.in.out") }
-                        if let quote = actions.quote {
-                            Button { quote(text) } label: { Label("引用", systemImage: "quote.opening") }
+                        // Picking from it in place, the long press is the text's.
+                        if !picking {
+                            Button { copyToPasteboard(text) } label: { Label("复制", systemImage: "doc.on.doc") }
+                            Button { actions.present(.text(text)) } label: { Label("选择文本", systemImage: "selection.pin.in.out") }
+                            if let quote = actions.quote {
+                                Button { quote(text) } label: { Label("引用", systemImage: "quote.opening") }
+                            }
                         }
                     }
             }

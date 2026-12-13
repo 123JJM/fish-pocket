@@ -18,24 +18,31 @@ import { parseDocument } from 'yaml';
 import { pinFor, pinRefusal } from './pins.mjs';
 import { enableBuiltins } from './builtins.mjs';
 import { installImageGenNotes } from './image-gen-notes.mjs';
+import { installBotCare } from './bot-care.mjs';
 import { watchStartup } from './startup.mjs';
+import { installSessionModel } from './session-model.mjs';
+import { installChatPreset } from './chat-preset.mjs';
 
 /**
  * Debounced restart request: waits `settleMs` so the change's RPC answer
  * reaches the client, then polls until `isBusy()` is false and calls
- * `notify(reason)` once.
+ * `notify(reason, { startup })` once. `startup`: some change it carries out is
+ * part of start-up, not the user's (`enableBuiltins`), so the app keeps its
+ * launch screen up through it.
  */
 export function createRestartRequester({ isBusy, notify, settleMs = 1500, pollMs = 2000 }) {
   let pending;
+  let startup = false;
   return {
-    request(reason) {
+    request(reason, options = {}) {
+      if (options.startup === true) startup = true;
       if (pending !== undefined) return;
       const attempt = () => {
         if (isBusy()) {
           pending = setTimeout(attempt, pollMs);
           return;
         }
-        notify(reason);
+        notify(reason, { startup });
       };
       pending = setTimeout(attempt, settleMs);
     },
@@ -78,22 +85,31 @@ export default class IosHost {
     ctx.effect(() => watchStartup(ctx), 'ios-host start-up progress');
     // Markups reach the model as attachments, not through dsh-image-gen's canvas (image-gen-notes.mjs).
     ctx.inject(['systemPrompt'], (promptCtx) => installImageGenNotes(promptCtx));
+    // How a Bot looks after the user, in Bots' Sessions; minor mode's line in every Session (bot-care.mjs).
+    ctx.inject(['systemPrompt'], (promptCtx) => installBotCare(promptCtx));
+    // A Mini App's model for its own conversations, without changing the default (session-model.mjs).
+    ctx.inject(['connection'], (routeCtx) => installSessionModel(routeCtx));
+    // The chat preset's tools and thinking level, on each Agent that runs on it (chat-preset.mjs).
+    ctx.inject(['tools'], (toolsCtx) => installChatPreset(toolsCtx));
     ctx.effect(() => {
       const manager = ctx.pluginManager;
       const change = manager.change;
       // Installs in flight: a restart waiting on a turn must not cut one off either.
       let installing = 0;
+      // While start-up switches on the builtins boot.mjs could not (builtins.mjs): one restart
+      // for all of them, once they are done, not one for each.
+      let switchingOnBuiltins = false;
       const restarter = createRestartRequester({
-        isBusy: () => installing > 0 || ctx.agents.list().some((agent) => agent.status === 'running'),
-        notify: (reason) => {
+        isBusy: () => installing > 0 || switchingOnBuiltins || ctx.agents.list().some((agent) => agent.status === 'running'),
+        notify: (reason, { startup }) => {
           ctx.logger.info('restarting the engine to apply plugin changes (%s)', reason);
-          parentPort?.postMessage({ type: 'dsh-ios/restart', reason });
+          parentPort?.postMessage({ type: 'dsh-ios/restart', reason, startup });
         },
       });
       // Every install, removal and enable/disable settles through change().
       manager.change = async function (...args) {
         const result = await change.apply(this, args);
-        if (result?.application === 'restart-required') restarter.request(result.restartReason ?? 'restart-required');
+        if (result?.application === 'restart-required') restarter.request(result.restartReason ?? 'restart-required', { startup: switchingOnBuiltins });
         return result;
       };
       // A pinned plugin (pins.mjs) installs only its pinned version.
@@ -134,8 +150,10 @@ export default class IosHost {
       };
       // The plugins the app ships (builtins.mjs) start switched on.
       if (process.env.DSH_IOS_DATA) {
+        switchingOnBuiltins = true;
         void enableBuiltins(manager, process.env.DSH_IOS_DATA, { warn: (message) => ctx.logger.warn(message) })
-          .then((names) => { if (names.length > 0) ctx.logger.info('switched on built-in plugins: %s', names.join(', ')); });
+          .then((names) => { if (names.length > 0) ctx.logger.info('switched on built-in plugins: %s', names.join(', ')); })
+          .finally(() => { switchingOnBuiltins = false; });
       }
       return () => {
         manager.change = change;

@@ -38,7 +38,8 @@ rm -rf "$nm"/node-liblzma
 jb_python="$nm/just-bash/vendor/cpython-emscripten"
 [ -d "$jb_python" ] || { echo "build-engine: just-bash no longer has $jb_python; update the prune" >&2; exit 1; }
 rm -rf "$jb_python"
-# Development-only payload. Licence texts stay: their terms require shipping them.
+# Development-only payload. Licence texts stay: their terms require shipping them
+# (a THIRD_PARTY_NOTICES.md too: it carries the notices of code bundled into a file).
 # DSH's own packages and ds-bot keep their Markdown and docs/: they read it at
 # run time — skills (SKILL.md and its references), the plugin detail page
 # (docs/DETAIL*.md with its images, or the README when none is declared), and
@@ -46,7 +47,7 @@ rm -rf "$jb_python"
 own=( \( -path "$nm/@deepseek-ai/*" -o -path "$nm/ds-bot/*" \) ! -path "$nm/*/node_modules/*" )
 find "$nm" -type f \( -name '*.map' -o -name '*.d.ts' -o -name '*.d.mts' -o -name '*.d.cts' \) -delete
 find "$nm" -type f \( -name '*.md' -o -name '*.markdown' \) ! \( "${own[@]}" \) \
-  ! -iname 'licen[cs]e*' ! -iname 'notice*' ! -iname 'copying*' -delete
+  ! -iname 'licen[cs]e*' ! -iname '*notice*' ! -iname 'copying*' -delete
 find "$nm" -type d \( -name test -o -name tests -o -name __tests__ -o -name docs -o -name example -o -name examples \) \
   ! \( "${own[@]}" \) -prune -exec rm -rf {} +
 # Any remaining Mach-O would fail App Store validation and cannot load anyway.

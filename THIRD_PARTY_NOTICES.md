@@ -10,7 +10,7 @@
 |---|---|---|---|---|
 | [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（`@deepseek-ai/dsh` 及其插件包） | 0.2.2-rc.5 | MIT | Copyright (c) 2026 DeepSeek | 引擎 |
 | [nodejs-mobile](https://github.com/digidem/nodejs-mobile)（digidem 分支，上游为 [nodejs-mobile/nodejs-mobile](https://github.com/nodejs-mobile/nodejs-mobile)） | 24.20.0-0 | Node.js 许可证（MIT 及其捆绑组件的各自许可证） | Node.js 贡献者等 | 内嵌 Node 运行时，以预编译的 `NodeMobile.xcframework` 下载 |
-| [just-bash](https://github.com/vercel-labs/just-bash) | 3.6.0 | Apache-2.0 | Copyright 2025 Vercel Inc. | bash 解释器和内置命令 |
+| [just-bash](https://github.com/vercel-labs/just-bash) | 3.6.2 | Apache-2.0 | Copyright 2025 Vercel Inc. | bash 解释器和内置命令 |
 | [CPython](https://github.com/python/cpython)（python.org 的 iOS 构建） | 3.15.2 | PSF 许可证第 2 版（及其捆绑组件的各自许可证） | Copyright (c) 2001 Python Software Foundation 等 | 内嵌 Python 运行时，以预编译的 `Python.xcframework` 下载，含标准库和 `ensurepip` 自带的 pip |
 | [FFmpeg](https://ffmpeg.org) | 9.0.2 | LGPL 2.1 或更高版本（只开 LGPL 组件） | FFmpeg 贡献者 | `ffmpeg`、`ffprobe` 命令，从官方源码编译成动态框架 `FFmpeg.framework`，有少量改动，见下文 |
 | [libgit2](https://github.com/libgit2/libgit2) | 1.9.7 | GPLv2 + 链接例外 | libgit2 贡献者 | git 能力，未修改源码，静态链接 |
@@ -18,9 +18,10 @@
 | [SwiftMath](https://github.com/mgriebling/SwiftMath) | 1.7.3 | MIT；随包的数学字体各有许可证（GUST 字体许可证、SIL OFL 等），见其 README 的 Fonts 一节 | Copyright (c) 2023 Computer Inspirations | 回复里的公式排版 |
 | [KaTeX](https://github.com/KaTeX/KaTeX) | 0.18.7 | MIT（包括随包的字体） | Copyright (c) 2013-2020 Khan Academy and other contributors | SwiftMath 排不了的公式（带中文、`\xrightarrow`、`\boxed` 等）改由它排版，和网页版同一版本；只带 woff2 字体，`scripts/build-katex.sh` 生成 |
 | [pnpm](https://github.com/pnpm/pnpm) | 11.28.5 | MIT | Rico Sta. Cruz、Zoltan Kochan 及贡献者 | 插件安装 |
-| [DS Bot](https://github.com/Fei2411/DS-Bot)（`ds-bot`） | 0.4.6 | Apache-2.0 | Copyright 2026 Fei2411 and the DS Bot contributors | Bot 功能的后台，内置在引擎里 |
+| [DS Bot](https://github.com/Fei2411/DS-Bot)（`ds-bot`） | 0.4.7 | Apache-2.0 | Copyright 2026 Fei2411 and the DS Bot contributors | Bot 功能的后台，内置在引擎里 |
 | [dsh-image-gen](https://github.com/shanliuling/dsh-image-gen)（`dsh-image-gen`） | 0.11.4 | Apache-2.0 | Copyright 2026 shanliuling | 生图功能的后台，内置在引擎里；网页版里的画布、图库和 Studio 是它自己的界面 |
-| [Simple Icons](https://github.com/simple-icons/simple-icons) | 16.37.0 | CC0-1.0 | Simple Icons 贡献者 | Bot 连接器页面的品牌图标 |
+| [dsh-session-delete](https://github.com/xrn1997/dsh-session-delete)（`@xrn1997/dsh-session-delete`） | 0.14.1 | Apache-2.0 | Copyright 2026 xrn1997 | 永久删除会话，内置在引擎里；网页版里的删除入口和回收站是它自己的界面 |
+| [Simple Icons](https://github.com/simple-icons/simple-icons) | 16.37.0 | CC0-1.0 | Simple Icons 贡献者 | 连接器页面的品牌图标 |
 | [page-agent](https://github.com/alibaba/page-agent)（`@page-agent/page-controller`、`@page-agent/ui`） | 1.12.4 | MIT | Copyright (c) 2026 SimonLuvRamen, Copyright (c) 2026 Alibaba Group Holding Limited | 智能体操作浏览器时读网页、点击和输入，操作时网页上的光效、指针和状态面板 |
 | [ai-motion](https://www.npmjs.com/package/ai-motion) | 0.4.8 | MIT | Copyright (c) 2025 Simon | page-agent 遮罩层的动态光效 |
 | [React](https://github.com/facebook/react)（`react`、`react-dom`、`scheduler`） | 18.3.1 | MIT | Copyright (c) Meta Platforms, Inc. and affiliates | 「我的应用」里的小应用用的 React |
@@ -28,7 +29,7 @@
 | [WebRTC AudioProcessing](https://gitlab.freedesktop.org/pulseaudio/webrtc-audio-processing)（WebRTC 的回声消除 AEC3） | 2.1 | BSD-3-Clause（另有 WebRTC 的专利授权，见 `PATENTS`） | Copyright (c) 2011 The WebRTC project authors | 语音通话里把她自己的声音从麦克风里消掉，未修改源码，静态链接 |
 | [Abseil](https://github.com/abseil/abseil-cpp) | 20240722.0 | Apache-2.0 | Copyright The Abseil Authors | AEC3 用到的 C++ 头文件 |
 
-Simple Icons 是上面这句话的例外：用到的 28 个图标以 SVG 文件直接放在仓库里（`app/DshIOS/Assets.xcassets/Connectors`）。CC0 只覆盖图标文件本身，各图标仍是其品牌方的商标，App 里只用来标明连接的是哪家服务。
+Simple Icons 是上面这句话的例外：连接器的图标由 Fish Pocket 服务随连接器清单下发（SVG 路径数据），App 随包带的那份清单（`app/DshIOS/Connectors`）里也有，另有 GitHub 的图标以 SVG 文件放在 `app/DshIOS/Assets.xcassets/Connectors`。CC0 只覆盖图标文件本身，各图标仍是其品牌方的商标，App 里只用来标明连接的是哪家服务。
 
 AEC3 也是例外：`scripts/vendor-aec3.sh` 从这两个官方发布包（脚本里钉死了 sha256）里只挑出 AEC3 的源码和它包含的头文件，原样放在 `native/aec3`（`webrtc/`、`abseil/`），由 App 自己编译。许可证全文随源码放在 `native/aec3/webrtc/LICENSE`、`native/aec3/webrtc/PATENTS` 和 `native/aec3/abseil/LICENSE`。
 
@@ -73,6 +74,7 @@ libgit2 的完整许可证见其仓库的 [COPYING](https://github.com/libgit2/l
   - 手绘风格手册取自 [yang0/handraw-style](https://github.com/yang0/handraw-style)（MIT），原作者 yang0 要求使用时署名，App 的生图设置页里也写明了出处。
   - 封面构图类型取自 [JimLiu/baoyu-skills](https://github.com/JimLiu/baoyu-skills) 的 baoyu-cover-image 技能（MIT）。
   - 案例集取自 [freestylefly/awesome-gpt-image-2](https://github.com/freestylefly/awesome-gpt-image-2)（MIT），只打包了提示词文字，示例图片在网页版里按需从网上加载，不随 App 分发。
+- **`@xrn1997/dsh-session-delete`（Apache-2.0）：** 上游仓库没有 NOTICE，npm 包里的 LICENSE 和它自己的 `THIRD_PARTY_NOTICES.md`（它从 DSH 客户端包抄录的 MIT 代码和打包进去的依赖）随包分发。打包时删掉了它的 README 和文档，代码没有改动。原生的「永久删除」只调用它的接口；网页版里用的是它自己的界面。
 - **`just-bash` 自带的 CPython（Python 许可证）：** 位于 `just-bash/vendor/cpython-emscripten`，随 just-bash 一起打包，但 iOS 上没有启用 `python` 命令。
 
 ## 吉祥物（不适用 MIT）

@@ -15,6 +15,7 @@
   "format": "fish-pocket-export",
   "version": 1,
   "exportedAt": "2026-12-01T08:00:00.000Z",          // ISO 8601，UTC
+  "notice": "内容由 AI 生成",                          // 给打开文件的人看的一句话，随导出时的界面语言；读的一方不用解析。可能没有（国际版不写）
   "app": { "name": "Fish Pocket", "version": "1.1.0", "build": "30" },
 
   "bots": [
@@ -26,7 +27,7 @@
       "main": false,                                    // 是不是主 Bot
       "instructions": "…",                              // 人设（「性格和说话方式」）
       "avatar": { "shape": "kitty" },                   // 内置形象的名字；或者 { "image": "data:image/jpeg;base64,…" }；没有时不写
-      "voices": { "call": "<音色 id>", "reading": "<声音 id>" },  // 可选；只有给这个 Bot 单独选过的才写
+      "voices": { "call": "<音色 id>", "reading": "<声音 id>" },  // 可选；只有给这个 Bot 单独选过的才写；call 可能是用户自己加的火山音色（如复刻的 S_…），只有那个火山账号能用
       "memory": [                                       // 这个 Bot 自己的记忆，一条一个事实
         { "text": "用户叫小林", "topic": null, "added": "10/02/2026" },  // added：存进去的那天，照 DS Bot 自己的写法，可能没有
         { "text": "用户周末爱跑步", "topic": "运动" }    // topic 为空表示在 MEMORY.md 里

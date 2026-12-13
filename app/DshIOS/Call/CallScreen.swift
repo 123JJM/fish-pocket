@@ -175,7 +175,7 @@ final class CallBubbleWindow: NSObject {
 /// The call, the app's way: its own background and ink, one vermilion (`Palette.spot`) for her
 /// voice. In the middle, large, the face of the one on the line: it moves with both voices and
 /// while she thinks; under it the name and how the call stands; at the bottom three round
-/// buttons, with a card above them when something needs the user.
+/// buttons, with a card above them when something needs the user. At the top, small, the AI label.
 struct CallScreen: View {
     @Environment(AppModel.self) private var app
     let call: VoiceCall
@@ -244,6 +244,8 @@ struct CallScreen: View {
             .opacity(call.ended ? 0 : 1)
             Spacer()
         }
+        // The AI label, as under a conversation's title: small, at the top, for the whole call.
+        .overlay { AIContentLabel().padding(.horizontal, 72) }
         .padding(.horizontal, 20)
         .padding(.top, 8)
     }
@@ -251,6 +253,13 @@ struct CallScreen: View {
     @ViewBuilder
     private var footer: some View {
         VStack(spacing: 22) {
+            // The rest and Bot-time reminders, here instead of an alert while the call is open,
+            // and the help lines after the user spoke of hurting themselves or of a scam.
+            if let reminder = Wellbeing.shared.pending.first, !Wellbeing.shared.alertUp {
+                WellbeingCallCard(reminder: reminder)
+                    .transition(.move(edge: .bottom).combined(with: .opacity))
+            }
+            HelpLinesCard(sessionId: call.sessionId)
             if let deadline = call.idleDeadline {
                 CallIdleCard(deadline: deadline, keepTalking: call.keepTalking)
                     .transition(.move(edge: .bottom).combined(with: .opacity))
@@ -283,6 +292,7 @@ struct CallScreen: View {
         .animation(.smooth(duration: 0.35), value: call.idleDeadline)
         .animation(.smooth(duration: 0.35), value: call.waitingOnUser)
         .animation(.smooth(duration: 0.35), value: call.notice)
+        .animation(.smooth(duration: 0.35), value: Wellbeing.shared.pending)
     }
 }
 
@@ -723,7 +733,8 @@ extension View {
 // MARK: - Bubble
 
 /// A minimized call: the face of the one on the line with the call's ring around it (vermilion
-/// while she speaks, ink while the user does) and the call's length. A tap brings the call back.
+/// while she speaks, ink while the user does) and the call's length; no AI badge, the call screen
+/// carries the label. A tap brings the call back.
 struct CallBubble: View {
     let call: VoiceCall
 

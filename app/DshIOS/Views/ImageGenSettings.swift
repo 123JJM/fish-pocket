@@ -64,7 +64,8 @@ struct ImageGenSettingsPage: View {
         Section {
             Picker("默认使用", selection: Binding(get: { choice }, set: { pick($0) })) {
                 if FishPocketImageGen.available { Text("Fish Pocket 账号（Seedream）").tag(Choice.fishPocket) }
-                ForEach(ImageGenProvider.allCases) { Text($0.title).tag(Choice.provider($0)) }
+                // One this edition does not list stays while it is the default: set up before, it still works.
+                ForEach(ImageGenProvider.offered(ImageGenProvider.allCases, keeping: provider)) { Text($0.title).tag(Choice.provider($0)) }
             }
             .pickerStyle(.navigationLink)
             .disabled(!writable)
@@ -86,19 +87,21 @@ struct ImageGenSettingsPage: View {
             .groupedRow()
         }
 
-        Section {
-            ForEach(ImageGenProvider.subscriptions) { item in
-                NavigationLink { ImageGenSubscriptionPage(provider: item) } label: {
-                    LabeledContent(item.listTitle) { Text(account(item)) }
+        if !ImageGenProvider.offered(ImageGenProvider.subscriptions).isEmpty {
+            Section {
+                ForEach(ImageGenProvider.offered(ImageGenProvider.subscriptions)) { item in
+                    NavigationLink { ImageGenSubscriptionPage(provider: item) } label: {
+                        LabeledContent(item.listTitle) { Text(account(item)) }
+                    }
                 }
+            } header: {
+                Text("订阅账号 · 不用 API Key")
             }
-        } header: {
-            Text("订阅账号 · 不用 API Key")
+            .groupedRow()
         }
-        .groupedRow()
 
         Section {
-            ForEach(ImageGenProvider.keyed) { item in
+            ForEach(ImageGenProvider.offered(ImageGenProvider.keyed)) { item in
                 NavigationLink {
                     ImageGenProviderPage(provider: item, channel: item == .openaiCompat ? channels.first : nil)
                 } label: {
@@ -125,7 +128,7 @@ struct ImageGenSettingsPage: View {
             NavigationLink("更多设置") { ImageGenMoreSettingsPage() }
             Button { app.webRequest = UUID() } label: {
                 HStack {
-                    Text("在网页版打开画布和图库").foregroundStyle(Palette.ink)
+                    Text("在 DeepSeek 官方网页打开画布和图库").foregroundStyle(Palette.ink)
                     Spacer()
                     Image(systemName: "arrow.up.right").font(.footnote.weight(.semibold)).foregroundStyle(.tertiary)
                 }
@@ -229,7 +232,11 @@ struct ImageGenFishPocketPage: View {
             } header: {
                 Text("Fish Pocket 账号")
             } footer: {
-                Text("提示词和参考图经 Fish Pocket 的服务器转给火山方舟。按安全评估的规定，服务器保存提示词 6 个月，参考图不保存。生成的图都带「AI生成」水印，用 Fish Pocket 账号时不能关闭。")
+                if Edition.isMainland {
+                    Text("提示词和参考图经 Fish Pocket 的服务器转给火山方舟。按安全评估的规定，服务器保存提示词 6 个月，参考图不保存。生成的图都带「AI生成」水印，用 Fish Pocket 账号时不能关闭。")
+                } else {
+                    Text("提示词和参考图经 Fish Pocket 的服务器转给火山方舟。生成的图都带「AI生成」水印，用 Fish Pocket 账号时不能关闭。")
+                }
             }
             .groupedRow()
 
@@ -305,6 +312,29 @@ private struct TrailingField: View {
     }
 }
 
+/// A titled row whose value is a field. Before iOS 26 a list draws no title beside a text field
+/// in `LabeledContent`, so there the row lays itself out: the title, then the field in what is left.
+private struct FieldRow<Field: View>: View {
+    private let title: LocalizedStringKey
+    private let field: Field
+
+    init(_ title: LocalizedStringKey, @ViewBuilder field: () -> Field) {
+        self.title = title
+        self.field = field()
+    }
+
+    var body: some View {
+        if #available(iOS 26, *) {
+            LabeledContent(title) { field }
+        } else {
+            HStack(spacing: 16) {
+                Text(title).fixedSize()
+                field
+            }
+        }
+    }
+}
+
 // MARK: - More settings
 
 /// What applies to every provider and is rarely changed: the cloud timeout, saving to the
@@ -325,7 +355,7 @@ struct ImageGenMoreSettingsPage: View {
     var body: some View {
         List {
             Section {
-                LabeledContent("云端生成超时（秒）") {
+                FieldRow("云端生成超时（秒）") {
                     TrailingField(placeholder: "150", text: $timeout, keyboard: .numberPad).onSubmit(commitTimeout)
                 }
             } footer: {
@@ -336,7 +366,7 @@ struct ImageGenMoreSettingsPage: View {
             Section {
                 toggle("保存到工作区", "saveToWorkspace", fallback: true)
                 if value["saveToWorkspace"].bool ?? true {
-                    LabeledContent("文件夹") {
+                    FieldRow("文件夹") {
                         TrailingField(placeholder: "dsh-image-gen", text: $folder).onSubmit(commitFolder)
                     }
                 }
@@ -346,7 +376,7 @@ struct ImageGenMoreSettingsPage: View {
             .groupedRow()
 
             Section {
-                toggle("网页版输入栏显示生图切换胶囊", "showProviderPill", fallback: false)
+                toggle("DeepSeek 官方网页输入栏显示生图切换胶囊", "showProviderPill", fallback: false)
             }
             .groupedRow()
 
@@ -355,10 +385,10 @@ struct ImageGenMoreSettingsPage: View {
                 toggle("保留原图", "vaultEnabled", fallback: true)
                 toggle("自动清理请求缓存", "requestCachePrune", fallback: true)
                 if value["requestCachePrune"].bool ?? true {
-                    LabeledContent("保留天数") {
+                    FieldRow("保留天数") {
                         TrailingField(placeholder: "14", text: $ttl, keyboard: .numberPad).onSubmit(commitTTL)
                     }
-                    LabeledContent("上限（MB）") {
+                    FieldRow("上限（MB）") {
                         TrailingField(placeholder: "256", text: $limit, keyboard: .numberPad).onSubmit(commitLimit)
                     }
                 }
@@ -649,7 +679,7 @@ final class ImageGenDraft {
                 case .seedream:
                     ops += [
                         .set(["seedreamOutputFormat"], .string(outputFormat)),
-                        .set(["seedreamWatermark"], .bool(watermark)),
+                        .set(["seedreamWatermark"], .bool(watermark || Edition.isMainland)),
                         .set(["seedreamBackground"], .string(background)),
                     ]
                 default: break
@@ -782,9 +812,9 @@ struct ImageGenProviderPage: View {
         List {
             Section {
                 if draft.addedChannel {
-                    LabeledContent("名称") { TrailingField(placeholder: String(localized: "渠道名称"), text: $draft.label) }
+                    FieldRow("名称") { TrailingField(placeholder: String(localized: "渠道名称"), text: $draft.label) }
                 }
-                LabeledContent("API Key") {
+                FieldRow("API Key") {
                     if draft.keyReadOnly {
                         Text("由 \(draft.keyInfo?["source"].string ?? "") 提供").foregroundStyle(.secondary)
                     } else {
@@ -794,10 +824,10 @@ struct ImageGenProviderPage: View {
                             .autocorrectionDisabled()
                     }
                 }
-                LabeledContent("接口地址") {
+                FieldRow("接口地址") {
                     TrailingField(placeholder: draft.compat ? "https://…/v1" : "https://", text: $draft.baseURL, keyboard: .URL)
                 }
-                LabeledContent("模型") {
+                FieldRow("模型") {
                     HStack(spacing: 10) {
                         TrailingField(placeholder: String(localized: "未填写"), text: $draft.model)
                         Button {
@@ -897,6 +927,7 @@ struct ImageGenProviderPage: View {
                 }
             }
             .groupedRow()
+            OwnServiceFooter()
         }
         .groupedList()
         .scrollDismissesKeyboard(.interactively)
@@ -904,6 +935,7 @@ struct ImageGenProviderPage: View {
         .navigationTitle(draft.addedChannel ? (draft.label.trimmed.nonEmpty ?? draft.provider.title) : draft.provider.title)
         .navigationBarTitleDisplayMode(.inline)
         .toolbar { saveButton }
+        .steadyBar()
         .confirmationDialog("删除「\(draft.channel?.label ?? "")」？", isPresented: $confirmingRemoval, titleVisibility: .visible) {
             Button("删除渠道", role: .destructive) {
                 Task { if await draft.remove(in: mirror) { dismiss() } }
@@ -912,6 +944,7 @@ struct ImageGenProviderPage: View {
             Text("这个渠道的配置会被删除。")
         }
         .followSettings()
+        .ownServiceGate()
         .task {
             guard !loaded else { return }
             loaded = true
@@ -929,7 +962,7 @@ struct ImageGenProviderPage: View {
         case .google: String(localized: "请求协议")
         case .openai: String(localized: "分辨率")
         case .openaiCompat: String(localized: "图生图、分辨率、质量")
-        case .seedream: String(localized: "格式、水印、背景")
+        case .seedream: Edition.isMainland ? String(localized: "格式、背景") : String(localized: "格式、水印、背景")
         default: ""
         }
     }
@@ -960,7 +993,7 @@ struct ImageGenProviderOptionsPage: View {
         List {
             if draft.compat, !draft.addedChannel {
                 Section {
-                    LabeledContent("渠道名称") { TrailingField(placeholder: String(localized: "OpenAI 兼容"), text: $draft.label) }
+                    FieldRow("渠道名称") { TrailingField(placeholder: String(localized: "OpenAI 兼容"), text: $draft.label) }
                 }
                 .groupedRow()
             }
@@ -1006,6 +1039,7 @@ struct ImageGenProviderOptionsPage: View {
                 }
             }
         }
+        .steadyBar()
     }
 
     private var seedream: some View {
@@ -1015,18 +1049,25 @@ struct ImageGenProviderOptionsPage: View {
                 Text("PNG（无损，带透明通道）").tag("png")
             }
             .pickerValueTint()
-            Picker("AI 生成水印", selection: $draft.watermark) {
-                Text("添加（方舟默认）").tag(true)
-                Text("不添加").tag(false)
+            // The mainland edition always draws the mark (Edition.settleImageWatermark).
+            if !Edition.isMainland {
+                Picker("AI 生成水印", selection: $draft.watermark) {
+                    Text("添加（方舟默认）").tag(true)
+                    Text("不添加").tag(false)
+                }
+                .pickerValueTint()
             }
-            .pickerValueTint()
             Picker("背景", selection: $draft.background) {
                 Text("不透明（方舟默认）").tag("opaque")
                 Text("透明").tag("transparent")
             }
             .pickerValueTint()
         } footer: {
-            Text("JPEG 会在主体边缘留下压缩色斑，抠图时成了去不掉的彩色毛边，要后期加工就选 PNG。方舟默认在右下角加「AI 生成」标识，做素材时可以关掉。透明背景只对图生图有效，并且参考图本身要带透明通道。")
+            if Edition.isMainland {
+                Text("JPEG 会在主体边缘留下压缩色斑，抠图时成了去不掉的彩色毛边，要后期加工就选 PNG。生成的图右下角都带「AI 生成」标识。透明背景只对图生图有效，并且参考图本身要带透明通道。")
+            } else {
+                Text("JPEG 会在主体边缘留下压缩色斑，抠图时成了去不掉的彩色毛边，要后期加工就选 PNG。方舟默认在右下角加「AI 生成」标识，做素材时可以关掉。透明背景只对图生图有效，并且参考图本身要带透明通道。")
+            }
         }
         .groupedRow()
     }
@@ -1055,13 +1096,13 @@ struct ImageGenProviderOptionsPage: View {
             } header: {
                 Text("工作台可选模型")
             } footer: {
-                Text("勾选的模型可以在网页版工作台里切换。默认模型总在列表里。")
+                Text("勾选的模型可以在 DeepSeek 官方网页的工作台里切换。默认模型总在列表里。")
             }
             .groupedRow()
         }
 
         Section {
-            LabeledContent("模型") { TrailingField(placeholder: String(localized: "同默认模型"), text: $draft.editModel) }
+            FieldRow("模型") { TrailingField(placeholder: String(localized: "同默认模型"), text: $draft.editModel) }
             Picker("请求形态", selection: Binding(get: { draft.automaticFormat == nil ? draft.editFormat : "__official__" }, set: { if $0 != "__official__" { draft.editFormat = $0 } })) {
                 if draft.automaticFormat != nil { Text("自动：官方接口 JSON 格式").tag("__official__") }
                 Text("标准 multipart（OpenAI 官方）").tag("multipart")
@@ -1079,7 +1120,7 @@ struct ImageGenProviderOptionsPage: View {
                     }
                     .pickerValueTint()
                 }
-                jsonEditor($draft.editExtra, placeholder: #"{"watermark": false, "prompt_extend": true}"#, title: "附加字段（JSON）")
+                jsonEditor($draft.editExtra, placeholder: #"{"seed": 42, "negative_prompt": "blurry, low quality"}"#, title: "附加字段（JSON）")
             }
         } header: {
             Text("图生图")
@@ -1093,9 +1134,9 @@ struct ImageGenProviderOptionsPage: View {
         .groupedRow()
 
         Section {
-            LabeledContent("默认生成质量") { TrailingField(placeholder: "high", text: $draft.quality) }
-            LabeledContent("可选生成质量") { TrailingField(placeholder: "auto, low, medium, high", text: $draft.qualityOptions) }
-            jsonEditor($draft.generateExtra, placeholder: #"{"watermark":false}"#, title: "附加字段（JSON）")
+            FieldRow("默认生成质量") { TrailingField(placeholder: "high", text: $draft.quality) }
+            FieldRow("可选生成质量") { TrailingField(placeholder: "auto, low, medium, high", text: $draft.qualityOptions) }
+            jsonEditor($draft.generateExtra, placeholder: #"{"seed": 42}"#, title: "附加字段（JSON）")
         } header: {
             Text("文生图")
         } footer: {
@@ -1137,8 +1178,8 @@ struct ImageGenComfyPage: View {
     var body: some View {
         List {
             Section {
-                LabeledContent("接口地址") { TrailingField(placeholder: "http://", text: $baseURL, keyboard: .URL) }
-                LabeledContent("生成超时（秒）") { TrailingField(placeholder: "300", text: $timeout, keyboard: .numberPad) }
+                FieldRow("接口地址") { TrailingField(placeholder: "http://", text: $baseURL, keyboard: .URL) }
+                FieldRow("生成超时（秒）") { TrailingField(placeholder: "300", text: $timeout, keyboard: .numberPad) }
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
                     Text(ImageGenProvider.comfyui.endpointHint(googleNative: false))
@@ -1188,6 +1229,7 @@ struct ImageGenComfyPage: View {
             }
             .listRowBackground(Color.clear)
             .listRowInsets(EdgeInsets())
+            OwnServiceFooter()
         }
         .groupedList()
         .scrollDismissesKeyboard(.interactively)
@@ -1201,11 +1243,13 @@ struct ImageGenComfyPage: View {
                 }
             }
         }
+        .steadyBar()
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json], allowsMultipleSelection: false) { result in
             guard case .success(let urls) = result, let url = urls.first else { return }
             importWorkflow(url)
         }
         .followSettings()
+        .ownServiceGate()
         .task {
             guard !loaded else { return }
             loaded = true
@@ -1281,7 +1325,7 @@ private struct ImageGenWorkflowPage: View {
     var body: some View {
         List {
             Section {
-                LabeledContent("名称") {
+                FieldRow("名称") {
                     TrailingField(placeholder: String(localized: "工作流名称"), text: Binding(get: { workflow.name }, set: { name in
                         if workflow.name == active { active = name }
                         workflow.name = name

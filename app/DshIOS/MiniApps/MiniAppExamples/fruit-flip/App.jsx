@@ -2,10 +2,16 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import './style.css';
 import { t } from './i18n.js';
 import { play, sound } from './sound.js';
+import { useSaved } from './saved.js';
 
 const FRUIT = ['🍎', '🍊', '🍋', '🍉', '🍇', '🍓', '🍑', '🍍', '🥝', '🍌', '🍒', '🫐'];
 const PAIRS = 6;
 const BEST_KEY = 'fruit-flip.best';
+
+/// The phone's side of the app, where Fish Pocket offers it: nothing happens elsewhere.
+const fp = window.fishpocket;
+const can = (method) => !!(fp && fp.canUse && fp.canUse(method));
+const tap = (style) => { if (can('vibrate.short')) fp.vibrate.short(style).catch(() => {}); };
 
 function deal() {
   const fruit = [...FRUIT].sort(() => Math.random() - 0.5).slice(0, PAIRS);
@@ -18,14 +24,10 @@ function deal() {
 }
 
 /// The fewest moves so far. An earlier version kept one per level: its first level was this board.
-function loadBest() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(BEST_KEY));
-    if (typeof saved === 'number') return saved;
-    return saved?.[0]?.moves ?? null;
-  } catch {
-    return null;
-  }
+function readBest(saved) {
+  if (typeof saved === 'number') return saved;
+  const moves = saved && typeof saved === 'object' ? saved[0]?.moves : null;
+  return typeof moves === 'number' ? moves : null;
 }
 
 /// Three stars for close to perfect play, fewer as moves pile up.
@@ -44,7 +46,7 @@ export default function App() {
   };
   const [miss, setMiss] = useState([]);
   const [moves, setMoves] = useState(0);
-  const [best, setBest] = useState(loadBest);
+  const [best, setBest] = useSaved(BEST_KEY, readBest);
   const [result, setResult] = useState(null);
   const busy = useRef(false);
   const timers = useRef([]);
@@ -85,12 +87,14 @@ export default function App() {
         setOpen([]);
         busy.current = false;
         play('match', updated.filter((card) => card.matched).length / 2);
+        tap('medium');
         if (updated.every((card) => card.matched)) later(() => finish(total), 520);
       }, 380);
     } else {
       later(() => {
         setMiss(next);
         play('miss');
+        tap('light');
       }, 420);
       later(() => {
         setMiss([]);
@@ -104,10 +108,10 @@ export default function App() {
     const record = best == null || total < best;
     if (record) {
       setBest(total);
-      localStorage.setItem(BEST_KEY, JSON.stringify(total));
     }
     setResult({ moves: total, record });
     play('win', stars(total), record);
+    tap('heavy');
   };
 
   const found = cards.filter((card) => card.matched).length / 2;
@@ -189,6 +193,86 @@ function SoundSwitch() {
 }
 
 /// The round's end: fruit rains down behind a card with the score.
+/// The result as a picture to keep: drawn on a canvas, saved to Photos.
+function scoreCard(result, fruit) {
+  const size = 1080;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const g = canvas.getContext('2d');
+  const sky = g.createLinearGradient(0, 0, size, size);
+  sky.addColorStop(0, '#ffb35c');
+  sky.addColorStop(1, '#ff6a4d');
+  g.fillStyle = sky;
+  g.fillRect(0, 0, size, size);
+  // Fruit scattered around the edge. An emoji needs a plain fill, or the gradient paints over it.
+  g.fillStyle = '#fff';
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  const ring = [[150, 160], [930, 170], [120, 930], [950, 910], [540, 110], [90, 540], [990, 560]];
+  ring.forEach(([x, y], n) => {
+    g.font = `${n % 2 ? 120 : 150}px system-ui`;
+    g.fillText(fruit[n % fruit.length], x, y);
+  });
+  // The card.
+  const round = (x, y, w, h, r) => {
+    g.beginPath();
+    g.moveTo(x + r, y);
+    g.arcTo(x + w, y, x + w, y + h, r);
+    g.arcTo(x + w, y + h, x, y + h, r);
+    g.arcTo(x, y + h, x, y, r);
+    g.arcTo(x, y, x + w, y, r);
+    g.closePath();
+  };
+  g.fillStyle = 'rgba(255, 255, 255, 0.94)';
+  round(200, 240, 680, 600, 72);
+  g.fill();
+  const earned = stars(result.moves);
+  [0, 1, 2].forEach((n) => {
+    g.font = `${n === 1 ? 140 : 110}px system-ui`;
+    g.globalAlpha = n < earned ? 1 : 0.18;
+    g.fillText('⭐', 380 + n * 160, n === 1 ? 390 : 410);
+  });
+  g.globalAlpha = 1;
+  g.fillStyle = '#2a1712';
+  g.font = '800 72px system-ui';
+  g.fillText(t.won, 540, 560);
+  g.fillStyle = '#8a6a60';
+  g.font = '600 48px system-ui';
+  g.fillText(t.inMoves(result.moves), 540, 650);
+  if (result.record) {
+    g.fillStyle = '#20a36b';
+    g.font = '800 40px system-ui';
+    g.fillText(t.newBest, 540, 730);
+  }
+  g.fillStyle = 'rgba(255, 255, 255, 0.92)';
+  g.font = '700 40px system-ui';
+  g.fillText(`🍉 ${t.title} · ${new Date().toLocaleDateString(navigator.language)}`, 540, 1000);
+  return canvas;
+}
+
+function SaveCard({ result, fruit }) {
+  const [state, setState] = useState('idle');
+  if (!can('photos.save')) return null;
+  const save = async () => {
+    setState('saving');
+    play('flip');
+    try {
+      const done = await fp.photos.save(scoreCard(result, fruit));
+      setState(done ? 'saved' : 'idle');
+      if (done) tap('light');
+    } catch (error) {
+      console.error(error);
+      setState('failed');
+    }
+  };
+  return (
+    <button className="keep" onClick={save} disabled={state === 'saving' || state === 'saved'}>
+      {state === 'saved' ? t.cardSaved : state === 'failed' ? t.cardFailed : t.saveCard}
+    </button>
+  );
+}
+
 function Won({ result, fruit, onAgain }) {
   const rain = useMemo(
     () => Array.from({ length: 18 }, (_, n) => ({
@@ -220,6 +304,7 @@ function Won({ result, fruit, onAgain }) {
         <p className="won-line">{t.inMoves(result.moves)}</p>
         {result.record && <p className="won-best">{t.newBest}</p>}
         <button className="again" onClick={onAgain}>{t.again}</button>
+        <SaveCard result={result} fruit={fruit} />
       </div>
     </div>
   );

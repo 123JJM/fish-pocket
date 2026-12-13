@@ -24,8 +24,13 @@ struct DeskPetGallery: View {
             TextField("名称", text: $name)
             Button("取消", role: .cancel) {}
             Button("保存") {
-                do { try library.rename(pet, to: name) }
-                catch { report(error) }
+                let name = name
+                Task {
+                    // Checked first, signed in first (mainland edition).
+                    guard await NameCheck.approve([(.petName, name)], scene: .petRename, app: app) else { return }
+                    do { try library.rename(pet, to: name) }
+                    catch { report(error) }
+                }
             }
             .disabled(name.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         }

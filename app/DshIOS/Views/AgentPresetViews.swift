@@ -14,7 +14,7 @@ final class AgentPresetCatalog {
 
         init(_ json: JSON) {
             id = json["id"].string ?? ""
-            let shipped = json["name"].string == nil ? AgentPresetCatalog.shippedCopy(id) : nil
+            let shipped = AgentPresetCatalog.ownCopy(id) ?? (json["name"].string == nil ? AgentPresetCatalog.shippedCopy(id) : nil)
             name = shipped?.name ?? json["name"].string ?? id
             description = shipped?.description ?? json["description"].string
             needsCodingTools = shipped != nil && (id == "ptc" || id == "minimal")
@@ -27,6 +27,17 @@ final class AgentPresetCatalog {
     private(set) var codingTools = true
 
     var visible: [Option] { options.filter { codingTools || !$0.needsCodingTools } }
+
+    /// The chat preset (engine/ios.patch.yml `preset-chat`): a new conversation offers it beside
+    /// Agent (`ChatModeSwitch`), and the Agent modes' list leaves it out.
+    nonisolated static let chat = "chat"
+    var hasChat: Bool { options.contains { $0.id == Self.chat } }
+
+    /// The preset 「Agent」 stands for: the default new sessions start on, or the standard one when
+    /// the default is chat itself.
+    static func agentPreset(_ catalog: AgentPresetCatalog) -> String {
+        catalog.fallback.isEmpty || catalog.fallback == chat ? "standard" : catalog.fallback
+    }
 
     func name(of id: String) -> String { options.first { $0.id == id }?.name ?? id }
 
@@ -48,6 +59,15 @@ final class AgentPresetCatalog {
         await app.settings.refresh(revision: app.settingsRevision)
         if let enabled = app.settings.namespace("ui-settings")?["value"]["enabled"].bool, enabled != codingTools {
             codingTools = enabled
+        }
+    }
+
+    /// Presets the app adds (ios.patch.yml): their own copy wins over the English name and
+    /// description they publish for the web UI.
+    nonisolated static func ownCopy(_ id: String) -> (name: String, description: String)? {
+        switch id {
+        case "chat": (String(localized: "聊天模式"), String(localized: "聊天、联网搜索和画图，也能看你发的图片和文本文件。默认关闭思考，回复更快。读不了 PDF 和 Word，也用不了本机能力、浏览器和 Mini Apps，需要时换成标准模式。"))
+        default: nil
         }
     }
 
@@ -79,13 +99,17 @@ struct AgentPresetChip: View {
 
     private var chosen: String { current ?? app.presetId(of: sessionId) ?? catalog.fallback }
 
+    /// In the chat mode the chip stays in place out of sight (`ConversationView.hero`), at the size of
+    /// the Agent mode a switch back goes to, so switching moves nothing on the page.
+    private var shown: String { chosen == AgentPresetCatalog.chat ? AgentPresetCatalog.agentPreset(catalog) : chosen }
+
     var body: some View {
         Group {
-            if !catalog.options.isEmpty && !chosen.isEmpty {
+            if !catalog.options.isEmpty && !shown.isEmpty {
                 Button { choosing = true } label: {
                     HStack(spacing: 8) {
                         Image(systemName: "cpu").foregroundStyle(Palette.secondary)
-                        Text(catalog.name(of: chosen)).foregroundStyle(Palette.ink).lineLimit(1)
+                        Text(catalog.name(of: shown)).foregroundStyle(Palette.ink).lineLimit(1)
                         Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Palette.secondary)
                     }
                     .font(.subheadline)
@@ -96,7 +120,7 @@ struct AgentPresetChip: View {
                 }
                 .buttonStyle(.plain)
                 .disabled(catalog.visible.isEmpty)
-                .accessibilityLabel(Text("模式：\(catalog.name(of: chosen))"))
+                .accessibilityLabel(Text("模式：\(catalog.name(of: shown))"))
                 .accessibilityHint("选择新会话使用的模式")
             }
         }
@@ -128,6 +152,89 @@ struct AgentPresetChip: View {
     }
 }
 
+/// 「Agent | 聊天」 on a new conversation, above the workspace and mode chips. 聊天 switches the blank
+/// session to the chat preset, Agent back to the default one; the next new conversation opens on the
+/// one picked last (`remembersChat`). Once the conversation starts its preset is fixed, and the page
+/// is gone.
+struct ChatModeSwitch: View {
+    let sessionId: String
+    let model: SessionModel
+    let catalog: AgentPresetCatalog
+    /// The preset picked here and not yet reported back by the session (`ConversationView`'s, which
+    /// hides the mode chip in chat).
+    @Binding var pending: String?
+    @Environment(AppModel.self) private var app
+    @State private var switching = false
+
+    static func current(_ model: SessionModel, _ catalog: AgentPresetCatalog, pending: String?) -> String {
+        pending ?? model.projectionValue("agentPreset")?.string ?? catalog.fallback
+    }
+
+    /// The mode picked here last: new conversations open on it (`MainView.startConversation`).
+    static var remembersChat: Bool {
+        get { UserDefaults.standard.bool(forKey: "dsh.newConversation.chat") }
+        set { UserDefaults.standard.set(newValue, forKey: "dsh.newConversation.chat") }
+    }
+
+    /// The session is in the chat mode, as it last reported.
+    static func isOn(_ model: SessionModel, _ catalog: AgentPresetCatalog) -> Bool {
+        catalog.hasChat && current(model, catalog, pending: nil) == AgentPresetCatalog.chat
+    }
+
+    private var chat: Bool { Self.current(model, catalog, pending: pending) == AgentPresetCatalog.chat }
+
+    var body: some View {
+        if catalog.hasChat {
+            HStack(spacing: 2) {
+                segment(String(localized: "Agent"), icon: "sparkles", on: !chat) { pick(AgentPresetCatalog.agentPreset(catalog)) }
+                segment(String(localized: "聊天"), icon: "bubble.left", on: chat) { pick(AgentPresetCatalog.chat) }
+            }
+            .padding(3)
+            .background(Palette.field, in: Capsule())
+            .disabled(switching)
+            .animation(.snappy(duration: 0.2), value: chat)
+        }
+    }
+
+    private func segment(_ title: String, icon: String, on: Bool, action: @escaping () -> Void) -> some View {
+        Button {
+            guard !on else { return }
+            // A change of what the conversation can do, not a pick in a list: felt, not a tick.
+            Haptics.firm()
+            action()
+        } label: {
+            Label(title, systemImage: icon)
+                .font(.subheadline.weight(on ? .semibold : .regular))
+                .foregroundStyle(on ? Palette.onInk : Palette.secondary)
+                .padding(.horizontal, 16)
+                .frame(minHeight: 34)
+                .background { if on { Capsule().fill(Palette.ink) } }
+                .contentShape(Capsule())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(Text("模式：\(title)"))
+        .accessibilityAddTraits(on ? .isSelected : [])
+    }
+
+    private func pick(_ preset: String) {
+        let before = pending
+        pending = preset
+        switching = true
+        Task {
+            defer { switching = false }
+            do {
+                try await app.client.call("agentPresets/select", ["agentId": .string(sessionId), "agentPreset": .string(preset)])
+                Self.remembersChat = preset == AgentPresetCatalog.chat
+            } catch {
+                pending = before
+                let reason = (error as? EngineError)?.detail["details"]["reason"].string ?? error.localizedDescription
+                Haptics.error()
+                app.showToast(String(localized: "无法切换到「\(catalog.name(of: preset))」：\(reason)"), tone: .warning, duration: 8)
+            }
+        }
+    }
+}
+
 /// The presets with their full descriptions: a tap moves the tick and, once the Host agrees, closes.
 private struct AgentPresetSheet: View {
     let catalog: AgentPresetCatalog
@@ -139,7 +246,8 @@ private struct AgentPresetSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                ForEach(catalog.visible) { option in
+                // Chat has its own switch on the new conversation.
+                ForEach(catalog.visible.filter { $0.id != AgentPresetCatalog.chat }) { option in
                     Button { pick(option) } label: {
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 3) {

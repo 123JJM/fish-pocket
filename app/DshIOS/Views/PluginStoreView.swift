@@ -11,6 +11,8 @@ struct PluginStoreView: View {
     @State private var managing = false
     @State private var searching = false
     @State private var showReports = false
+    /// This page, not a page pushed over it, is what the user sees.
+    @State private var onScreen = false
 
     private var manager: PluginManagerModel { app.plugins }
 
@@ -25,6 +27,16 @@ struct PluginStoreView: View {
         }
         .background(Palette.background)
         .animation(.snappy(duration: 0.2), value: searching)
+        .onAppear { onScreen = true }
+        .onDisappear { onScreen = false }
+        // An install sheet opened from 发现 closes onto the plugin it just enabled, marked in 已安装.
+        // From a plugin's page pushed over this one, back still leads to the list it came from;
+        // a hidden install that finishes later leaves the page the user is on alone.
+        .onChange(of: manager.highlight) { _, name in
+            guard name != nil, onScreen, app.pluginInstall.open, tab != "installed" else { return }
+            searching = false
+            tab = "installed"
+        }
         .navigationTitle("插件")
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -588,24 +600,34 @@ private struct StoreInstalledPage: View {
     private var manager: PluginManagerModel { app.plugins }
 
     var body: some View {
-        List {
-            if manager.status == .unavailable {
-                Text("当前无法安装或启停插件。").font(.footnote).foregroundStyle(Palette.secondary).groupedRow()
-            } else if manager.packages.isEmpty, manager.status != .ready {
-                HStack { Spacer(); ProgressView(); Spacer() }.groupedRow()
-            } else {
-                Section {
-                    StoreWebUINote(compact: true)
-                        .listRowInsets(EdgeInsets())
-                        .listRowBackground(Color.clear)
+        ScrollViewReader { proxy in
+            List {
+                if manager.status == .unavailable {
+                    Text("当前无法安装或启停插件。").font(.footnote).foregroundStyle(Palette.secondary).groupedRow()
+                } else if manager.packages.isEmpty, manager.status != .ready {
+                    HStack { Spacer(); ProgressView(); Spacer() }.groupedRow()
+                } else {
+                    Section {
+                        StoreWebUINote(compact: true)
+                            .listRowInsets(EdgeInsets())
+                            .listRowBackground(Color.clear)
+                    }
+                    installed
+                    builtIn
+                    experimental
                 }
-                installed
-                builtIn
-                experimental
+            }
+            .groupedList()
+            .refreshable { await manager.manualRefresh() }
+            // The plugin an install just enabled: brought into view while it is marked (rows are
+            // identified by package name).
+            .task(id: manager.highlight) {
+                guard let name = manager.highlight else { return }
+                try? await Task.sleep(for: .milliseconds(150))
+                guard !Task.isCancelled else { return }
+                withAnimation { proxy.scrollTo(name, anchor: .center) }
             }
         }
-        .groupedList()
-        .refreshable { await manager.manualRefresh() }
     }
 
     private var installed: some View {
@@ -680,7 +702,10 @@ private struct StoreAllExtensions: View {
 /// An installed or official package; its switch and removal are on the detail page it opens.
 private struct StorePackageRow: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.systemLists) private var systemLists
     let package: PluginPackage
+
+    private var marked: Bool { app.plugins.highlight == package.name }
 
     var body: some View {
         NavigationLink {
@@ -714,6 +739,14 @@ private struct StorePackageRow: View {
                 }
             }
             .padding(.vertical, 3)
+        }
+        // nil is the list's own row: the system's, in the settings look.
+        .listRowBackground(marked ? Palette.control : systemLists ? nil : Palette.grouped)
+        // Counted from when the install sheet is gone: under it, nobody sees the mark.
+        .task(id: marked && !app.pluginInstall.open) {
+            guard marked, !app.pluginInstall.open else { return }
+            try? await Task.sleep(for: .seconds(2.4))
+            if marked { app.plugins.highlight = nil }
         }
     }
 

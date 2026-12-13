@@ -212,6 +212,7 @@ struct NamespaceFormView: View {
                     namespace: ns
                 )
                 SchemaObjectSections(context: context, node: graph.root, path: [], depth: 0)
+                if Self.ownService(ns) { OwnServiceFooter() }
             } else if mirror.loaded {
                 Section { Text("该插件当前未加载，暂时无法配置。").foregroundStyle(Palette.secondary) }
             } else {
@@ -223,6 +224,13 @@ struct NamespaceFormView: View {
         .navigationBarTitleDisplayMode(.inline)
         .keyboardDoneButton()
         .followSettings()
+        .ownServiceGate(Self.ownService(ns))
+    }
+
+    /// A model service's own form, with the user's key and address: every `llm-` one but the DeepSeek
+    /// account's sign-in, and legacy DeepSeek search, which runs on the DeepSeek API key.
+    static func ownService(_ ns: String) -> Bool {
+        (ns.hasPrefix("llm-") && ns != "llm-deepseek-account") || ns == "web-search-deepseek"
     }
 
     static func secretSlots(_ namespace: JSON) -> [[String]: Bool] {
@@ -1077,7 +1085,7 @@ private struct DictEditor: View {
                 if entries.isEmpty { Text("暂无条目").foregroundStyle(Palette.secondary) }
                 ForEach(entries, id: \.self) { entry in
                     SchemaField(context: context, key: entry, node: inner.with(label: entry), path: path + [entry], ownsRowActions: true)
-                        .swipeActions { Button("删除", role: .destructive) { context.save(path + [entry], nil) } }
+                        .swipeActions { Button("删除", role: .destructive) { context.save(path + [entry], nil) }.tint(Palette.swipeDestructive) }
                 }
             } footer: {
                 FieldNotes(node: node)

@@ -74,7 +74,8 @@ void DshNativeSetWritePolicy(NSString *capability, DshWritePolicy policy);
 /// This is the ONLY place in the app that raises a system permission dialog. The
 /// capability handlers refuse a permission iOS has not been asked about instead
 /// of prompting, so a dialog only ever appears because the user tapped for it on
-/// the capability screen — not because a plugin called something
+/// the capability screen or on the card a refusal leaves in the conversation —
+/// not because a plugin called something
 /// (docs/native-services.md §5.5).
 ///
 /// Already answered, either way: `done` reports that answer without a dialog,
@@ -85,5 +86,15 @@ void DshNativeSetWritePolicy(NSString *capability, DshWritePolicy policy);
 /// is translated, and not to this file, which is not. `error` is non-nil only
 /// when iOS itself failed, and is then iOS's own localised description.
 void DshNativeRequestPermission(NSString *permission, void (^done)(BOOL granted, NSString *error));
+
+/// Run one capability for the app itself: a Mini App the user has open asked for
+/// it (app/DshIOS/MiniApps/MiniAppBridge.swift). The same table, operation
+/// whitelist, policy check and app-gated switch as the engine's `invoke`, so the
+/// two paths cannot drift apart. What differs is who is named in the audit:
+/// `source` is what the app itself knows is calling (「Mini App · 名字」), worked
+/// out from the page's own address, so it is recorded as a source, not a claim.
+/// `done` runs on the main thread, with the capability's result or an error.
+void DshNativeInvokeFromApp(NSString *capability, NSString *op, NSDictionary *args, NSString *source,
+                            void (^done)(NSDictionary *result, NSString *error));
 
 #endif

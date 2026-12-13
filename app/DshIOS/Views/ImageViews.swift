@@ -1,4 +1,6 @@
+import ImageIO
 import SwiftUI
+import UniformTypeIdentifiers
 
 extension EnvironmentValues {
     /// The open conversation, for rows that read its attachments (images) or act on it.
@@ -40,8 +42,9 @@ struct ImageGroup: View {
 
 /// Thumbnails in as many rows as the width needs. A message holds up to 20 images: in one
 /// row they were wider than a phone, and the whole timeline widened with them (cut off on
-/// both sides, from iPhone Duo's outer display at five images to any phone).
-private struct ThumbRows: Layout {
+/// both sides, from iPhone Duo's outer display at five images to any phone). A remote
+/// session's messages lay their pictures out the same way.
+struct ThumbRows: Layout {
     let spacing: CGFloat
     let alignment: HorizontalAlignment
 
@@ -164,8 +167,15 @@ struct ReplyImage: View {
             image = decoded
         }
         .fullScreenCover(isPresented: $viewing) {
-            if let image { ImageViewer(image: image, name: name) }
+            if let image { ImageViewer(image: image, name: name, original: original) }
         }
+    }
+
+    /// The picture's file as it is on disk, for the viewer to share; a remote session's stays there.
+    private var original: (() async -> Data?)? {
+        guard scope?.deviceId == nil else { return nil }
+        let destination = destination, root = scope?.root
+        return { await Task.detached { Self.file(destination, root: root).flatMap { try? Data(contentsOf: $0) } }.value }
     }
 
     /// A remote session's picture is on its computer: read from there once, then kept like the rest.
@@ -204,6 +214,8 @@ struct ReplyImage: View {
 struct AttachmentThumb: View {
     let attachment: Attachment
     let size: CGSize
+    /// The viewer shares it with 「AI生成」 drawn on (`ImageViewer.stamps`).
+    var stamps = false
     @Environment(\.sessionModel) private var model
     @State private var image: UIImage?
     @State private var failed = false
@@ -249,7 +261,7 @@ struct AttachmentThumb: View {
             if let loaded = await model.image(attachment) { image = loaded } else { failed = true }
         }
         .fullScreenCover(isPresented: $viewing) {
-            if let image { ImageViewer(image: image, name: attachment.name) }
+            if let image { ImageViewer(image: image, name: attachment.name, original: model.map { model in { await model.original(attachment) } }, stamps: stamps) }
         }
     }
 }
@@ -259,6 +271,12 @@ struct AttachmentThumb: View {
 struct ImageViewer: View {
     let image: UIImage
     var name: String?
+    /// Reads the picture's original bytes, so 分享 hands over the file as it is: decoding and
+    /// encoding again would drop what is written in it, a generated picture's AI label among it.
+    var original: (() async -> Data?)?
+    /// A generated picture that goes out with 「AI生成」 drawn on it (`AIMark.stamped`) instead of as it is.
+    var stamps = false
+    @State private var originalFile: URL?
     @Environment(\.dismiss) private var dismiss
     /// The conversation the picture is in; nil where there is no draft to add to.
     @Environment(\.sessionModel) private var model
@@ -315,7 +333,7 @@ struct ImageViewer: View {
                 }
                 .accessibilityLabel("关闭")
                 Spacer()
-                ShareLink(item: Image(uiImage: image.still), preview: SharePreview(name ?? String(localized: "图片"), image: Image(uiImage: image.still))) {
+                ShareButton({ [shared()] }) {
                     Image(systemName: "square.and.arrow.up").font(.body.weight(.semibold)).frame(width: 44, height: 44)
                 }
                 .accessibilityLabel("分享")
@@ -338,6 +356,9 @@ struct ImageViewer: View {
             }
         }
         .statusBarHidden()
+        .task {
+            if !stamps, let original, let data = await original() { originalFile = OriginalPicture.file(data, named: name) }
+        }
         .fullScreenCover(isPresented: $marking) {
             MarkupCanvas(picture: image.still) { marked in
                 if let refusal = model?.composer.addImage(marked, name: String(localized: "标注") + ".jpg") {
@@ -346,6 +367,39 @@ struct ImageViewer: View {
                 // Back to the conversation, where the marked copy now waits in the draft.
                 DispatchQueue.main.async { dismiss() }
             }
+        }
+    }
+}
+
+extension ImageViewer {
+    /// What 分享 hands over (saving and copying are in the same sheet): the original file, or a
+    /// stamped copy with the AI label in its metadata too.
+    fileprivate func shared() -> SharedImage {
+        let title = name ?? String(localized: "图片")
+        guard stamps else { return SharedImage(image.still, title: title, file: originalFile) }
+        let stamped = AIMark.stamped(image.still)
+        return SharedImage(stamped, title: title, file: AIMark.png(stamped).flatMap { OriginalPicture.file($0, named: name) })
+    }
+}
+
+/// A picture's original bytes in a file of their own for the share sheet, named as the viewer
+/// shows it, with the extension its format calls for. Nil when ImageIO does not know the bytes.
+enum OriginalPicture {
+    static func file(_ data: Data, named name: String?) -> URL? {
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil),
+              let type = CGImageSourceGetType(source).flatMap({ UTType($0 as String) }),
+              let ext = type.preferredFilenameExtension else { return nil }
+        var base = ((name ?? "") as NSString).deletingPathExtension
+            .replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+        if base.isEmpty { base = String(localized: "图片") }
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("shared-pictures/\(UUID().uuidString)", isDirectory: true)
+        let url = folder.appendingPathComponent(base).appendingPathExtension(ext)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try data.write(to: url)
+            return url
+        } catch {
+            return nil
         }
     }
 }

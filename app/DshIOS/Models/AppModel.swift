@@ -16,7 +16,12 @@ struct Workspace: Identifiable, Hashable {
     }
 
     /// The first-use workspace keeps its fixed directory name as title; show it in the reader's language.
-    var displayTitle: String { title == "default-workspace" ? String(localized: "默认工作区") : title }
+    /// The ones Mini Apps' conversations (`MiniAppAgent`) and the chat mode's (`ChatWorkspace`) go to are named for them.
+    var displayTitle: String {
+        if path == MiniAppStore.enginePath { return String(localized: "Mini Apps") }
+        if path == ChatWorkspace.enginePath { return String(localized: "聊天") }
+        return title == "default-workspace" ? String(localized: "默认工作区") : title
+    }
 }
 
 struct SessionSummary: Identifiable, Hashable {
@@ -76,6 +81,14 @@ struct Toast: Identifiable, Equatable {
 }
 
 /// `workspace/session-active`: archiving waits for the user to stop the listed work.
+/// 删除会话 from a conversation's menus (its row's long press, its title): asked with the sheet that
+/// asks before every deletion for good (`ShellDialogs`, `PermanentDeleteSheet`).
+struct SessionDeleteRequest: Identifiable {
+    let sessionId: String
+    let title: String
+    var id: String { sessionId }
+}
+
 struct ArchiveRequest: Identifiable {
     let sessionId: String
     let title: String
@@ -93,6 +106,8 @@ struct NewSessionRequest: Equatable {
     var draft: String?
     /// A question written for the reader (询问 AI): sent as the conversation's first message.
     var prompt: String?
+    /// A draft sent from the chat mode's new-conversation page, to go from here (`ChatWorkspace`).
+    var carried: ComposerModel.CarriedDraft?
 }
 
 /// A rename dialog for a session (the system alert) or a workspace (a sheet).
@@ -120,9 +135,15 @@ final class AppModel {
     /// between visits as remote ones are. A new engine generation starts with none.
     @ObservationIgnored private(set) lazy var localSessions = SessionKeeper<SessionModel>()
 
-    private(set) var workspaces: [Workspace] = []
+    /// Every workspace the engine has, the one Mini Apps' conversations go to (`MiniAppAgent`)
+    /// included: those are listed like any other, and also in each app's ··· menu.
+    private(set) var allWorkspaces: [Workspace] = []
+    var workspaces: [Workspace] { allWorkspaces }
     private(set) var pinned: [String] = []
     private(set) var archived: Set<String> = []
+    /// Conversations deleted for good since launch: the one on screen among them is left, as an
+    /// archived one is.
+    private(set) var deleted: Set<String> = []
     private(set) var sessions: [String: SessionSummary] = [:]
     /// `sessions` as the session lists read it (`sessions(in:)`). The lists are rebuilt whole from
     /// it, so it is kept apart: a session starting or stopping reaches it with the next read of the
@@ -130,6 +151,11 @@ final class AppModel {
     /// turn's first frames as the message just sent settles. Every other change to `sessions` is
     /// followed by `syncListed()`.
     private(set) var listed: [String: SessionSummary] = [:]
+    /// Whether the list has been read whole from this engine. Until it has, an empty list says
+    /// nothing about whether there are conversations: misplaced session folders keep it from
+    /// reading (`RecoveryState.misplacedSessions`), and the engine restarted to move them aside
+    /// can send its workspaces to this client before its list.
+    private(set) var sessionListRead = false
     /// Live per-session projections from `session/control` (title, todos, inbox…), read through
     /// `control(_:_:)`. Each value is observed by itself: the Host sends a frame for every event
     /// it commits, a dozen in a turn's first second, and as one dictionary each of them redrew
@@ -148,6 +174,7 @@ final class AppModel {
     private(set) var supportMoment = 0
     /// Shell dialogs the root view presents.
     var archiveRequest: ArchiveRequest?
+    var deleteRequest: SessionDeleteRequest?
     var renameRequest: RenameRequest?
     var newSessionRequest: NewSessionRequest?
     /// New conversations on their way (`MainView.newConversation`), from the tap until the page
@@ -165,6 +192,8 @@ final class AppModel {
     var pendingPrompts: [String: String] = [:]
     /// Files another app shared, waiting for a session's composer to attach them.
     var pendingFiles: [String: SharedFiles] = [:]
+    /// A draft to send from this conversation as it shows (`ChatWorkspace`), its attachments uploading here first.
+    var pendingCarried: [String: ComposerModel.CarriedDraft] = [:]
     /// Sessions whose composer takes the keyboard when it appears (`fishpocket://new`).
     var pendingFocus: Set<String> = []
     /// A session to open in the main view (set through `open(session:)`; the root view consumes it).
@@ -173,18 +202,14 @@ final class AppModel {
     var pluginStoreRequest: UUID?
     /// Open the engine's web version, where plugin interfaces live (the root view consumes it).
     var webRequest: UUID?
-    /// Open 模型设置, the sidebar's row before iOS 18 on iPad (the root view consumes it).
+    /// Open 模型设置 in a sheet, from the drawer's corner button (the root view consumes it).
     var modelSettingsRequest: UUID?
     /// Open the connectors (the root view consumes it).
     var connectorsRequest: UUID?
     /// Open 操控手机, the iCTRL switch (the root view consumes it).
     var phoneControlRequest: UUID?
-    /// Open the 快捷指令 guide, the sidebar's row before iOS 18 on iPad (the root view consumes it).
-    var shortcutsRequest: UUID?
     /// The drawer's 我的应用 row: the shell opens the page.
     var miniAppsRequest: UUID?
-    /// The drawer's 活动 row: the shell opens the page.
-    var todoRequest: UUID?
     /// A credential step to open (set through `requestCredentials`; the root view consumes it).
     var credentialRequest: (step: CredentialStep, token: UUID)?
     /// The session in the main view, kept by the root view (unread completions skip it).
@@ -252,6 +277,8 @@ final class AppModel {
         fishPocket.onRuntimeKeyChange = { [weak self] in
             guard let self else { return }
             Task { await FishPocketImageGen.sync(in: self.settings) }
+            // Icons Mini Apps drew that waited for the account.
+            MiniAppIconWork.shared.accountChanged()
         }
     }
 
@@ -276,8 +303,12 @@ final class AppModel {
                 await FishPocketImageGen.sync(in: settings)
             }
             botTeam.start()
+            MiniAppAgent.shared.attach(self)
             followChatApps()
+            followMiniAppBackground()
             VoiceMessageSync.shared.attach(self)
+            ConnectorsSync.shared.attach(self)
+            MinorChats.shared.attach(self)
             // Off screen the list keeps following the engine's events; the keeper only needs to
             // hear what is running now and then.
             BackgroundKeeper.shared.attach { [weak self] in self?.reportRunning() }
@@ -299,7 +330,7 @@ final class AppModel {
         if let workspace {
             members = workspace.sessionIds.compactMap { listed[$0] }
         } else {
-            let grouped = Set(workspaces.flatMap(\.sessionIds))
+            let grouped = Set(allWorkspaces.flatMap(\.sessionIds))
             members = listed.values.filter { !grouped.contains($0.id) }
         }
         // The Bot team's sessions (its Bots' chats, the groups and their members' hidden
@@ -468,11 +499,16 @@ final class AppModel {
             // Assigned, not changed in place: an equal value assigned redraws nothing.
             completionUnread = completionUnread.intersection(next.keys)
             sessions = next
+            if !sessionListRead { sessionListRead = true }
             sessionsChanged()
         } catch is CancellationError {
         } catch let error as URLError where error.code == .cancelled {
         } catch {
-            showToast(error.localizedDescription, tone: .warning)
+            // Session folders the engine found misplaced keep the list from reading; the app asks
+            // about them (MisplacedSessionsSheet), so the engine's own words would only repeat it.
+            if NodeEngine.shared.recovery?.misplacedSessions?.isEmpty ?? true {
+                showToast(error.localizedDescription, tone: .warning)
+            }
         }
         listSyncTask?.cancel()
         syncListed()
@@ -581,6 +617,25 @@ final class AppModel {
     }
 
     // MARK: List changes from the engine and from this client
+
+    /// Conversations deleted for good (`SessionDeletion`): their rows go now, with their
+    /// subagents', whatever the engine says of them next, and so do their drafts.
+    func forgetDeleted(_ ids: Set<String>) {
+        guard !ids.isEmpty else { return }
+        var gone = ids
+        while true {
+            let more = Set(sessions.values.filter { $0.isSubagent && gone.contains($0.parentId ?? "") }.map(\.id)).subtracting(gone)
+            if more.isEmpty { break }
+            gone.formUnion(more)
+        }
+        for id in gone {
+            record(.remove(id))
+            DraftStore.shared.write(nil, for: id)
+        }
+        localSessions.forget(gone)
+        deleted.formUnion(gone)
+        syncListed()
+    }
 
     private func handleListEvent(_ event: String, _ args: [JSON]) {
         switch event {
@@ -720,6 +775,16 @@ final class AppModel {
         reportRunning()
     }
 
+    /// A Mini App's background script started or stopped changes what keeps the app alive.
+    private func followMiniAppBackground() {
+        withObservationTracking { _ = MiniAppBackground.shared.active } onChange: { [weak self] in
+            Task { @MainActor in
+                self?.followMiniAppBackground()
+                self?.reportRunning()
+            }
+        }
+    }
+
     /// The work the 活动 tab lists changed: the background keeper hears it (BackgroundWork.swift).
     private func reportRunning() {
         let running = sessions.values.filter(\.running)
@@ -727,7 +792,7 @@ final class AppModel {
         let busy = !running.isEmpty
         if MiniAppPublisher.agentBusy != busy {
             MiniAppPublisher.agentBusy = busy
-            if !busy { MiniAppStore.shared.refresh() }
+            if !busy { MiniAppStore.shared.refreshInBackground() }
         }
         BackgroundKeeper.shared.update(running: runningWork.map(\.title), keepAlive: keepsAppAlive)
     }
@@ -783,20 +848,20 @@ final class AppModel {
     private func apply(_ frame: JSON) {
         switch frame["type"].string {
         case "baseline", "replace":
-            workspaces = frame["value"]["items"].array.map(Workspace.init)
+            allWorkspaces = frame["value"]["items"].array.map(Workspace.init)
             let before = archived
             archived = Set(frame["value"]["archivedSessionIds"].array.compactMap(\.string))
             BrowserModel.releasePages(of: archived.subtracting(before))
             pinned = frame["value"]["pinnedSessionIds"].array.compactMap(\.string)
         case "upsert":
             let workspace = Workspace(frame["workspace"])
-            if let index = workspaces.firstIndex(where: { $0.id == workspace.id }) { workspaces[index] = workspace }
-            else { workspaces.append(workspace) }
+            if let index = allWorkspaces.firstIndex(where: { $0.id == workspace.id }) { allWorkspaces[index] = workspace }
+            else { allWorkspaces.append(workspace) }
         case "remove":
-            workspaces.removeAll { $0.id == frame["workspaceId"].string }
+            allWorkspaces.removeAll { $0.id == frame["workspaceId"].string }
         case "order":
             let order = frame["workspaceIds"].array.compactMap(\.string)
-            workspaces.sort { (order.firstIndex(of: $0.id) ?? .max) < (order.firstIndex(of: $1.id) ?? .max) }
+            allWorkspaces.sort { (order.firstIndex(of: $0.id) ?? .max) < (order.firstIndex(of: $1.id) ?? .max) }
         case "archived":
             let before = archived
             archived = Set(frame["archivedSessionIds"].array.compactMap(\.string))
@@ -868,6 +933,7 @@ final class AppModel {
                     if Task.isCancelled { return }
                 }
                 eventsClientId = nil
+                if connected { LaunchTrace.log("engine connection lost") }
                 connected = false
                 approvals = [:]
                 questionRequests = [:]
@@ -885,6 +951,7 @@ final class AppModel {
         case "ready":
             let reconnect = eventsClientId == nil && generation > 0
             eventsClientId = frame["clientId"].string
+            LaunchTrace.log("engine connected\(reconnect ? " again" : "")")
             connected = true
             generation += 1
             // Read before any page asks: a conversation opened now names its model in its first frame.
@@ -974,6 +1041,7 @@ final class AppModel {
     /// A new conversation in `workspace`; a blank session already there is reused
     /// (the engine hands it back while it is still blank), so opening "new" twice adds nothing.
     /// `agentPreset` binds the new session to a preset; only a blank session already on it is reused.
+    /// Without one, a blank left on the chat mode (`ChatModeSwitch`) is not: the new one opens on Agent.
     ///
     /// As the web does, the new session goes into `sessions` as soon as the engine names it, and a
     /// second ask for the same workspace and preset while the first is out waits for it instead of
@@ -1000,7 +1068,8 @@ final class AppModel {
         let reusable = workspace.sessionIds.first { id in
             guard let summary = sessions[id], summary.blank, !archived.contains(id),
                   (summary.cwd ?? workspace.path) == workspace.path else { return false }
-            guard let agentPreset, let listed = presetId(of: id) else { return true }
+            guard let agentPreset else { return presetId(of: id) != AgentPresetCatalog.chat }
+            guard let listed = presetId(of: id) else { return true }
             return listed == agentPreset
         }
         if let reusable { request["sessionId"] = .string(reusable) }

@@ -96,6 +96,9 @@ struct ComposerView: View {
     /// A question the shell wrote for the reader (询问 AI): sent as soon as the conversation shows.
     var pendingPrompt: String?
     var consumePrompt: () -> Void = {}
+    /// The chat mode's first message, sent from here (`ChatWorkspace`) once its attachments are up.
+    var pendingCarried: ComposerModel.CarriedDraft?
+    var consumeCarried: () -> Void = {}
     /// Take the keyboard once shown (`fishpocket://new` from a widget).
     var focusOnAppear = false
     var consumeFocus: () -> Void = {}
@@ -107,6 +110,7 @@ struct ComposerView: View {
     var sheetUp: Binding<Bool> = .constant(false)
     @Environment(AppModel.self) private var app
     @Environment(\.horizontalSizeClass) private var sizeClass
+    @Environment(\.colorScheme) private var colorScheme
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.botComposer) private var botComposer
     /// The call button found no Volcengine key: the call settings, as a sheet.
@@ -178,7 +182,7 @@ struct ComposerView: View {
             guard let pendingFiles else { return }
             consumeFiles()
             // Each is copied on (images read, the rest staged for upload): the shared copies go.
-            composer.addFiles(pendingFiles.urls)
+            composer.addFiles(pendingFiles.urls, origin: .share)
             try? FileManager.default.removeItem(at: pendingFiles.folder)
         }
         .task(id: pendingPrompt) {
@@ -186,6 +190,14 @@ struct ComposerView: View {
             consumePrompt()
             voice.mode = false
             composer.send(prompt: pendingPrompt)
+        }
+        .task(id: pendingCarried) {
+            guard let pendingCarried else { return }
+            consumeCarried()
+            voice.mode = false
+            // The model it was written for, before the message goes.
+            if let selection = pendingCarried.model { await ChatWorkspace.choose(selection, for: model.sessionId, app: app) }
+            composer.adopt(pendingCarried)
         }
         .task(id: focusOnAppear) {
             guard focusOnAppear else { return }
@@ -195,13 +207,14 @@ struct ComposerView: View {
             focused = true
             consumeFocus()
         }
-        .photosPicker(isPresented: $showPhotos, selection: $photos, maxSelectionCount: max(1, composer.remainingImageSlots), matching: .any(of: [.images, .videos]), preferredItemEncoding: .current)
+        // The library's own identifiers (`photoLibrary`), so the ＋ tray's photo row shows these ticked.
+        .photosPicker(isPresented: $showPhotos, selection: $photos, maxSelectionCount: max(1, composer.remainingImageSlots), matching: .any(of: [.images, .videos]), preferredItemEncoding: .current, photoLibrary: .shared())
         .onChange(of: photos) { _, items in
             Task { await loadPhotos(items) }
         }
         .fullScreenCover(isPresented: $showCamera) {
             CameraPicker { image in
-                if let refusal = composer.addImage(image) { app.showToast(refusal) }
+                if let refusal = composer.addImage(image, origin: .camera) { app.showToast(refusal) }
             }
             .ignoresSafeArea()
         }
@@ -209,7 +222,7 @@ struct ComposerView: View {
             guard case .success(let urls) = result else { return }
             let folders = urls.filter { (try? $0.resourceValues(forKeys: [.isDirectoryKey]).isDirectory) == true }
             if !folders.isEmpty { app.showToast(String(localized: "只有桌面端支持添加文件夹，请添加单个文件")) }
-            composer.addFiles(urls.filter { !folders.contains($0) })
+            composer.addFiles(urls.filter { !folders.contains($0) }, origin: .file)
         }
         .sheet(isPresented: $showModels) { ModelSearchSheet(model: model, context: context) }
         .sheet(isPresented: $voiceSetup) {
@@ -305,9 +318,19 @@ struct ComposerView: View {
         .onChange(of: app.settingsRevision) { Task { await context.loadSettings(app: app) } }
     }
 
+    /// A blank conversation in the chat mode outside the 「聊天」 folder (`ChatWorkspace`): its first
+    /// message is sent from a conversation made there.
+    private var leavesForChat: Bool {
+        botComposer == nil && model.subagentAddress == nil && !model.hasItems && model.live.isEmpty && !model.running
+            && composer.bubbles.isEmpty && ChatModeSwitch.isOn(model, app.agentPresets)
+            && !ChatWorkspace.isIt(app.workspace(of: model.sessionId))
+    }
+
     /// The `/` or `@` token being typed. It needs the keyboard: hiding it folds the panel.
+    /// The chat mode has neither, as its ＋ tray has neither: there both are plain text.
     private var activeTrigger: TriggerHit? {
-        guard focused, let hit = TriggerHit.detect(in: composer.text) else { return nil }
+        guard focused, botComposer == nil ? !ChatModeSwitch.isOn(model, app.agentPresets) : true,
+              let hit = TriggerHit.detect(in: composer.text) else { return nil }
         // Once a command claims the draft, a later `/` is text (`@` stays live).
         if hit.trigger == "/", !hit.leading, context.resolve(line: composer.text)?.0.hint != nil { return nil }
         return hit
@@ -424,6 +447,13 @@ struct ComposerView: View {
         .popover(isPresented: trayShown(sizeClass == .regular), arrowEdge: .bottom) {
             // A list has no height of its own to give a popover: the tray says how tall (`ComposerTray.popover`).
             tray(popover: true).frame(width: 380)
+                // iPadOS 26 leaves a popover that is up in the light or dark look it opened with;
+                // the button's look, passed in, reaches it when the system switches.
+                .preferredColorScheme(colorScheme)
+                // A popover already sits above the keyboard. iPadOS 26 in landscape still hands its
+                // content the keyboard's inset: the list was laid out taller than the popover,
+                // shifted up and cut off at both ends.
+                .ignoresSafeArea(.keyboard)
         }
     }
 
@@ -609,6 +639,7 @@ struct ComposerView: View {
             case .text(let text):
                 let draft = composer.text.trimmingCharacters(in: .whitespacesAndNewlines)
                 composer.text = draft.isEmpty ? text : draft + " " + text
+                composer.spoken = true
                 send(.preferred)
             case .cancelled: break
             case .tooShort: app.showToast(String(localized: "说话时间太短"))
@@ -681,6 +712,12 @@ struct ComposerView: View {
     }
 
     private func send(_ gesture: ComposerModel.Gesture, commandsRead: Bool = false) {
+        // The chat mode's first message goes from the 「聊天」 folder, not from this page's workspace.
+        if leavesForChat {
+            Haptics.tap()
+            Task { await ChatWorkspace.send(from: model, app: app) { if focused { clearFocusedTextInput() } } }
+            return
+        }
         let trimmed = composer.text.trimmingCharacters(in: .whitespacesAndNewlines)
         // The client's own commands, typed bare.
         if composer.attachments.isEmpty, trimmed == "/model" || trimmed == "/file" {
@@ -833,11 +870,12 @@ struct ComposerView: View {
         for item in items {
             if item.isMovie {
                 // Videos go up as files, the way the web sends them; the card shows while the library reads one.
-                composer.readMovie { started in try await item.loadMovie(started: started) }
+                composer.readMovie(origin: .library) { started in try await item.loadMovie(started: started) }
+                composer.noteLibraryAsset(item.itemIdentifier)
                 continue
             }
             guard let data = try? await item.loadTransferable(type: Data.self) else { continue }
-            if let reason = composer.addImage(data: data) { refusal = reason }
+            if let reason = composer.addImage(data: data, origin: .library) { refusal = reason } else { composer.noteLibraryAsset(item.itemIdentifier) }
         }
         photos = []
         if let refusal { app.showToast(refusal) }
@@ -928,6 +966,7 @@ private struct DraftEditor: View {
                         Button("发送", action: send).disabled(composer.nothingToSend)
                     }
                 }
+                .steadyBar()
                 .onAppear { focused = true }
         }
         .presentationDetents([.large])

@@ -66,6 +66,10 @@ final class SessionModel {
     private(set) var hasMoreHistory = false
     private(set) var loadingOlder = false
     private(set) var loaded = false
+    /// The stream is open and its snapshot is in: from here on each event comes as it happens.
+    /// A kept conversation resuming is `loaded` from before, while what happens until its stream
+    /// is back only arrives inside the next snapshot, which tells no one a turn started or ended.
+    @ObservationIgnored private(set) var following = false
     /// Every projection value of the latest snapshot or refresh, for the composer docks.
     @ObservationIgnored private var projectionValues: [String: Tracked<JSON?>] = [:]
     var error: String?
@@ -81,11 +85,18 @@ final class SessionModel {
     /// The voice call on this conversation hears its turns here: each start and end, and the
     /// answer's text as it streams, every delta as it comes (the view's own copy waits 80 ms).
     @ObservationIgnored var callListener: ((CallSignal) -> Void)?
+    /// Others that follow this conversation's turns the same way (a Mini App waiting on the agent,
+    /// `MiniAppAgent`), each under its own key.
+    @ObservationIgnored var turnObservers: [UUID: (CallSignal) -> Void] = [:]
 
     /// Durable events folded so far (the source of `items`).
     @ObservationIgnored private var timeline = TimelineBuilder()
     /// The events themselves, oldest first: a page of older history refolds from the start.
     @ObservationIgnored private var events: [JSON] = []
+    #if DEBUG
+    /// `-dshOpen longtimeline`: the older pages `loadOlder` reads in place of the engine's, newest first.
+    @ObservationIgnored var debugOlderPages: [[JSON]] = []
+    #endif
     @ObservationIgnored private var cursor = -1
     @ObservationIgnored private var followTask: Task<Void, Never>?
     @ObservationIgnored private var projectionTask: Task<Void, Never>?
@@ -129,6 +140,7 @@ final class SessionModel {
         noteBlankOrigin()
         followTask = Task { [weak self] in
             while let self, !Task.isCancelled {
+                self.following = false
                 do {
                     let stream = self.app.mux.open("session/follow", [
                         "request": [
@@ -206,6 +218,7 @@ final class SessionModel {
     func stop() {
         followTask?.cancel()
         followTask = nil
+        following = false
         waitClaims.values.forEach { $0.cancel() }
         waitClaims = [:]
         waitTimers.values.forEach { $0.cancel() }
@@ -230,6 +243,7 @@ final class SessionModel {
             snapshotThrough = timeline.items.reduce(0) { last, item in if case .user(let seq, _, _, _) = item { max(last, seq) } else { last } }
             publishTimeline()
             loaded = true
+            following = true
             error = nil
         case "event":
             let event = frame["event"]
@@ -259,6 +273,8 @@ final class SessionModel {
                         if app.fishPocket.signedIn { Task { await app.fishPocket.refresh() } }
                         if failure.code == "ACCOUNT_QUOTA" { Task { await app.account.refreshDetails() } }
                     }
+                    // The card offers binding while the account reads as unbound (PhoneRequiredNotice).
+                    if failure.isPhoneRequired, app.fishPocket.signedIn { Task { await app.fishPocket.refresh() } }
                     // A key that stopped working is the conversation's card to explain; none at all is the first step.
                     if failure.credentialProblem == .missing {
                         app.requestCredentials(modelCatalog?.selection(self)?.provider == FishPocketAPI.provider ? .fishPocket : .start)
@@ -268,15 +284,22 @@ final class SessionModel {
                     app.noteCompletedTurn()
                 }
             }
-            if let callListener {
-                switch event["type"].string {
-                case "turn/start": callListener(.turnStarted)
-                case "turn/end": callListener(.turnEnded(failed: TurnFailure(reason: event["data"]["reason"]) != nil))
-                default: break
+            if callListener != nil || !turnObservers.isEmpty {
+                let signal: CallSignal? = switch event["type"].string {
+                case "turn/start": .turnStarted
+                case "turn/end": .turnEnded(failed: TurnFailure(reason: event["data"]["reason"]) != nil)
+                default: nil
+                }
+                if let signal {
+                    callListener?(signal)
+                    for observer in turnObservers.values { observer(signal) }
                 }
             }
             switch event["type"].string {
-            case "turn/end", "session/title", "tool/result", "user/message", "turn/start":
+            // `model/selection` also comes from the engine: the chat preset starts a blank Session with
+            // thinking off once it is picked (engine/plugins/ios-host/chat-preset.mjs).
+            case "turn/end", "session/title", "tool/result", "user/message", "turn/start",
+                 "model/selection", "agent-preset/selected":
                 refreshProjections()
             default:
                 break
@@ -307,7 +330,10 @@ final class SessionModel {
                 var partial = livePartials[index] ?? (kind, "", nil, nil)
                 partial.text += chunk["text"].string ?? ""
                 livePartials[index] = partial
-                if kind == "text", let text = chunk["text"].string, !text.isEmpty { callListener?(.text(text)) }
+                if kind == "text", let text = chunk["text"].string, !text.isEmpty {
+                    callListener?(.text(text))
+                    for observer in turnObservers.values { observer(.text(text)) }
+                }
             case "tool-call-delta":
                 var partial = livePartials[index] ?? ("tool", "", nil, nil)
                 partial.toolId = chunk["id"].string ?? partial.toolId
@@ -415,14 +441,25 @@ final class SessionModel {
 
     #if DEBUG
     /// `-dshOpen timeline`: show synthetic events instead of the session's, to look at every card.
-    func debugLoadFixture(_ fixture: [JSON]) {
+    func debugLoadFixture(_ fixture: [JSON], hasMore: Bool = false) {
         stop()
         events = fixture
-        hasMoreHistory = false
+        hasMoreHistory = hasMore
         refold(running: false)
         publishTimeline()
         loaded = true
     }
+
+    /// Events arriving as from the engine (`-dshOpen longtimeline`).
+    func debugAppend(_ more: [JSON], endStream: Bool = false) {
+        events += more
+        if endStream { applyStream(["type": "end", "attemptId": .string(liveAttempt ?? "")]) }
+        refold(running: !endStream)
+        if !endStream { running = true } else { running = false }
+        publishTimeline()
+    }
+
+    func debugStream(_ frame: JSON) { applyStream(frame) }
     #endif
 
     private func refold(running: Bool) {
@@ -439,6 +476,19 @@ final class SessionModel {
         guard hasMoreHistory, !loadingOlder, let first = events.first?["seq"].int else { return }
         loadingOlder = true
         defer { loadingOlder = false }
+        #if DEBUG
+        if let page = debugOlderPages.first {
+            try? await Task.sleep(for: .milliseconds(150))
+            debugOlderPages.removeFirst()
+            let started = CACurrentMediaTime()
+            events.insert(contentsOf: page, at: 0)
+            hasMoreHistory = !debugOlderPages.isEmpty
+            refold(running: timeline.running)
+            publishTimeline()
+            FrameMeter.shared.note(String(format: "older page folded in %.0f ms (%d events now)", (CACurrentMediaTime() - started) * 1000, events.count))
+            return
+        }
+        #endif
         do {
             let reply = try await client.call("session/page", ["request": [
                 "address": ["kind": "session", "sessionId": .string(sessionId)],
@@ -528,14 +578,16 @@ final class SessionModel {
 
     // MARK: Actions
 
-    /// Send a message; while a turn runs it is queued (or steers it when `steer`).
-    /// Failures land in `error`; the composer sends through `prompt` instead.
+    /// Send a message for the user (继续, regenerating, a resend); while a turn runs it is
+    /// queued (or steers it when `steer`). Failures land in `error`; the composer sends
+    /// through `prompt` instead.
     func send(text: String, images: [(mediaType: String, data: String, name: String)] = [], steer: Bool = false) async {
         var content: [JSON] = images.map { ["type": "image", "mediaType": .string($0.mediaType), "data": .string($0.data), "name": .string($0.name)] }
         if !text.isEmpty { content.append(["type": "text", "text": .string(text)]) }
         guard !content.isEmpty else { return }
         do {
-            try await prompt(content: content, steer: steer, requestId: UUID().uuidString.lowercased())
+            let requestId = PromptRequest.id(chat: PromptRequest.chat(of: self, app: app), form: .app, origins: images.map { _ in .unknown })
+            try await prompt(content: content, steer: steer, requestId: requestId)
         } catch let error as EngineError where error.code == "session/writer-held" {
             app.showToast(String(localized: "当前会话已被占用，可能是其他正在运行的 DSH 导致的（如其他 dsh web、桌面端），请退出其他正在运行的 DSH 后重试。"), duration: 6)
         } catch {
@@ -584,7 +636,7 @@ final class SessionModel {
     /// 继续生成: a prompt with no content, which the Host records as a retry of that turn.
     func continueGeneration() async {
         do {
-            try await prompt(content: [], steer: false, requestId: UUID().uuidString.lowercased())
+            try await prompt(content: [], steer: false, requestId: PromptRequest.id(chat: PromptRequest.chat(of: self, app: app), form: .app))
         } catch {
             self.error = error.localizedDescription
         }
@@ -812,14 +864,18 @@ final class SessionModel {
         return Data(base64Encoded: base64)
     }
 
+    /// An attachment's bytes as stored. An animation this device sent is its original: the engine
+    /// keeps only a still.
+    func original(_ attachment: Attachment) async -> Data? {
+        if let attachmentId = attachment.attachmentId, let sent = SentAnimations.data(for: attachmentId) { return sent }
+        return await loadAttachment(attachment)
+    }
+
     /// A decoded attachment image; attachments are immutable, so each is read once per session.
     func image(_ attachment: Attachment) async -> UIImage? {
         guard let attachmentId = attachment.attachmentId else { return nil }
         if let hit = imageCache.object(forKey: attachmentId as NSString) { return hit }
-        // An animation this device sent plays from its original; the engine keeps only a still.
-        var data = SentAnimations.data(for: attachmentId)
-        if data == nil { data = await loadAttachment(attachment) }
-        guard let data,
+        guard let data = await original(attachment),
               let image = await Task.detached(priority: .userInitiated, operation: { AnimatedPicture.picture(data) }).value else { return nil }
         imageCache.setObject(image, forKey: attachmentId as NSString, cost: AnimatedPicture.cost(image))
         return image

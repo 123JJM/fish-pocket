@@ -38,7 +38,7 @@ static NSString *const kNoProviderMessage =
 /// loop that cannot end. So this one case gets a plain sentence in front, and the
 /// framework's text is still passed through behind it for whoever debugs it.
 static NSString *const kNotProvisionedPrefix =
-    @"Weather is not enabled for this build of the app yet: Apple's weather service refused to "
+    DSH_REFUSED("unavailable") @"Weather is not enabled for this build of the app yet: Apple's weather service refused to "
      "authenticate it. That is a setup step on the developer's side — nothing the user can switch "
      "on, and retrying will not help. Tell them weather is not available in this version. "
      "The system's own error was: ";

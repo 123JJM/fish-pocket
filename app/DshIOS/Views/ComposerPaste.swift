@@ -32,9 +32,9 @@ private struct ImagePasteModifier: ViewModifier {
                 ImagePaste.attach(to: view, accepts: { true }) { pasted in
                     switch pasted {
                     case .image(let data):
-                        if let refusal = composer.addImage(data: data) { app.showToast(refusal) }
-                    case .file(let copy): composer.addStagedFile(copy)
-                    case .longText(let text): composer.addLongText(text)
+                        if let refusal = composer.addImage(data: data, origin: .paste) { app.showToast(refusal) }
+                    case .file(let copy): composer.addStagedFile(copy, origin: .paste)
+                    case .longText(let text): composer.addLongText(text, origin: .paste)
                     case .failed: app.showToast(String(localized: "粘贴的文件读取失败"))
                     }
                 }

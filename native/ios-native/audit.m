@@ -34,7 +34,7 @@ static NSString *clipped(NSString *text) {
   return [[text substringToIndex:range.location] stringByAppendingString:@"…"];
 }
 
-void DshNativeAuditRecord(NSString *capability, NSString *op, NSString *callerClaim, NSString *summary) {
+static void record(NSString *capability, NSString *op, NSString *callerClaim, NSString *source, NSString *summary) {
   if (![capability isKindOfClass:NSString.class] || ![op isKindOfClass:NSString.class]) return;
 
   NSMutableDictionary *entry = [@{
@@ -44,6 +44,8 @@ void DshNativeAuditRecord(NSString *capability, NSString *op, NSString *callerCl
   } mutableCopy];
   NSString *caller = clipped(callerClaim);
   if (caller != nil) entry[@"caller"] = caller;
+  NSString *known = clipped(source);
+  if (known != nil) entry[@"source"] = known;
   NSString *note = clipped(summary);
   if (note != nil) entry[@"summary"] = note;
 
@@ -58,6 +60,14 @@ void DshNativeAuditRecord(NSString *capability, NSString *op, NSString *callerCl
     }
     [defaults setObject:entries forKey:kDefaultsKey];
   });
+}
+
+void DshNativeAuditRecord(NSString *capability, NSString *op, NSString *callerClaim, NSString *summary) {
+  record(capability, op, callerClaim, nil, summary);
+}
+
+void DshNativeAuditRecordFromApp(NSString *capability, NSString *op, NSString *source, NSString *summary) {
+  record(capability, op, nil, source, summary);
 }
 
 NSArray<NSDictionary<NSString *, id> *> *DshNativeAuditEntries(void) {

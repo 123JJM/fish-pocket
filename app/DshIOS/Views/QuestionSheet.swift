@@ -10,10 +10,19 @@ import SwiftUI
 struct PinnedActionsSheet<Content: View, Actions: View>: View {
     /// One of the sheet's fields has focus.
     var typing = false
+    /// What is behind stays usable. Off for a question that has to be answered first.
+    var behindUsable = true
     @ViewBuilder let content: () -> Content
     @ViewBuilder let actions: () -> Actions
     @State private var contentHeight: CGFloat = 240
     @State private var actionsHeight: CGFloat = 80
+    /// Where the card stands, and what the height detent adds below the height it is given (`SheetPlacement`).
+    @State private var placement = SheetPlacement()
+    /// iPadOS 17, where UIKit presents the card (`cardSheet`): the presentation settings below are not read there.
+    @Environment(\.cardSheetSizing) private var sizing
+
+    /// The content and the actions, which run down to the sheet's real edge.
+    private var height: CGFloat { contentHeight + actionsHeight - placement.bottomInset }
 
     var body: some View {
         ScrollView {
@@ -27,11 +36,123 @@ struct PinnedActionsSheet<Content: View, Actions: View>: View {
         }
         // Sized to the sheet's real edge; the actions carry their own margin above the home indicator.
         .ignoresSafeArea(typing ? .container : .all, edges: .bottom)
-        .presentationDetents([.height(contentHeight + actionsHeight)])
+        .overlay { if CardEdge.drawn { CardEdge(floats: placement.floats) } }
+        .background(SheetPlacementProbe { placement = $0 })
+        .background(KeyboardBehindDown())
+        .presentationDetents([.height(height)])
         .presentationCornerRadius(36)
         .presentationDragIndicator(.visible)
         .presentationBackground(Palette.background)
-        .presentationBackgroundInteraction(.enabled)
+        // Up to the card's own detent: plain `.enabled` still dims the page on iOS 17 and 18, and a tap there closes the card.
+        .presentationBackgroundInteraction(behindUsable ? .enabled(upThrough: .height(height)) : .disabled)
+        .onChange(of: CardSheetSize(height: height, behindUsable: behindUsable), initial: true) { _, size in sizing?.report(size) }
+    }
+}
+
+/// Where a card stands: on the bottom edge (any iPhone, an open iPhone Duo too, though both its
+/// size classes are regular; an iPad in a compact width), or floating as a form sheet in the
+/// middle of an iPad in a regular width and height.
+private struct SheetPlacement: Equatable {
+    var floats = false
+    /// What a height detent adds below the height it is given: the home indicator's safe area
+    /// under a sheet on the bottom edge, none under a form sheet.
+    var bottomInset: CGFloat = 0
+}
+
+/// Reads `SheetPlacement` from the window, which has no keyboard in its safe area: a keyboard
+/// going up or down moves the sheet, and with it the sheet's own safe area, a little at each frame.
+private struct SheetPlacementProbe: UIViewRepresentable {
+    let report: (SheetPlacement) -> Void
+
+    func makeUIView(context: Context) -> Probe { Probe(report: report) }
+    func updateUIView(_ probe: Probe, context: Context) { probe.report = report }
+
+    final class Probe: UIView {
+        var report: (SheetPlacement) -> Void
+        private var reported: SheetPlacement?
+
+        init(report: @escaping (SheetPlacement) -> Void) {
+            self.report = report
+            super.init(frame: .zero)
+            isUserInteractionEnabled = false
+        }
+
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            check()
+        }
+
+        /// The card is laid out anew when its window changes size (an iPad window narrowed to a compact width).
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            check()
+        }
+
+        private func check() {
+            guard let window else { return }
+            let traits = window.traitCollection
+            let floats = traits.userInterfaceIdiom == .pad && traits.horizontalSizeClass == .regular && traits.verticalSizeClass == .regular
+            let placement = SheetPlacement(floats: floats, bottomInset: floats ? 0 : window.safeAreaInsets.bottom)
+            guard placement != reported else { return }
+            reported = placement
+            // Not in the middle of SwiftUI's layout.
+            DispatchQueue.main.async { [report] in report(placement) }
+        }
+    }
+}
+
+/// The card's outline before iOS 26, as the floating controls of those systems have one
+/// (`floatingGlass`). The card wears the page's colour and leaves the page undimmed, and in dark
+/// mode its shadow is lost on the dark page: nothing told the card from the conversation under it.
+/// From iOS 26 the system's glass sheet has an edge of its own.
+private struct CardEdge: View {
+    /// A form sheet in the middle of an iPad: outlined all round. On the bottom edge only the top
+    /// shows, fading down the corners: the sides run along the screen's own.
+    let floats: Bool
+
+    static var drawn: Bool {
+        if #available(iOS 26, *) { false } else { true }
+    }
+
+    var body: some View {
+        let edge = RoundedRectangle(cornerRadius: 36, style: .continuous).strokeBorder(Palette.stroke)
+        Group {
+            if floats {
+                edge
+            } else {
+                edge.mask(alignment: .top) {
+                    LinearGradient(stops: [.init(color: .black, location: 0.2), .init(color: .clear, location: 1)], startPoint: .top, endPoint: .bottom)
+                        .frame(height: 56)
+                }
+            }
+        }
+        .ignoresSafeArea()
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+/// Takes down the keyboard of the page behind (the composer's) as the card comes up. The page
+/// stays usable behind the card, so nothing else takes it down, and it would cover the card's
+/// actions. Tapping the composer again brings it back over the card.
+private struct KeyboardBehindDown: UIViewRepresentable {
+    func makeUIView(context: Context) -> Probe { Probe() }
+    func updateUIView(_ probe: Probe, context: Context) {}
+
+    final class Probe: UIView {
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+        }
+
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            window?.endEditing(true)
+        }
     }
 }
 

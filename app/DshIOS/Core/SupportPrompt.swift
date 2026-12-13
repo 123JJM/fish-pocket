@@ -100,6 +100,9 @@ enum AppLinks {
         let prefix = language.hasPrefix("zh") ? "" : ["ja", "ko"].first { language.hasPrefix($0) } ?? "en"
         return site.appending(path: prefix.isEmpty ? "privacy/" : "\(prefix)/privacy/")
     }
+    /// The mainland edition's user agreement, on the website (Chinese only). 关于 and the Fish Pocket
+    /// page link it; subscriptions are still sold under Apple's licence agreement (`termsOfUse`).
+    static let userAgreement = site.appending(path: "terms/")
     /// The terms subscriptions are sold under: Apple's standard licence agreement (EULA).
     static let termsOfUse = URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!
     /// 探索 › 实物小店: the website's page of the goods (NFC cards and charms), and the stores they

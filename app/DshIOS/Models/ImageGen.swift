@@ -62,6 +62,17 @@ enum ImageGenProvider: String, CaseIterable, Identifiable {
     static let subscriptions: [ImageGenProvider] = [.chatgptSub, .grokSub, .googleSub]
     static let keyed: [ImageGenProvider] = [.google, .openai, .openaiCompat, .seedream, .dashscope, .xai, .zhipu]
 
+    /// What the mainland edition lists: the services in mainland China, and the two that reach only an
+    /// address the user gives (OpenAI compatible channels, the Fish Pocket one among them, and ComfyUI).
+    /// engine/test/edition.test.mjs checks each is still in the plugin, at a mainland address.
+    var inMainlandEdition: Bool { [.seedream, .dashscope, .zhipu, .openaiCompat, .comfyui].contains(self) }
+
+    /// What this edition's screens list, in the given order, with `current` kept: what the user set up
+    /// before still shows where it is in use, and still works.
+    static func offered(_ providers: [ImageGenProvider], keeping current: ImageGenProvider? = nil) -> [ImageGenProvider] {
+        Edition.isMainland ? providers.filter { $0.inMainlandEdition || $0 == current } : providers
+    }
+
     /// The credential its API key is kept under (the plugin's `CLOUD_CREDENTIAL_REFS`).
     var credentialRef: String? {
         switch self {

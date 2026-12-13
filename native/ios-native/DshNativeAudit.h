@@ -27,8 +27,14 @@
 /// and `op`.
 void DshNativeAuditRecord(NSString *capability, NSString *op, NSString *callerClaim, NSString *summary);
 
+/// Record a use the app itself knows the source of: a Mini App the user has open
+/// (MiniAppBridge.swift). `source` is the app's own account of who it was, so it
+/// is stored apart from `caller`, which is only ever a claim. `capability` may be
+/// one the table does not have (`camera`, the page's own camera feed).
+void DshNativeAuditRecordFromApp(NSString *capability, NSString *op, NSString *source, NSString *summary);
+
 /// The recorded calls, newest first. Each entry has `capability`, `op` and `at`
-/// (seconds since 1970), plus `caller` and `summary` when they are known.
+/// (seconds since 1970), plus `caller`, `source` and `summary` when they are known.
 NSArray<NSDictionary<NSString *, id> *> *DshNativeAuditEntries(void);
 
 /// Forget every recorded call.

@@ -8,11 +8,13 @@
 // what the Swift providers register against. Node-free like the rest of this list.
 #import "DshAlarmBridge.h"
 #import "DshWeatherBridge.h"
+#import "DshMusicBridge.h"
 // The browser's native half is Swift too: it is the workbench's WKWebView.
 #import "DshBrowserBridge.h"
 // And the voice call, for `end-call`.
 #import "DshCallBridge.h"
 #import "DshDeskPetBridge.h"
+#import "DshMiniAppBridge.h"
 // The engine's filesystem view (DshRoot), so the browser can turn the engine's paths into the app's
 // when it saves a download or uploads a file. Plain C, no Node.
 #import "root.h"

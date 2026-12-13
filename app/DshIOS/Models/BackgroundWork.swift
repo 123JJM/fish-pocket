@@ -94,7 +94,7 @@ extension AppModel {
     /// Something on the 活动 tab needs the engine to keep running while the app is away.
     var keepsAppAlive: Bool {
         sessions.values.contains(where: \.running) || !liveJobs.isEmpty || scheduleCatalog.contains(where: ScheduleRule.isArmed)
-            || !chatAppLinks.isEmpty
+            || !chatAppLinks.isEmpty || MiniAppBackground.shared.keepsAppAlive
     }
 
     /// Beside the 保持运行 switch while chat apps are connected: what the switch means for them.

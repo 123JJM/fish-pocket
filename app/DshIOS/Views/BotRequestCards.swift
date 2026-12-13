@@ -31,6 +31,10 @@ private struct SecretRequestCard: View {
         let name = request["name"].string ?? ""
         BotCard {
             Text("\(bot.name)需要密钥 \(name)").font(.subheadline.weight(.semibold))
+            // Asked while working in a group (0.4.7): the answer goes back to that group's work.
+            if let roomId = request["roomId"].string, let room = app.botTeam.room(roomId) {
+                Label("在群聊「\(app.botTeam.name(of: room))」里要的", systemImage: "person.3").font(.caption).foregroundStyle(Palette.secondary)
+            }
             if let purpose = request["purpose"].string, !purpose.isEmpty { Text(purpose).font(.footnote).foregroundStyle(Palette.secondary) }
             if request["kind"].string == "allow" && !replacing {
                 Text("这个密钥已经保存过，允许\(bot.name)使用吗？").font(.footnote)
@@ -74,10 +78,12 @@ private struct ConnectorRequestCard: View {
 
     var body: some View {
         let id = request["connectorId"].string ?? ""
+        let row = app.botTeam.connector(id) ?? .object(["id": .string(id), "name": .string(request["name"].string ?? id)])
+        let name = ConnectorBrand.name(row)
         BotCard {
             HStack(spacing: 10) {
-                ConnectorIcon(id: id, name: request["name"].string ?? id, size: 32)
-                Text("想连接 \(request["name"].string ?? id)").font(.subheadline.weight(.semibold))
+                ConnectorIcon(row: row, size: 32)
+                Text("想连接 \(name)").font(.subheadline.weight(.semibold))
             }
             if let purpose = request["purpose"].string, !purpose.isEmpty { Text(purpose).font(.footnote).foregroundStyle(Palette.secondary) }
             HStack(spacing: 8) {

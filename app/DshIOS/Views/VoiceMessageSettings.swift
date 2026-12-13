@@ -4,9 +4,14 @@ import SwiftUI
 /// may answer with a voice message (ordinary sessions and Bot chats apart) and the rule it follows
 /// for when one fits. They are read in the service and voice picked above, as replies are.
 struct VoiceMessageSections: View {
+    @Environment(AppModel.self) private var app
     @State private var settings = VoiceMessageSettings.shared
-    /// The rule as typed; saved after a pause and when leaving, not on every key.
+    /// The rule as typed; saved after a pause and when leaving, not on every key. In the mainland
+    /// edition a rule of the user's own is checked first (`NameCheck`), so it waits for 保存.
     @State private var draft = VoiceMessageSettings.shared.guidance
+    @State private var checking = false
+    /// The service said the rule typed cannot be used.
+    @State private var refused = false
 
     var body: some View {
         Section {
@@ -26,6 +31,9 @@ struct VoiceMessageSections: View {
             TextEditor(text: $draft)
                 .frame(minHeight: 140)
                 .font(.body)
+            if Edition.isMainland, draft != settings.guidance {
+                Button("保存") { saveChecked() }.disabled(checking)
+            }
             if draft != VoiceMessageSettings.defaultGuidance {
                 Button("恢复默认") {
                     Haptics.tap()
@@ -36,14 +44,36 @@ struct VoiceMessageSections: View {
         } header: {
             Text("什么时候发")
         } footer: {
-            Text("这段话会告诉 AI 什么时候适合发语音，可以按你的习惯改。语音里怎么说（口语、简短、不念代码和链接）由 App 固定告诉它，不用写在这里。")
+            VStack(alignment: .leading, spacing: 4) {
+                if refused { Text(NameCheck.Kind.voiceRule.refusalText).foregroundStyle(Palette.removed) }
+                Text("这段话会告诉 AI 什么时候适合发语音，可以按你的习惯改。语音里怎么说（口语、简短、不念代码和链接）由 App 固定告诉它，不用写在这里。")
+            }
         }
         .groupedRow()
+        .onChange(of: draft) { refused = false }
         .task(id: draft) {
+            guard !Edition.isMainland else { return }
             try? await Task.sleep(for: .seconds(1))
             guard !Task.isCancelled else { return }
             settings.setGuidance(draft)
         }
-        .onDisappear { settings.setGuidance(draft) }
+        .onDisappear { if !Edition.isMainland { settings.setGuidance(draft) } }
+    }
+
+    /// 保存 in the mainland edition: checked first, signed in first.
+    private func saveChecked() {
+        let text = draft
+        checking = true
+        Task {
+            defer { checking = false }
+            guard let turnedDown = await NameCheck.review([(.voiceRule, text)], scene: .voiceMessageRule, app: app) else { return }
+            guard turnedDown.isEmpty else {
+                refused = true
+                Haptics.warning()
+                return
+            }
+            settings.setGuidance(text)
+            Haptics.success()
+        }
     }
 }

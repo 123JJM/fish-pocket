@@ -81,13 +81,7 @@ final class VoiceMessageSync {
 
     private func payload(_ app: AppModel) async -> [String: JSON] {
         let settings = VoiceMessageSettings.shared
-        let team = app.botTeam
-        var bots = Set<String>()
-        var groups = Set<String>()
-        for bot in team.bots { bots.insert(bot.sessionId); bots.formUnion(bot.parts) }
-        for room in team.rooms { groups.insert(room.sessionId); groups.formUnion(room.sessions) }
-        bots.remove("")
-        groups.remove("")
+        let (bots, groups) = app.botTeam.chatSessions
         let ready = await SynthesisVoice.available()
         return [
             "allowSessions": .bool(settings.allowSessions),
@@ -96,6 +90,9 @@ final class VoiceMessageSync {
             "guidance": .string(settings.guidance),
             "bots": .array(bots.sorted().map(JSON.string)),
             "groups": .array(groups.sorted().map(JSON.string)),
+            // The engine asks DS Bot for each Bot's current part by these, so a part the
+            // lists above do not have yet is already a Bot chat on its first request.
+            "botIds": .array(app.botTeam.bots.map(\.id).filter { !$0.isEmpty }.sorted().map(JSON.string)),
         ]
     }
 }
@@ -104,7 +101,7 @@ final class VoiceMessageSync {
 /// when it fails, the speech fails, rather than another service reading it in a voice that does
 /// not match the rest.
 enum SynthesisVoice: Equatable {
-    case volcengine(VolcCredential?, voice: String)
+    case volcengine(VolcCredential?, voice: CallVoice)
     case deepseek(DeepSeekSpeech.Voice)
 
     /// What replies are read in: the service picked in 模型设置 → 朗读 (never switched on the user's
@@ -114,7 +111,7 @@ enum SynthesisVoice: Equatable {
     @MainActor
     static func reading(for owner: VoiceOwner?) -> SynthesisVoice {
         switch VoicePreferences.shared.readingSource {
-        case .volcengine: .volcengine(VolcSpeech.shared.credential, voice: VoiceChoices.shared.callVoice(for: owner).id)
+        case .volcengine: .volcengine(VolcSpeech.shared.credential, voice: VoiceChoices.shared.callVoice(for: owner))
         case .deepseek: .deepseek(VoiceChoices.shared.readingVoice(for: owner))
         }
     }
@@ -136,7 +133,8 @@ enum SynthesisVoice: Equatable {
     /// Names the voice in the cache key, so a new voice reads old messages anew.
     var tag: String {
         switch self {
-        case .volcengine(_, let voice): "volc:\(voice)"
+        // An added voice by its resource too: the same id on another is another voice.
+        case .volcengine(_, let voice): voice.custom ? "volc:\(voice.resource):\(voice.id)" : "volc:\(voice.id)"
         case .deepseek(let voice): "deepseek:\(voice.rawValue)"
         }
     }
@@ -152,7 +150,7 @@ enum SynthesisVoice: Equatable {
                     continuation.finish(throwing: CallError.noKey)
                     return
                 }
-                let synthesizer = CallSynthesizer(credential: credential, voice: voice)
+                let synthesizer = CallSynthesizer.make(credential: credential, voice: voice)
                 let heard = FirstOnce()
                 synthesizer.onEvent = { event in
                     switch event {
@@ -418,7 +416,7 @@ enum VoiceMessageError: LocalizedError {
 
     var errorDescription: String? {
         switch self {
-        case .noVoice: String(localized: "还没有可用的语音合成，到「探索 → 模型设置 → 朗读和语音消息」（iOS 17 的 iPad 上在侧边栏）看看怎么设置")
+        case .noVoice: String(localized: "还没有可用的语音合成，到「探索 → 模型设置 → 朗读和语音消息」看看怎么设置")
         case .empty: String(localized: "没有合成出声音")
         }
     }

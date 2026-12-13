@@ -31,6 +31,9 @@ actor MiniAppPublisher {
         running[app.id] = task
         let built = await task.value
         running[app.id] = nil
+        // A running background script starts over on the new copy.
+        let id = app.id
+        await MainActor.run { MiniAppBackground.shared.republished(id) }
         return built
     }
 

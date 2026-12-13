@@ -33,9 +33,15 @@
 // (five minutes after a failed read) or the runtime key changed, and before a
 // request names a model it does not know; a new listing tells the app through
 // `llm/models-updated`. A failed read keeps the models it has.
+//
+// Each chat request also says, in the `x-fish-input` header, which pieces of
+// its newest messages the user sent and in what form (input-marks.mjs). The
+// messages themselves stay as they are.
+import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as PiAi from '@deepseek-ai/dsh-llm-pi-ai';
+import { INPUT_HEADER, InputNotes, inputMarks } from './input-marks.mjs';
 
 export const name = 'fish-pocket';
 export const inject = ['llm'];
@@ -169,14 +175,18 @@ export function modelsFromListing(body) {
 /**
  * The part of `ctx` pi-ai's `apply` may use here: the route's adapter goes to the
  * real LLM registry (through `wrap`), credentials and request hooks are read as
- * usual, and the things that belong to the `llm-pi-ai` entry are dropped.
+ * usual (the request's headers then pass through `headers`), and the things that
+ * belong to the `llm-pi-ai` entry are dropped.
  */
-function routeOnly(ctx, wrap) {
+function routeOnly(ctx, wrap, headers) {
   return {
     fiber: ctx.fiber,
     logger: ctx.logger,
     get: (service) => ctx.get(service),
-    waterfall: (...args) => ctx.waterfall(...args),
+    waterfall: (event, ...args) => {
+      const result = ctx.waterfall(event, ...args);
+      return event === 'llm-pi-ai/request-headers' ? headers(result) : result;
+    },
     inject() {},
     on: () => () => {},
     llm: {
@@ -256,6 +266,27 @@ export function apply(ctx) {
     }
   })().finally(() => { reading = undefined; });
 
+  // What the user sent, as their messages reach an agent; and the marks of the
+  // request being made, for its headers (pi-ai prepares them inside the stream).
+  const notes = new InputNotes();
+  ctx.on('agent/inbox/inserted', ({ message }) => notes.note(message));
+  const marking = new AsyncLocalStorage();
+  const marksOf = (options) => {
+    try {
+      const compat = models.find((entry) => entry.id === options?.model)?.compat ?? DEEPSEEK_COMPAT;
+      return JSON.stringify(inputMarks(options?.messages ?? [], notes, compat));
+    } catch (error) {
+      ctx.logger.warn(`fish-pocket: could not mark the request (${error?.message ?? error})`);
+      return undefined;
+    }
+  };
+  const marked = (options, stream) => withStore(marking, marksOf(options), stream);
+  const headers = (result) => {
+    const marks = marking.getStore();
+    if (marks !== undefined) result.set(INPUT_HEADER, marks);
+    return result;
+  };
+
   const wrap = (adapter) => new Proxy(adapter, {
     get(target, property) {
       if (property === 'listModels') {
@@ -271,13 +302,31 @@ export function apply(ctx) {
           if (!models.some((entry) => entry.id === model) && Date.now() - readAt >= LISTING_UNKNOWN_MODEL_MS) {
             await readListing(true);
           }
-          return target.prepareCall(provider, model, ...rest);
+          const prepared = await target.prepareCall(provider, model, ...rest);
+          return { ...prepared, stream: (options) => marked(options, prepared.stream(options)) };
         };
       }
+      if (property === 'stream') return (options) => marked(options, target.stream(options));
       const value = Reflect.get(target, property, target);
       return typeof value === 'function' ? value.bind(target) : value;
     },
   });
 
-  PiAi.apply(routeOnly(ctx, wrap), { providers: { get: () => providers } });
+  PiAi.apply(routeOnly(ctx, wrap, headers), { providers: { get: () => providers } });
+}
+
+/** `stream`, each step of it run with `store` in `storage` (nothing when there is none). */
+function withStore(storage, store, stream) {
+  if (store === undefined) return stream;
+  return {
+    [Symbol.asyncIterator]() {
+      const iterator = storage.run(store, () => stream[Symbol.asyncIterator]());
+      return {
+        next: (...args) => storage.run(store, () => iterator.next(...args)),
+        return: (value) => storage.run(store, () => (iterator.return ? iterator.return(value) : Promise.resolve({ done: true, value }))),
+        throw: (error) => storage.run(store, () => (iterator.throw ? iterator.throw(error) : Promise.reject(error))),
+        [Symbol.asyncIterator]() { return this; },
+      };
+    },
+  };
 }

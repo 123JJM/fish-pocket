@@ -52,6 +52,8 @@ struct DraftAttachment: Identifiable {
     var upload: Upload?
     /// What the Host stored for it, from the reply to its upload: the block its message will carry.
     var stored: Attachment?
+    /// Where it came from, for the prompt's request id (`PromptRequest`).
+    var origin: PromptRequest.Origin = .unknown
 
     var isImage: Bool { if case .image = kind { true } else { false } }
 
@@ -191,7 +193,14 @@ final class ComposerModel {
     @ObservationIgnored let sessionId: String
     @ObservationIgnored let app: AppModel
 
-    var text: String { didSet { if text != oldValue { persistDraft() } } }
+    var text: String {
+        didSet {
+            if text != oldValue { persistDraft() }
+            if text.isEmpty { spoken = false }
+        }
+    }
+    /// Words spoken to the composer (按住说话) are in the draft: its prompt goes as `voice`.
+    @ObservationIgnored var spoken = false
     private(set) var kuroCatStroke = KuroCatStroke()
     private(set) var deskPetInputRevision = 0
 
@@ -228,6 +237,10 @@ final class ComposerModel {
     /// the text (`MessageQuotes.compose`) and kept with the draft (C-92).
     private(set) var quotes: [String] = [] { didSet { if quotes != oldValue { persistDraft() } } }
     private(set) var attachments: [DraftAttachment] = []
+    /// The library photo each attachment picked there came from (its asset identifier), so the ＋
+    /// tray's photo row shows it ticked while it is in the draft (`RecentPhotos`). Not kept with
+    /// the draft.
+    @ObservationIgnored var libraryAssets: [UUID: String] = [:]
     private(set) var pending: [PendingSubmission] = []
     /// Request ids of the messages shown as bubbles before the Host had them (`showsBubble`):
     /// their durable messages keep those rows (`SessionModel.rowId`).
@@ -502,23 +515,28 @@ final class ComposerModel {
         sendMessage(text, quotes: quotes, steer: steer, running: running)
     }
 
-    /// Send a written question at once (询问 AI). Whatever the reader had typed or attached in
-    /// this conversation stays in the input; a refused question comes back there to send again.
-    func send(prompt: String) {
-        let draft = text, kept = attachments
+    /// Send a written question at once (询问 AI, a shortcut's prompt, words said on a call: `form`).
+    /// Whatever the reader had typed or attached in this conversation stays in the input; a refused
+    /// question comes back there to send again.
+    func send(prompt: String, form: PromptRequest.Form = .app) {
+        let draft = text, kept = attachments, keptSpoken = spoken
         attachments = []
-        sendMessage(prompt, quotes: [], steer: false, running: session?.running ?? false)
+        sendMessage(prompt, quotes: [], steer: false, running: session?.running ?? false, form: form)
         text = draft
         attachments = kept
+        spoken = keptSpoken
     }
 
     /// Quotes keep their own place in the draft and join the text only here, the way the web
     /// serializes its quote nodes: what the echo shows is what the engine receives.
-    private func sendMessage(_ draft: String, quotes sentQuotes: [String], steer: Bool, running: Bool) {
+    private func sendMessage(_ draft: String, quotes sentQuotes: [String], steer: Bool, running: Bool, form: PromptRequest.Form? = nil) {
         let trimmed = MessageQuotes.compose(quotes: sentQuotes, text: expandMentions(draft))
         let shown = MessageQuotes.compose(quotes: sentQuotes, text: draft)
+        // Words of hurting oneself or of a scam bring up the help lines (Bots and calls).
+        Wellbeing.shared.heard(draft, in: sessionId, app: app)
         let sent = attachments
-        let requestId = UUID().uuidString.lowercased()
+        let requestId = PromptRequest.id(chat: PromptRequest.chat(of: session, app: app), form: form ?? (spoken ? .voice : .typed), origins: sent.map(\.origin))
+        spoken = false
         let stored = sent.compactMap(\.stored)
         let submission = PendingSubmission(
             id: requestId, text: shown, attachments: sent.map(\.name),
@@ -547,6 +565,7 @@ final class ComposerModel {
         // Written only when there is something to clear: an attachment is not comparable, so even an
         // empty list written over an empty one redraws everything that reads it.
         if !attachments.isEmpty { attachments = [] }
+        libraryAssets = [:]
         if !sentQuotes.isEmpty { quotes = [] }
         Task {
             do {
@@ -815,9 +834,9 @@ final class ComposerModel {
 
     /// Add a captured image, which has no file bytes of its own: encoded once as JPEG, then added as bytes.
     @discardableResult
-    func addImage(_ image: UIImage, name: String? = nil) -> String? {
+    func addImage(_ image: UIImage, name: String? = nil, origin: PromptRequest.Origin = .unknown) -> String? {
         guard let data = image.jpegData(compressionQuality: 0.9) else { return String(localized: "仅支持 PNG、JPG、WebP、GIF 格式的图片") }
-        return addImage(data: data, name: name)
+        return addImage(data: data, name: name, origin: origin)
     }
 
     /// Add a picked image by its file bytes: sent as they are when the session accepts them,
@@ -826,7 +845,7 @@ final class ComposerModel {
     /// and stores it (the web's `uploadImage`); what stays in memory is the preview.
     /// Returns the refusal to show, if any.
     @discardableResult
-    func addImage(data: Data, name: String? = nil) -> String? {
+    func addImage(data: Data, name: String? = nil, origin: PromptRequest.Origin = .unknown) -> String? {
         let limits = imageLimits
         let images = attachments.filter(\.isImage)
         if images.count + 1 > limits.maxImagesPerMessage {
@@ -852,7 +871,7 @@ final class ComposerModel {
         // continuation's images travel with the prompt.
         let uploads = session?.subagentAddress == nil
         let attachment = DraftAttachment(name: image.name, bytes: image.data.count, kind: .image(mediaType: image.mediaType, file: file, preview: preview),
-                                         upload: uploads ? .uploading(loaded: 0, total: Int64(image.data.count)) : nil)
+                                         upload: uploads ? .uploading(loaded: 0, total: Int64(image.data.count)) : nil, origin: origin)
         attachments.append(attachment)
         if uploads { enqueueUpload(attachment.id) }
         return nil
@@ -861,19 +880,19 @@ final class ComposerModel {
     var remainingImageSlots: Int { max(0, imageLimits.maxImagesPerMessage - attachments.filter(\.isImage).count) }
 
     /// Files from the Files app: images join as images, everything else uploads now.
-    func addFiles(_ urls: [URL]) {
+    func addFiles(_ urls: [URL], origin: PromptRequest.Origin) {
         var refusal: String?
         for url in urls {
             let scoped = url.startAccessingSecurityScopedResource()
             defer { if scoped { url.stopAccessingSecurityScopedResource() } }
             let type = UTType(filenameExtension: url.pathExtension)
             if type?.conforms(to: .image) == true, let data = try? Data(contentsOf: url), DraftImage.isImage(data) {
-                if let reason = addImage(data: data, name: url.lastPathComponent) { refusal = reason }
+                if let reason = addImage(data: data, name: url.lastPathComponent, origin: origin) { refusal = reason }
                 continue
             }
             // A private copy: the security-scoped URL may not outlive the picker, and retries reread it.
             do {
-                addStagedFile(try PickedMovie.stage(url))
+                addStagedFile(try PickedMovie.stage(url), origin: origin)
             } catch {
                 refusal = error.localizedDescription
             }
@@ -882,9 +901,9 @@ final class ComposerModel {
     }
 
     /// Text over `longTextLimit` (a paste, a share), as a text file that uploads like any other.
-    func addLongText(_ text: String) {
+    func addLongText(_ text: String, origin: PromptRequest.Origin = .unknown) {
         do {
-            addStagedFile(try PickedMovie.stage(Data(text.utf8), name: String(localized: "粘贴的文本") + ".txt"))
+            addStagedFile(try PickedMovie.stage(Data(text.utf8), name: String(localized: "粘贴的文本") + ".txt"), origin: origin)
         } catch {
             app.showToast(error.localizedDescription)
         }
@@ -893,9 +912,9 @@ final class ComposerModel {
     /// A file already copied into its own `uploads/` folder (`PickedMovie.stage`): it uploads
     /// now and joins as a plain file, the way the web sends a video (the engine keeps the bytes;
     /// nothing reads the frames).
-    func addStagedFile(_ copy: URL) {
+    func addStagedFile(_ copy: URL, origin: PromptRequest.Origin = .unknown) {
         let bytes = (try? copy.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0
-        let attachment = DraftAttachment(name: copy.lastPathComponent, bytes: bytes, kind: .file(url: copy), upload: .uploading(loaded: 0, total: Int64(bytes)))
+        let attachment = DraftAttachment(name: copy.lastPathComponent, bytes: bytes, kind: .file(url: copy), upload: .uploading(loaded: 0, total: Int64(bytes)), origin: origin)
         attachments.append(attachment)
         enqueueUpload(attachment.id)
     }
@@ -904,8 +923,8 @@ final class ComposerModel {
     /// got (a large or iCloud video can take a while), and turns into the file's card, which
     /// starts uploading, when the library hands the file over. `load` reports the library's
     /// progress as soon as the read starts.
-    func readMovie(_ load: @escaping @MainActor (_ started: (Progress) -> Void) async throws -> URL) {
-        let placeholder = DraftAttachment(name: String(localized: "视频"), bytes: 0, kind: .reading, upload: .reading(fraction: nil))
+    func readMovie(origin: PromptRequest.Origin = .library, _ load: @escaping @MainActor (_ started: (Progress) -> Void) async throws -> URL) {
+        let placeholder = DraftAttachment(name: String(localized: "视频"), bytes: 0, kind: .reading, upload: .reading(fraction: nil), origin: origin)
         attachments.append(placeholder)
         let id = placeholder.id
         Task {
@@ -952,6 +971,87 @@ final class ComposerModel {
         uploadQueue.removeAll { $0 == id }
         attachments.first { $0.id == id }?.removeCopy()
         attachments.removeAll { $0.id == id }
+        libraryAssets[id] = nil
+    }
+
+    // MARK: A draft sent from another conversation (`ChatWorkspace`)
+
+    /// A draft on its way to the conversation that sends it: the words, quotes and attachments
+    /// (their private copies: an upload only counts in the conversation that took it, so each goes
+    /// up again there), how it was written, and the model it was to go with.
+    final class CarriedDraft: Equatable {
+        let text: String
+        let quotes: [String]
+        let attachments: [DraftAttachment]
+        let spoken: Bool
+        let model: (provider: String, model: String, effort: String?)?
+
+        init(text: String, quotes: [String], attachments: [DraftAttachment], spoken: Bool, model: (provider: String, model: String, effort: String?)?) {
+            self.text = text
+            self.quotes = quotes
+            self.attachments = attachments
+            self.spoken = spoken
+            self.model = model
+        }
+
+        static func == (lhs: CarriedDraft, rhs: CarriedDraft) -> Bool { lhs === rhs }
+
+        /// It went nowhere: its copies go.
+        func discard() { for attachment in attachments { attachment.removeCopy() } }
+    }
+
+    /// The draft, taken out of this input to be sent from another conversation; nil when there is
+    /// nothing to send or a video is still being read (said, as sending here says it).
+    func carryOut(model: (provider: String, model: String, effort: String?)?) -> CarriedDraft? {
+        guard !executing, !isEmpty else { return nil }
+        if attachments.contains(where: { if case .reading = $0.kind { true } else { false } }) {
+            app.showToast(String(localized: "视频还在读取，请稍候再发送"))
+            return nil
+        }
+        // Uploads here are of no use there: stopped, the copies kept for the next one.
+        for attachment in attachments {
+            uploadTasks[attachment.id]?.cancel()
+            uploadTasks[attachment.id] = nil
+        }
+        uploadQueue.removeAll()
+        let draft = CarriedDraft(text: text, quotes: quotes, attachments: attachments, spoken: spoken, model: model)
+        text = ""
+        quotes = []
+        attachments = []
+        libraryAssets = [:]
+        return draft
+    }
+
+    /// A draft carried here (`carryOut`): in the input, its attachments uploading again, and sent as
+    /// soon as they are up. One that fails to upload stays with its reason, to send again by hand.
+    func adopt(_ draft: CarriedDraft) {
+        text = draft.text
+        quotes = draft.quotes
+        spoken = draft.spoken
+        for var attachment in draft.attachments {
+            attachment.stored = nil
+            if attachment.upload != nil { attachment.upload = .uploading(loaded: 0, total: Int64(attachment.bytes)) }
+            attachments.append(attachment)
+            if attachment.upload != nil { enqueueUpload(attachment.id) }
+        }
+        sendsWhenReady = true
+        sendIfReady()
+    }
+
+    /// A carried draft waits for its uploads (`adopt`).
+    @ObservationIgnored private var sendsWhenReady = false
+
+    private func sendIfReady() {
+        guard sendsWhenReady else { return }
+        if attachments.contains(where: { if case .failed = $0.upload { true } else { false } }) {
+            sendsWhenReady = false
+            app.showToast(String(localized: "文件尚未上传成功，请重新添加后再试"))
+            return
+        }
+        guard !uploadsPending else { return }
+        sendsWhenReady = false
+        guard !isEmpty else { return }
+        sendMessage(text, quotes: quotes, steer: false, running: session?.running ?? false)
     }
 
     func retryUpload(_ id: UUID) {
@@ -1001,6 +1101,7 @@ final class ComposerModel {
                 uploadTasks[id] = nil
                 activeUploads -= 1
                 pumpUploads()
+                sendIfReady()
             }
         }
     }

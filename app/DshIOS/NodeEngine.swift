@@ -6,6 +6,16 @@ import NodeMobile
 /// Node can be started only once per process, so this is a singleton for the
 /// app's lifetime; engine restarts happen inside it and show up here as a new
 /// `generation`, which tells the web view to reload.
+/// Debug builds: each step of a launch and of an engine restart, as `[launch]` lines on the
+/// console (`devicectl device process launch --console`), to follow on a device.
+enum LaunchTrace {
+    static func log(_ text: @autoclosure () -> String) {
+        #if DEBUG
+        print("[launch] \(text())")
+        #endif
+    }
+}
+
 @MainActor
 final class NodeEngine: ObservableObject {
     enum Phase: Equatable {
@@ -57,10 +67,13 @@ final class NodeEngine: ObservableObject {
     @discardableResult
     func requestRecovery(_ action: RecoveryAction) -> String {
         let id = UUID().uuidString
-        var body: [String: String] = ["id": id, "action": action.name]
+        var body: [String: Any] = ["id": id, "action": action.name]
         if case .edit(let path, let text) = action {
             body["path"] = path
             body["text"] = text
+        }
+        if case .quarantineSessions(let paths) = action {
+            body["paths"] = paths
         }
         if let data = try? JSONSerialization.data(withJSONObject: body) {
             try? data.write(to: Self.recoveryRequest, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
@@ -95,12 +108,15 @@ final class NodeEngine: ObservableObject {
         // 同样要在引擎起来之前登记。
         AlarmProvider.install()
         WeatherProvider.install()
+        MusicCatalogProvider.install()
         // 浏览器能力驱动的是工作台里那个 WKWebView，也在 Swift 侧。
         BrowserAgent.install()
         // 通话里的 `end-call`：挂断的是 Swift 侧的 VoiceCall。
         CallHangUpProvider.install()
         // `desk-pet`：桌宠在 Swift 侧（DeskPetLibrary），检查皮肤也要用画它的那个渲染页。
         DeskPetAgent.install()
+        // `mini-app`：固定到 Tab 栏的那个 Mini App 由 App 记着（MiniAppPin）。
+        MiniAppPinAgent.install()
         guard EnginePaths.install() else {
             phase = .exited(-1)
             return
@@ -151,7 +167,19 @@ final class NodeEngine: ObservableObject {
             if stateModified != stateSeen {
                 stateSeen = stateModified
                 let state = (try? Data(contentsOf: Self.recoveryStateFile)).flatMap { try? RecoveryState.decoder.decode(RecoveryState.self, from: $0) }
-                if state != recovery { recovery = state }
+                if state != recovery {
+                    LaunchTrace.log("engine state \(state.map { "\($0.state.rawValue) thirdParty=\($0.thirdPartyStarting == true) relaunch=\($0.relaunch == true) pluginRestart=\($0.pluginRestart == true)" } ?? "none")")
+                    recovery = state
+                }
+                // A restart that is still part of the launch (the built-in plugins switched on
+                // once the engine was up): the launch screen, not a page that loses its engine
+                // and says so. Any other restart keeps the page, which reconnects.
+                if state?.relaunch == true, case .running = phase {
+                    LaunchTrace.log("restart for start-up: back to the launch screen")
+                    phase = .starting
+                    startedAt = Date()
+                    stalled = false
+                }
             }
             let modified = (try? FileManager.default.attributesOfItem(atPath: file.path))?[.modificationDate] as? Date
             if let modified, modified != seen,
@@ -159,6 +187,7 @@ final class NodeEngine: ObservableObject {
                let url = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)) {
                 seen = modified
                 generation += 1
+                LaunchTrace.log("engine up, generation \(generation)")
                 phase = .running(url, generation: generation)
                 runningSince = Date()
                 stalled = false
@@ -226,6 +255,9 @@ enum RecoveryAction: Equatable {
     case edit(path: String, text: String)
     /// Only start the engine again.
     case restart
+    /// Move aside the session folders that keep every session from listing (`RecoveryState.misplacedSessions`),
+    /// as the user agreed; the engine then starts again.
+    case quarantineSessions(paths: [String])
 
     var name: String {
         switch self {
@@ -234,6 +266,7 @@ enum RecoveryAction: Equatable {
         case .reset: "reset"
         case .edit: "edit"
         case .restart: "restart"
+        case .quarantineSessions: "quarantine-sessions"
         }
     }
 }
@@ -257,6 +290,8 @@ struct RecoveryState: Decodable, Equatable {
         let checkpoint: Date?
         /// Where what was replaced went, as `~/…`.
         let backup: String?
+        /// The session folders moved aside (quarantine-sessions), as `~/…`.
+        let sessions: [String]?
     }
 
     struct Change: Decodable, Equatable, Hashable {
@@ -275,10 +310,20 @@ struct RecoveryState: Decodable, Equatable {
     /// While starting: the engine is up and only third-party plugins are still loading
     /// (engine/plugins/ios-host/startup.mjs). Absent from an engine that predates it.
     let thirdPartyStarting: Bool?
+    /// Starting again for start-up's own plugin changes (engine/plugins/ios-host): the
+    /// launch is not over, so its screen comes back. Absent from an engine that predates it.
+    let relaunch: Bool?
+    /// Starting again for plugin changes, not lost: the page says so while it waits.
+    /// Absent from an engine that predates it.
+    let pluginRestart: Bool?
     let action: Action?
     let checkpoint: Checkpoint?
     /// The settings files, relative to `~/.dsh`.
     let files: [String]
+    /// Session folders whose log names another session, as `~/…`: they keep every session
+    /// from listing, and the user is asked before they are moved (MisplacedSessionsSheet).
+    /// Absent from an engine that predates it.
+    let misplacedSessions: [String]?
 
     static let decoder: JSONDecoder = {
         let decoder = JSONDecoder()

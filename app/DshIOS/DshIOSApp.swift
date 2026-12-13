@@ -9,6 +9,7 @@ struct DshIOSApp: App {
     @Environment(\.scenePhase) private var scenePhase
 
     init() {
+        UIAlertController.useInk()
         WhatsNew.noteLaunch()
         // Siri, Shortcuts and the Control Center button: the window in front follows the link.
         DshIntentBridge.open = { LinkInbox.shared.request = LinkRequest(link: $0) }
@@ -17,6 +18,10 @@ struct DshIOSApp: App {
         WatchLink.shared.activate()
         // 我的应用: the compiler is ready before the first app opens.
         MiniAppCompiler.shared.warmUp()
+        // 正在播放: what an agent or a Mini App put on in the Music app.
+        NowPlaying.shared.start()
+        // Mini Apps' background scripts that ran before go on.
+        MiniAppBackground.shared.resume()
     }
 
     var body: some Scene {
@@ -24,7 +29,9 @@ struct DshIOSApp: App {
             RootView(session: window?.session)
                 .environmentObject(engine)
                 .toggleStyle(.appSwitch)
-                .onAppear { engine.start() }
+                // The mainland edition starts nothing that goes online before the user agrees to
+                // its agreements (`PrivacyConsent`); `RootView` starts the engine then.
+                .onAppear { if !PrivacyConsent.shared.needed { engine.start() } }
         }
         .commands { ShellCommands() }
         .onChange(of: scenePhase) { _, phase in
@@ -36,6 +43,7 @@ struct DshIOSApp: App {
             LiveActivityController.shared.scenePhaseChanged(to: phase)
             WatchLink.shared.scenePhaseChanged(to: phase)
             PhoneRecorder.shared.scenePhaseChanged(to: phase)
+            Wellbeing.shared.scene(active: phase == .active)
         }
     }
 }
@@ -43,6 +51,9 @@ struct DshIOSApp: App {
 /// A `fishpocket://` (or old `dsh://`) link a window received; the token tells a repeat of the same link apart.
 struct LinkRequest: Equatable {
     let link: DshLink
+    /// Files for the composer a `new` link opens, from inside the app (a link from outside has none):
+    /// a chat that hands the user's request over to Agent mode (`AgentHandoffCard`).
+    var files: SharedFiles? = nil
     let token = UUID()
 }
 
@@ -87,14 +98,16 @@ struct RootView: View {
     /// The session this window opened on.
     let session: String?
     @EnvironmentObject private var engine: NodeEngine
-    @Environment(\.scenePhase) private var scenePhase
     @AppStorage(ThemePreference.key) private var themePreference = ThemePreference.system
     /// A `fishpocket://` link, held here because a widget can launch the app: the main view
     /// is not up until the engine is, and follows it then.
     @State private var link: LinkRequest?
     @State private var petFile: URL?
+    /// A link that came before the agreements were agreed to: followed once they are.
+    @State private var held: LinkRequest?
     private let connection = EngineConnection.shared
     private let inbox = LinkInbox.shared
+    private let consent = PrivacyConsent.shared
 
     var body: some View {
         content
@@ -113,10 +126,17 @@ struct RootView: View {
                 inbox.request = nil
                 follow(request)
             }
-            // A widget or Shortcuts may offer an app the agent made since the list was last written.
-            .onChange(of: scenePhase) { _, phase in
-                if phase == .background { MiniAppStore.shared.refresh() }
+            .onChange(of: consent.needed) { _, needed in
+                guard !needed else { return }
+                engine.start()
+                if let request = held {
+                    held = nil
+                    follow(request)
+                }
             }
+            // The Mini Apps, read once for the widget and Shortcuts as much as for the pages; an
+            // agent's turn ending reads them again (AppModel.reportRunning).
+            .task { MiniAppStore.shared.loadIfNeeded() }
             // A `fishpocket://` link, or an old `dsh://` one, goes to a window that is already open. Any
             // window may also take a plain launch: unless one allows it, iPadOS opens another window on
             // every tap of the app's icon. `preferring` stays narrow, so `openWindow` still gets its new window.
@@ -126,6 +146,10 @@ struct RootView: View {
     /// An app of 我的应用 opens at once, over whatever is up: it needs no engine. The rest
     /// waits for the main view.
     private func follow(_ request: LinkRequest) {
+        if consent.needed {
+            held = request
+            return
+        }
         if case .app(let id) = request.link {
             MiniAppPresenter.open(id)
         } else {
@@ -135,6 +159,15 @@ struct RootView: View {
 
     @ViewBuilder
     private var content: some View {
+        if consent.needed {
+            PrivacyConsentView()
+        } else {
+            engineContent
+        }
+    }
+
+    @ViewBuilder
+    private var engineContent: some View {
         switch engine.phase {
         case .starting:
             // Long enough and it is not slow, it is stuck: say so and hand over the log.
@@ -183,7 +216,7 @@ struct RootView: View {
 private struct UnsupportedDevice: View {
     var body: some View {
         VStack(spacing: 20) {
-            Image("LaunchMark").accessibilityHidden(true)
+            Image(AppStoreApp.launchMark).accessibilityHidden(true)
             VStack(spacing: 10) {
                 Text("这台设备暂时用不了 Fish Pocket")
                     .font(.title3.weight(.semibold))
@@ -207,7 +240,7 @@ private struct StartupView: View {
     let message: String
 
     var body: some View {
-        Image("LaunchMark")
+        Image(AppStoreApp.launchMark)
             .accessibilityHidden(true)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
             .overlay {
@@ -288,7 +321,7 @@ private struct EngineTrouble: View {
                 Button("复制报告") { copyToPasteboard(report()) }
                     .buttonStyle(.capsule(repair == nil ? .primary : .secondary, height: 44))
                 if FileManager.default.fileExists(atPath: logFile.path) {
-                    ShareLink(item: logFile) { Text("分享日志") }
+                    ShareButton({ [logFile] }) { Text("分享日志") }
                         .buttonStyle(.capsule(.secondary, height: 44))
                 }
             }

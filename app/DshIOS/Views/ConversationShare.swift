@@ -4,7 +4,8 @@ import UniformTypeIdentifiers
 /// 「分享为图片」: the conversation drawn as one long picture, sent on through the system share
 /// sheet or saved to the album. Nothing leaves the phone but the picture: no link, no upload.
 /// The reader picks the rounds it holds; the picture has the questions and the replies, the work
-/// in between as one line per reply, secrets drawn as dots, and the AI label at its foot.
+/// in between as one line per reply, secrets drawn as dots, and at its foot the app with the AI
+/// label under its name and the app's QR code.
 struct ConversationShareSheet: View {
     let title: String
     let rounds: [ShareRound]
@@ -87,14 +88,13 @@ struct ConversationShareSheet: View {
                     saving = true
                     Task {
                         defer { saving = false }
-                        await PhotoAlbum.add(image, app: app)
+                        await PhotoAlbum.add(aiPicture: image, app: app)
                     }
                 } label: { Label("保存到相册", systemImage: "square.and.arrow.down") }
                     .buttonStyle(.capsule(.secondary))
                     .disabled(image == nil || saving)
                 if let image {
-                    let file = SharedPicture(name: title, image: image)
-                    ShareLink(item: file, preview: SharePreview(title, image: Image(uiImage: image))) {
+                    ShareButton({ SharedPicture(name: title, image: image).shareItems }) {
                         Label("分享", systemImage: "square.and.arrow.up")
                     }
                     .buttonStyle(.capsule())
@@ -114,20 +114,21 @@ struct ConversationShareSheet: View {
     }
 }
 
-/// A picture handed to the share sheet as a PNG file named after the conversation, so it keeps
-/// that name in Files, AirDrop and chat apps.
-struct SharedPicture: Transferable {
+/// A picture the app drew, handed on as a PNG file named after what it shows, so it keeps that
+/// name in Files, AirDrop and chat apps, and carries the AI label in its metadata (`AIMark.png`).
+struct SharedPicture {
     let name: String
     let image: UIImage
 
-    static var transferRepresentation: some TransferRepresentation {
-        FileRepresentation(exportedContentType: .png) { picture in
-            let safe = picture.name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
-            let url = FileManager.default.temporaryDirectory.appendingPathComponent(safe.isEmpty ? "Fish Pocket" : String(safe.prefix(60))).appendingPathExtension("png")
-            guard let data = picture.image.pngData() else { throw CocoaError(.fileWriteUnknown) }
-            try data.write(to: url, options: .atomic)
-            return SentTransferredFile(url)
-        }
+    /// The PNG file, written to the temporary folder when shared; the bare image if it cannot be written.
+    var shareItems: [Any] { file.map { [$0] } ?? [image] }
+
+    /// The PNG, written to the temporary folder; nil if it cannot be written.
+    var file: URL? {
+        let safe = name.replacingOccurrences(of: "/", with: "-").replacingOccurrences(of: ":", with: "-")
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent(safe.isEmpty ? "Fish Pocket" : String(safe.prefix(60))).appendingPathExtension("png")
+        guard let data = AIMark.png(image), (try? data.write(to: url, options: .atomic)) != nil else { return nil }
+        return url
     }
 }
 
@@ -230,7 +231,8 @@ struct ConversationShareCard: View {
             Divider()
             footer
                 .padding(.horizontal, 20)
-                .padding(.vertical, 14)
+                .padding(.top, 16)
+                .padding(.bottom, 20)
         }
         .background(Palette.background)
         // The preview shows what the picture will: code whole, tables wrapped, no buttons.
@@ -240,15 +242,9 @@ struct ConversationShareCard: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Group {
-                    if let image = AppStoreApp.iconImage {
-                        Image(uiImage: image).resizable()
-                    } else {
-                        Image("LaunchMark").resizable().scaledToFit()
-                    }
-                }
-                .frame(width: 22, height: 22)
-                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                appIcon
+                    .frame(width: 22, height: 22)
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 Text(verbatim: "Fish Pocket").font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
                 Spacer(minLength: 0)
                 Text(Date.now, format: .dateTime.year().month().day())
@@ -263,16 +259,48 @@ struct ConversationShareCard: View {
         }
     }
 
+    /// The foot, as chat apps sign a conversation they let you share: who answered (the app: an
+    /// ordinary conversation is with it), the AI label in small grey under the name, and on the
+    /// right a QR code that opens this edition's App Store page (`ShareQRCode`).
     private var footer: some View {
-        HStack(spacing: 6) {
-            Image(systemName: "sparkles").font(.caption2)
-            Text("内容由 AI 生成")
-            Spacer(minLength: 8)
-            Text(verbatim: AppLinks.site.host() ?? "")
+        HStack(spacing: 12) {
+            appIcon
+                .frame(width: 40, height: 40)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.stroke, lineWidth: 0.5) }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(verbatim: "Fish Pocket")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Palette.ink)
+                    .lineLimit(1)
+                if AIMark.applies {
+                    Text(AIMark.footnote)
+                        .font(.caption2)
+                        .foregroundStyle(Palette.faint)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // In ink, so it stays a code in the dark preview too; the picture is drawn light.
+            Image(uiImage: ShareQRCode.image)
+                .renderingMode(.template)
+                .interpolation(.none)
+                .resizable()
+                .foregroundStyle(Palette.ink)
+                .frame(width: 48, height: 48)
+                .accessibilityHidden(true)
         }
-        .font(.caption)
-        .foregroundStyle(Palette.secondary)
-        .lineLimit(1)
+    }
+
+    /// This edition's main icon, or the launch mark where it cannot be loaded (`AppStoreApp.iconImage`).
+    private var appIcon: some View {
+        Group {
+            if let image = AppStoreApp.iconImage {
+                Image(uiImage: image).resizable()
+            } else {
+                Image(AppStoreApp.launchMark).resizable().scaledToFit()
+            }
+        }
     }
 
     @ViewBuilder
@@ -288,7 +316,7 @@ struct ConversationShareCard: View {
             HStack(alignment: .top, spacing: 0) {
                 Image(systemName: on ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
-                    .foregroundStyle(on ? Color.accentColor : Palette.faint)
+                    .foregroundStyle(on ? Palette.ink : Palette.faint)
                     .frame(width: 44, height: 44)
                     .padding(.top, 4)
                 content
@@ -369,21 +397,103 @@ struct ConversationShareCard: View {
             .environment(\.colorScheme, .light)
             .environment(\.dynamicTypeSize, .large)
             .environment(\.locale, locale)
+        if dropsPicturesInText {
+            return drawnInSlices(card)
+        }
         let renderer = ImageRenderer(content: card)
         var picture: UIImage?
         renderer.render { size, draw in
-            guard size.width > 0, size.height > 0 else { return }
-            let scale = max(1, min(3, (pixelBudget / (size.width * size.height)).squareRoot()))
-            let format = UIGraphicsImageRendererFormat()
-            format.scale = scale
-            format.opaque = true
-            picture = UIGraphicsImageRenderer(size: size, format: format).image { context in
+            picture = paper(size) { context, _ in
                 // SwiftUI draws as Core Graphics does, from the bottom up.
-                context.cgContext.translateBy(x: 0, y: size.height)
-                context.cgContext.scaleBy(x: 1, y: -1)
-                draw(context.cgContext)
+                context.translateBy(x: 0, y: size.height)
+                context.scaleBy(x: 1, y: -1)
+                draw(context)
             }
         }
         return picture
+    }
+
+    /// A picture `size` points big, a whole number of pixels each way and filled with the card's
+    /// background first: a card that ends part-way through a pixel would otherwise leave that last
+    /// row black. `body` gets the scale it is drawn at.
+    @MainActor
+    private static func paper(_ size: CGSize, _ body: (CGContext, CGFloat) -> Void) -> UIImage? {
+        guard size.width > 0, size.height > 0 else { return nil }
+        let scale = max(1, min(3, (pixelBudget / (size.width * size.height)).squareRoot()))
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = scale
+        format.opaque = true
+        // The default `.automatic` context crashes on iOS 17 as soon as SwiftUI opens a
+        // transparency layer in it (`rip_auto_context_begin_layer`), and dims what is drawn into
+        // it on iOS 18.
+        if #unavailable(iOS 26) {
+            format.preferredRange = .standard
+        }
+        let whole = CGSize(width: (size.width * scale).rounded(.up) / scale,
+                           height: (size.height * scale).rounded(.up) / scale)
+        let background = UIColor(named: "Background")?.resolvedColor(with: UITraitCollection(userInterfaceStyle: .light)) ?? .white
+        return UIGraphicsImageRenderer(size: whole, format: format).image { context in
+            background.setFill()
+            context.fill(CGRect(origin: .zero, size: whole))
+            body(context.cgContext, scale)
+        }
+    }
+
+    /// iOS 18 leaves the pictures inside running text (inline formulas, link icons) out of what
+    /// `ImageRenderer.render` draws into Core Graphics, a blank page in place of each.
+    private static var dropsPicturesInText: Bool {
+        if #available(iOS 26, *) { return false }
+        if #available(iOS 18, *) { return true }
+        return false
+    }
+
+    /// The card through `ImageRenderer`'s own rasteriser, which does draw those pictures. What it
+    /// makes cannot be taller than a GPU texture (one 8,511 pixels tall came back with nothing to
+    /// read), so the card goes through it a slice at a time.
+    @MainActor
+    private static func drawnInSlices(_ card: some View) -> UIImage? {
+        let card = card.fixedSize(horizontal: false, vertical: true)
+        // The size `render` reports counts those blank pages, which stand taller than what they
+        // replace, so the card measures itself in the rasteriser instead.
+        let measured = Measured()
+        let probe = ImageRenderer(content: card
+            .background(GeometryReader { measured.take($0.size) })
+            .frame(width: width, height: 1, alignment: .top)
+            .clipped())
+        probe.scale = 3
+        _ = probe.uiImage
+        let size = CGSize(width: width, height: measured.size.height)
+        var whole = true
+        let picture = paper(size) { _, scale in
+            let slice = (4096 / scale).rounded(.down)
+            var top: CGFloat = 0
+            while top < size.height {
+                let height = min(slice, size.height - top)
+                let piece = ImageRenderer(content: card
+                    .offset(y: -top)
+                    .frame(width: size.width, height: height, alignment: .top)
+                    .clipped())
+                piece.scale = scale
+                piece.isOpaque = true
+                guard let image = piece.uiImage else {
+                    whole = false
+                    return
+                }
+                image.draw(in: CGRect(x: 0, y: top, width: size.width, height: height))
+                top += height
+            }
+        }
+        return whole ? picture : nil
+    }
+
+    /// The size a view was laid out at, noted while it is drawn.
+    @MainActor
+    private final class Measured {
+        var size = CGSize.zero
+
+        func take(_ size: CGSize) -> Color {
+            self.size = size
+            return .clear
+        }
     }
 }

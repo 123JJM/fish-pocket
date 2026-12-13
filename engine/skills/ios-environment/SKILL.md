@@ -24,8 +24,10 @@ Anything not listed here should be assumed missing.
 - **Video and audio:** `ffmpeg ffprobe` (see the Video and audio section below)
 - **Voice calls:** `end-call` (no arguments) ends the current call once the goodbye you said before it has been heard. Follow the live call's instructions.
 - **Phone capabilities:** `device` (calendar, photos, location and other system services; the `device` skill says how)
+- **Connectors:** `connectors` lists the outside services (GitHub, Notion…) the user can connect in the app and shows them a card that connects one (the `connectors` skill says how)
 - **Workbench browser:** `browser` (load the browser-cli skill for usage)
 - **Desk pet:** `desk-pet` adds a KuroCat skin or keyboard you wrote to the app's desk pet and switches between them, and the workbench browser previews them (load the desk-pet skill first)
+- **Mini Apps:** `mini-app` checks one of the Mini Apps the way the app loads it, and pins one to the app's tab bar or takes it off (the mini-apps skill says when)
 - **Links:** `open xdg-open` hand a URL to the phone, so code that opens the system browser (a plugin's sign-in, a CLI's docs link) works. URLs only, the same schemes as device open_url; a file path fails.
 - **Shell:** `bash sh env printenv which type command date sleep timeout time xargs yes true false expr whoami hostname pwd history alias unalias clear help`
 
@@ -57,7 +59,8 @@ Pipes, redirects, `&&`, `||`, variables, arrays, functions, loops, here-document
 - **No live output.** A command's output appears only when it finishes. A single `node`, `pnpm run`, `python3` or `ffmpeg` command is the exception and streams.
 - **Nothing is interactive.** There is no TTY. Commands that prompt or open an editor fail or wait forever: pass flags that avoid the prompt.
 - **`trap` does nothing.** It is accepted, but no signal arrives and `EXIT` traps do not run. Do not rely on them for cleanup.
-- **Heavy shell work blocks the app.** The interpreter shares a thread with the agent. Long `while` loops or a big `sort` or `rg` freeze everything until they finish. Do heavy work in a Node script: it runs on its own thread.
+- **Heavy shell work is slow.** Each command runs on a thread of its own, so a long `while` loop or a big `sed`, `sort` or `awk` no longer holds up the app or other conversations, and stopping the turn ends it. It still takes seconds where a real shell takes milliseconds, and it has limits: a script stops after 100,000 commands, `seq` stops at 100,000 numbers, and `awk` fails on input over 100,000 lines. Do heavy text processing in a Node or Python script.
+- **Shell commands read files up to 10 MB.** For a larger file `cat`, `sed`, `grep` and the rest report `No such file or directory`, and `rg` skips it when searching a directory. Read or search it from Node or Python.
 - **`&` does not detach.** The shell returns only after background jobs finish, so `server & curl localhost` still waits for `server`, and nothing survives the command. `wait` works.
 - **Run scripts with their interpreter.** `./tool.js` works only as a whole command on its own: in `./tool.js && next`, or in a pipe, the shell tries to parse it as bash and fails. Write `node tool.js`. The same goes for `./tool.py`: write `python3 tool.py`. Scripts in other languages do not run.
 - **`xargs` is limited.** `xargs -n 1 cmd` works (with the space); `-n1` and `-I{}` do not. Use a `for` loop when you need placeholders.
@@ -69,6 +72,7 @@ Pipes, redirects, `&&`, `||`, variables, arrays, functions, loops, here-document
 - `$HOME` is `/home/dsh` and `$TMPDIR` is `/tmp`. Both are private to the app and writable, and these paths never change, so they are safe to store.
 - The first-use workspace is under `~/Documents`. Workspaces are not visible in the Files app.
 - `~/.ios/recovery/<time>-<step>/` holds the settings files (`~/.dsh/.credentials.yaml`, `~/.dsh/profiles/web/*`) that the app's launch-screen repair replaced when the engine would not start, at their paths relative to `~/.dsh`. When the user asks to get a key or setting back from there, copy what they want into the current file rather than the whole file back: the old one is what kept the engine down.
+- Do not copy, rename or move folders under `~/.dsh/sessions` by hand. A session's folder name must match the `id` and `cwd` in its log's first line; one that does not keeps every session and Bot from opening. The app then asks the user, and only if they agree moves it whole into `~/.ios/quarantined-sessions/<time>/<project>/<session>/`. To bring one back, put it at `~/.dsh/sessions/<project>/<id>`: `<id>` is the `id` in its log's first line (a `.zstd` log is Zstandard-compressed; read it with `node:zlib`), `<project>` the folder holding the other sessions of the same `cwd`. It shows up once the app is reopened.
 - `~/apps` holds the user's mini apps (Mini Apps, a row near the top of the app's Explore tab), one folder each, which the app opens full screen. Load the `mini-apps` skill before creating or changing anything there.
 - `/` is the app's own tree: `home`, `tmp`, `opt`, plus anything you create. Writing to `/abc` or `/usr/local` works and stays inside the app.
 - `/etc`, `/usr/share` and `/System` are the real system and read-only. `/opt/dsh` is the app itself and read-only.
@@ -76,7 +80,7 @@ Pipes, redirects, `&&`, `||`, variables, arrays, functions, loops, here-document
 
 ## While the user is away
 
-iOS suspends the app about 30 seconds after the user leaves it, and that pauses you, dev servers and everything else until they come back. The app stays running off screen only while something here needs it: a turn in progress, a running background job, a switched-on automation, or a Bot connected to a chat app (WeChat, Telegram and the like), and only if the user has not turned that off in the app's settings (后台保活 → 静音音频; they can also have it keep running the whole time). They see this list in the app's 活动 (Activity) tab. A session on one of their computers (remote control) does not count: it runs there.
+iOS suspends the app about 30 seconds after the user leaves it, and that pauses you, dev servers and everything else until they come back. By default the app keeps running off screen the whole time, unless the user has turned that off in the app's settings (后台保活 → 静音音频). They can also limit it to while something here needs it (后台保活 → 仅在有未完成任务或计划时): a turn in progress, a running background job, a switched-on automation, or a Bot connected to a chat app (WeChat, Telegram and the like). They see this list in the app's 活动 (Activity) tab. A session on one of their computers (remote control) does not count: it runs there.
 
 ## Node
 
@@ -125,17 +129,17 @@ FFmpeg 9.0 is built into the app: `ffmpeg` and `ffprobe` work as on a desktop fo
 
 ## DSH plugins
 
-The app's native interface, built in SwiftUI, does not run a plugin's browser code. Only a plugin's Host half (tools, settings, MCP connections, modes) works there, apart from a few official plugins the app draws itself; its pages, panels and sidebar entries appear only in the web interface, under 网页版 (Web version) on the app's 探索 (Explore) tab (in the sidebar on an iPad before iOS 18).
+The app's native interface, built in SwiftUI, does not run a plugin's browser code. Only a plugin's Host half (tools, settings, MCP connections, modes) works there, apart from a few official plugins the app draws itself; its pages, panels and sidebar entries appear only in the web interface, under DeepSeek 官方网页 (DeepSeek official web UI) on the app's 探索 (Explore) tab.
 
 - **Plugins you build here are Host-only.** Write no browser half: no `dsh.client`, no `./client` export, no slots, pages, panels or decorations. Only write one when the user asks by name for something in the web interface. This overrides plugin guidance written for the Web UI, such as the UI plugin template in the `dsh-doc` skill: the user would never see it.
 - **Something to look at or tap is a mini app, not a plugin.** A page, chart, dashboard, widget or tool with buttons: tell the user a plugin cannot show it in this app, and offer a mini app instead (read the `mini-apps` skill). A change to the app's own interface, such as a theme or a panel beside the chat, cannot be built here at all; say so.
 - **What a plugin can add:** tools you can call, MCP connections, settings, timers, and modes (agent presets) that combine tools and prompts.
 
-**Before writing, changing or diagnosing a DSH plugin, read `references/plugins.md`**: what reaches which interface, what to tell the user before building, the built-in DS Bot and image generation plugins, and why device capabilities are not for plugins.
+**Before writing, changing or diagnosing a DSH plugin, read `references/plugins.md`**: what reaches which interface, what to tell the user before building, the built-in DS Bot, image generation and session deletion plugins, and why device capabilities are not for plugins.
 
-**Image generation is built in** (the `dsh-image-gen` plugin): `generate_image`, `generate_images`, `edit_image` and `find_inspiration`. The user picks providers, saves API keys and signs in to ChatGPT, Grok or Google subscriptions under the app's 探索 (Explore) tab → 模型设置 (Model Settings) → 生图 (Image Generation) (模型设置 is in the sidebar on an iPad before iOS 18); a tool error naming "Settings > Plugins > Image generation" means that page. The user can mark up a picture from the conversation (标注 in the image viewer) and send the marked copy. Its canvas, gallery and Studio are only in the web version.
+**Image generation is built in** (the `dsh-image-gen` plugin): `generate_image`, `generate_images`, `edit_image` and `find_inspiration`. The user picks providers, saves API keys and signs in to ChatGPT, Grok or Google subscriptions under the app's 探索 (Explore) tab → 模型设置 (Model Settings) → 生图 (Image Generation); a tool error naming "Settings > Plugins > Image generation" means that page. The user can mark up a picture from the conversation (标注 in the image viewer) and send the marked copy. Its canvas, gallery and Studio are only in the web version.
 
-Services the user has connected under 连接器 (Connectors) on the app's 探索 (Explore) tab (in the sidebar on an iPad before iOS 18) (GitHub, Notion and the like) are MCP tools in every session, named `mcp__<id>__*`. If a task needs one you do not have, ask the user to connect it there; you cannot connect one yourself.
+Services the user has connected under 连接器 (Connectors) on the app's 探索 (Explore) tab (GitHub, Notion and the like) are MCP tools in every session, named `mcp__<id>__*`. If a task needs one you do not have, ask the user to connect it there; you cannot connect one yourself.
 
 ## git
 

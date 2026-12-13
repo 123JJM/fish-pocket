@@ -7,6 +7,8 @@ enum AppStoreApp {
     /// The edition's bundle ID, which the link registration carries (`CFBundleURLName`).
     static let bundleId = (Bundle.main.object(forInfoDictionaryKey: "CFBundleURLTypes") as? [[String: Any]])?
         .first?["CFBundleURLName"] as? String ?? "com.wsw.dsh-ios"
+    /// Fish Pocket Global; otherwise the mainland app (or a test build beside them).
+    static let isGlobal = bundleId == "com.wsw.fishpocket.global"
     /// The app's page, with no storefront so each reader lands in their own.
     static let page = URL(string: "https://apps.apple.com/app/id\(storeId)")!
 
@@ -18,6 +20,11 @@ enum AppStoreApp {
     static var iconImage: UIImage? {
         UIImage(named: iconName) ?? (iconName == "AppIconGlobal" ? UIImage(named: "AppIconPreview/Global") : nil)
     }
+    /// The launch screen's mark (app/project.yml, `DSH_LAUNCH_MARK`): LaunchMark, or LaunchMarkGlobal.
+    /// The engine start-up screen keeps it in place; pages that want the main icon and cannot
+    /// load it (`iconImage`) show it too.
+    static let launchMark = ((Bundle.main.infoDictionary?["UILaunchScreen"] as? [String: Any])?["UIImageName"]
+        as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "LaunchMark"
     /// The home-screen icon as a picture: the above, or else the bundle's own icon file.
     static var icon: UIImage? {
         if let image = iconImage { return image }
@@ -25,6 +32,11 @@ enum AppStoreApp {
         let primary = icons?["CFBundlePrimaryIcon"] as? [String: Any]
         return (primary?["CFBundleIconFiles"] as? [String])?.last.flatMap { UIImage(named: $0) }
     }
+
+    /// Fish Pocket Global's page, which the mainland edition points to outside mainland China
+    /// (`GlobalEditionOffer`); `DSH_GLOBAL_APP_STORE_ID`. Not in a build that does not name it.
+    static let globalPage: URL? = (Bundle.main.object(forInfoDictionaryKey: "DshGlobalAppStoreID") as? String)
+        .flatMap { $0.isEmpty ? nil : URL(string: "https://apps.apple.com/app/id\($0)") }
 
     private static let storeId = Bundle.main.object(forInfoDictionaryKey: "DshAppStoreID") as? String ?? "6830703602"
 }

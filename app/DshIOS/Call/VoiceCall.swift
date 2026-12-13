@@ -11,20 +11,54 @@ enum CallSignal {
     case turnEnded(failed: Bool)
 }
 
-/// The voices a call can speak in: Volcengine's 豆包语音合成模型 2.0 voices that suit a
-/// conversation. The name is Volcengine's own and stays as it is in every language.
+/// The voices a call can speak in: Volcengine's preset voices that suit a
+/// conversation, then the ones the user added (`CustomVoices`). A preset's name is Volcengine's
+/// own and stays as it is in every language; an added one is named by the user.
 struct CallVoice: Identifiable, Hashable {
+    /// Volcengine's speaker id.
     let id: String
-    let name: String
-    let female: Bool
-    let english: Bool
+    var name: String
+    var female = false
+    var english = false
+    /// The synthesis resource the voice belongs to, which the connection names
+    /// (`X-Api-Resource-Id`): a cloned voice is on 声音复刻's, not on synthesis 2.0's.
+    var resource = VolcCredential.synthesisResource
+    /// Added by the user: a voice cloned with Volcengine's 声音复刻, or any other their key can
+    /// use. Only their own API Key reaches it: a cloned voice belongs to the account that made it,
+    /// and the Fish Pocket relay speaks with the service's.
+    var custom = false
+    var synthesis3 = false
+    /// Where Volcengine lists a 3.0 voice.
+    var scene: Scene?
+
+    /// Volcengine's categories of 3.0 voices, as the list shows them.
+    enum Scene: CaseIterable {
+        case general, service, teaching, reading, dubbing, companion, accents
+
+        var title: String {
+            switch self {
+            case .general: String(localized: "通用")
+            case .service: String(localized: "客服")
+            case .teaching: String(localized: "教学")
+            case .reading: String(localized: "有声阅读")
+            case .dubbing: String(localized: "视频配音")
+            case .companion: String(localized: "陪聊")
+            case .accents: String(localized: "趣味口音")
+            }
+        }
+    }
 
     var kind: String {
+        if custom { return CustomVoiceResource.title(of: resource) }
         if english { return female ? String(localized: "英语女声") : String(localized: "英语男声") }
         return female ? String(localized: "女声") : String(localized: "男声")
     }
 
-    static let all: [CallVoice] = [
+    /// Every voice to pick from: the presets, then the ones added.
+    @MainActor
+    static var all: [CallVoice] { presets + presets3 + CustomVoices.shared.voices }
+
+    static let presets: [CallVoice] = [
         CallVoice(id: "zh_female_vv_uranus_bigtts", name: "Vivi", female: true, english: false),
         CallVoice(id: "zh_female_xiaohe_uranus_bigtts", name: "小何", female: true, english: false),
         CallVoice(id: "zh_male_m191_uranus_bigtts", name: "云舟", female: false, english: false),
@@ -41,10 +75,86 @@ struct CallVoice: Identifiable, Hashable {
         CallVoice(id: "en_male_tim_uranus_bigtts", name: "Tim", female: false, english: true),
     ]
 
+    // Volcengine's 精选 list for Seed TTS 3.0 (豆包语音合成模型 3.0), in its order and categories;
+    // a voice in two categories is in its first.
+    static let presets3: [CallVoice] = [
+        CallVoice(id: "multi_female_tuanzi_v3_uranus_bigtts", name: "团子 3.0", female: true, synthesis3: true, scene: .general),
+        CallVoice(id: "multi_male_taocheng_v3_uranus_bigtts", name: "小天 3.0", synthesis3: true, scene: .general),
+        CallVoice(id: "multi_male_m191_v3_uranus_bigtts", name: "云舟 3.0", synthesis3: true, scene: .general),
+        CallVoice(id: "multi_female_zhixingnv_v3_uranus_bigtts", name: "知性女声 3.0", female: true, synthesis3: true, scene: .general),
+        CallVoice(id: "multi_female_xinlingjitang_v3_uranus_bigtts", name: "心灵鸡汤 3.0", female: true, synthesis3: true, scene: .general),
+        CallVoice(id: "multi_male_jamie_v3_uranus_bigtts", name: "Jamie 3.0", english: true, synthesis3: true, scene: .general),
+        CallVoice(id: "multi_female_wenrouxiaoya_v3_uranus_bigtts", name: "温柔小雅 3.0", female: true, synthesis3: true, scene: .general),
+        CallVoice(id: "multi_male_youyoujunzi_v3_uranus_bigtts", name: "悠悠君子 3.0", synthesis3: true, scene: .general),
+        CallVoice(id: "multi_female_wenroushunv_v3_uranus_bigtts", name: "温柔淑女 3.0", female: true, synthesis3: true, scene: .general),
+        CallVoice(id: "multi_male_yangguangqingnian_v3_uranus_bigtts", name: "阳光青年 3.0", synthesis3: true, scene: .general),
+        CallVoice(id: "multi_female_kefunvsheng_v3_uranus_bigtts", name: "暖阳女声 3.0", female: true, synthesis3: true, scene: .service),
+        CallVoice(id: "multi_female_huoliyingxiao_nv_v3_uranus_bigtts", name: "活力小满 3.0", female: true, synthesis3: true, scene: .service),
+        CallVoice(id: "multi_female_wenroucuishou_lingling_v3_uranus_bigtts", name: "外呼凌凌 3.0", female: true, synthesis3: true, scene: .service),
+        CallVoice(id: "multi_female_jietingkefu_wanjun_v3_uranus_bigtts", name: "客服婉君 3.0", female: true, synthesis3: true, scene: .service),
+        CallVoice(id: "multi_female_yingxiaokefu_xiaonan_v3_uranus_bigtts", name: "营销小楠 3.0", female: true, synthesis3: true, scene: .service),
+        CallVoice(id: "multi_female_sarah_v3_uranus_bigtts", name: "Sarah 3.0", female: true, english: true, synthesis3: true, scene: .service),
+        CallVoice(id: "multi_female_wenrouzhishijieshuonv_v3_uranus_bigtts", name: "Megan 3.0", female: true, english: true, synthesis3: true, scene: .service),
+        CallVoice(id: "multi_female_scarlet_p1_v3_uranus_bigtts", name: "Scarlet 3.0", female: true, english: true, synthesis3: true, scene: .service),
+        CallVoice(id: "multi_female_lana_del_rey_parky_s_p1_v3_uranus_bigtts", name: "Ivy 3.0", female: true, english: true, synthesis3: true, scene: .service),
+        CallVoice(id: "multi_female_jenny_v3_uranus_bigtts", name: "Jenny 3.0", female: true, english: true, synthesis3: true, scene: .service),
+        CallVoice(id: "multi_female_yingyujiaoxue_v3_uranus_bigtts", name: "Tina老师 3.0", female: true, synthesis3: true, scene: .teaching),
+        CallVoice(id: "multi_female_zendaya_p1_v3_uranus_bigtts", name: "Zendaya 3.0", female: true, english: true, synthesis3: true, scene: .teaching),
+        CallVoice(id: "multi_female_myra_cmb_v3_uranus_bigtts", name: "Sunny 3.0", female: true, english: true, synthesis3: true, scene: .teaching),
+        CallVoice(id: "multi_female_myra_v3_uranus_bigtts", name: "Myra 3.0", female: true, english: true, synthesis3: true, scene: .teaching),
+        CallVoice(id: "multi_male_michael_kevin_v3_uranus_bigtts", name: "Michael_Kevin 3.0", english: true, synthesis3: true, scene: .teaching),
+        CallVoice(id: "multi_male_michael_v3_uranus_bigtts", name: "Hank 3.0", english: true, synthesis3: true, scene: .teaching),
+        CallVoice(id: "multi_female_mel_v3_uranus_bigtts", name: "Mel 3.0", female: true, english: true, synthesis3: true, scene: .teaching),
+        CallVoice(id: "multi_male_kevin_v3_uranus_bigtts", name: "Kevin 3.0", english: true, synthesis3: true, scene: .teaching),
+        CallVoice(id: "multi_male_josh_coery_v3_uranus_bigtts", name: "Josiah 3.0", english: true, synthesis3: true, scene: .teaching),
+        CallVoice(id: "multi_female_xiaoxue_v3_uranus_bigtts", name: "儿童绘本 3.0", female: true, synthesis3: true, scene: .reading),
+        CallVoice(id: "multi_male_xuanyijieshuo_v3_uranus_bigtts", name: "悬疑解说 3.0", synthesis3: true, scene: .reading),
+        CallVoice(id: "multi_female_shaoergushi_v3_uranus_bigtts", name: "少儿故事 3.0", female: true, synthesis3: true, scene: .reading),
+        CallVoice(id: "multi_male_shenyeboke_v3_uranus_bigtts", name: "深夜播客 3.0", synthesis3: true, scene: .reading),
+        CallVoice(id: "multi_male_qingcang_v3_uranus_bigtts", name: "擎苍 3.0", synthesis3: true, scene: .reading),
+        CallVoice(id: "multi_male_m208_v3_uranus_bigtts", name: "Levi 3.0", english: true, synthesis3: true, scene: .reading),
+        CallVoice(id: "multi_male_audiobooknick_v3_uranus_bigtts", name: "Peter 3.0", english: true, synthesis3: true, scene: .reading),
+        CallVoice(id: "multi_male_mpho_v3_uranus_bigtts", name: "Owen 3.0", english: true, synthesis3: true, scene: .reading),
+        CallVoice(id: "multi_male_benukaudiobook_v3_uranus_bigtts", name: "Tobias 3.0", english: true, synthesis3: true, scene: .reading),
+        CallVoice(id: "multi_male_marcus_v3_uranus_bigtts", name: "Marcus 3.0", english: true, synthesis3: true, scene: .reading),
+        CallVoice(id: "multi_female_tvbnv_v3_uranus_bigtts", name: "TVB女声 3.0", female: true, synthesis3: true, scene: .dubbing),
+        CallVoice(id: "multi_male_yizhipiannan_v3_uranus_bigtts", name: "译制片男 3.0", synthesis3: true, scene: .dubbing),
+        CallVoice(id: "multi_female_qiaopinv_v3_uranus_bigtts", name: "俏皮女声 3.0", female: true, synthesis3: true, scene: .dubbing),
+        CallVoice(id: "multi_male_sunwukong_v3_uranus_bigtts", name: "猴哥 3.0", synthesis3: true, scene: .dubbing),
+        CallVoice(id: "multi_female_peiqi_v3_uranus_bigtts", name: "佩奇猪 3.0", female: true, synthesis3: true, scene: .dubbing),
+        CallVoice(id: "multi_male_ruyayichen_v3_uranus_bigtts", name: "儒雅逸辰 3.0", synthesis3: true, scene: .dubbing),
+        CallVoice(id: "multi_female_mizai_v3_uranus_bigtts", name: "黑猫侦探社咪仔 3.0", female: true, synthesis3: true, scene: .dubbing),
+        CallVoice(id: "multi_male_liangsangmengzai_v3_uranus_bigtts", name: "亮嗓萌仔 3.0", synthesis3: true, scene: .dubbing),
+        CallVoice(id: "multi_female_liuchangnv_v3_uranus_bigtts", name: "流畅女声 3.0", female: true, synthesis3: true, scene: .dubbing),
+        CallVoice(id: "multi_male_lanyinmianbao_v3_uranus_bigtts", name: "懒音绵宝 3.0", synthesis3: true, scene: .dubbing),
+        CallVoice(id: "multi_female_chunribu_v3_uranus_bigtts", name: "春日部姐姐 3.0", female: true, synthesis3: true, scene: .companion),
+        CallVoice(id: "multi_female_xiaohe_taiwan_v3_uranus_bigtts", name: "小何 3.0", female: true, synthesis3: true, scene: .companion),
+        CallVoice(id: "multi_male_kailangdidi_v3_uranus_bigtts", name: "开朗弟弟 3.0", synthesis3: true, scene: .companion),
+        CallVoice(id: "multi_male_tim_v3_uranus_bigtts", name: "Tim 3.0", english: true, synthesis3: true, scene: .companion),
+        CallVoice(id: "multi_female_stokie_v3_uranus_bigtts", name: "Stokie 3.0", female: true, english: true, synthesis3: true, scene: .companion),
+        CallVoice(id: "multi_female_lisa_v3_uranus_bigtts", name: "Lisa 3.0", female: true, english: true, synthesis3: true, scene: .companion),
+        CallVoice(id: "multi_female_lisaamused_v3_uranus_bigtts", name: "Grace 3.0", female: true, english: true, synthesis3: true, scene: .companion),
+        CallVoice(id: "multi_female_dacey_v3_uranus_bigtts", name: "Dacey 3.0", female: true, english: true, synthesis3: true, scene: .companion),
+        CallVoice(id: "multi_male_emompho_v3_uranus_bigtts", name: "Mpho 3.0", english: true, synthesis3: true, scene: .companion),
+        CallVoice(id: "multi_female_emosarah_v3_uranus_bigtts", name: "Naomi 3.0", female: true, english: true, synthesis3: true, scene: .companion),
+        CallVoice(id: "multi_female_changshadialectfemalevoicedb_1_v3_uranus_bigtts", name: "长沙小湘 3.0", female: true, synthesis3: true, scene: .accents),
+        CallVoice(id: "multi_male_cantonesemalevoicedb_3_v3_uranus_bigtts", name: "粤语小滨 3.0", synthesis3: true, scene: .accents),
+        CallVoice(id: "multi_female_henandialectfemalevoicedb_1_v3_uranus_bigtts", name: "豫州小妮 3.0", female: true, synthesis3: true, scene: .accents),
+        CallVoice(id: "multi_female_sichuandialectfemalevoicedb_3_v3_uranus_bigtts", name: "安逸川妹 3.0", female: true, synthesis3: true, scene: .accents),
+        CallVoice(id: "multi_female_cantonesefemalevoicedb_4_v3_uranus_bigtts", name: "粤语小洁 3.0", female: true, synthesis3: true, scene: .accents),
+        CallVoice(id: "multi_female_sharron_v3_uranus_bigtts", name: "Sharron 3.0", female: true, english: true, synthesis3: true, scene: .accents),
+        CallVoice(id: "multi_male_motivational-coach_v3_uranus_bigtts", name: "Rory 3.0", english: true, synthesis3: true, scene: .accents),
+        CallVoice(id: "multi_female_rachel_p1_v3_uranus_bigtts", name: "Rachel 3.0", female: true, english: true, synthesis3: true, scene: .accents),
+        CallVoice(id: "multi_male_michael-mouse_v3_uranus_bigtts", name: "Chip 3.0", english: true, synthesis3: true, scene: .accents),
+        CallVoice(id: "multi_male_joker_v3_uranus_bigtts", name: "Joker 3.0", english: true, synthesis3: true, scene: .accents),
+    ]
+
     private static let key = "callVoice"
 
+    /// The default voice. One added and since removed is no longer found: then the first preset.
+    @MainActor
     static var chosen: CallVoice {
-        get { all.first { $0.id == UserDefaults.standard.string(forKey: key) } ?? all[0] }
+        get { all.first { $0.id == UserDefaults.standard.string(forKey: key) } ?? presets[0] }
         set { UserDefaults.standard.set(newValue.id, forKey: key) }
     }
 }
@@ -72,12 +182,19 @@ final class CallCenter {
             expand()
             return
         }
+        // Minor mode: the day's time used up, or a Bot the guardian blocked.
+        if let refusal = Wellbeing.shared.callRefusal(botId: botId) {
+            Haptics.error()
+            app.showToast(refusal)
+            return
+        }
         call?.hangUp()
         let call = VoiceCall(sessionId: sessionId, botId: botId, title: title, app: app)
         self.call = call
         Haptics.firm()
         expand()
         Task { await call.start() }
+        Wellbeing.shared.callChanged()
     }
 
     func expand() {
@@ -85,6 +202,8 @@ final class CallCenter {
         expanded = true
         bubble.hide()
         window.show(call)
+        // A reminder up as an alert moves onto the call screen.
+        Wellbeing.shared.yieldToCall()
     }
 
     func minimize() {
@@ -92,6 +211,8 @@ final class CallCenter {
         expanded = false
         window.hide()
         bubble.show(call)
+        // A reminder the call screen was showing comes up over the app.
+        Wellbeing.shared.present()
     }
 
     /// A call that failed shows why, wherever it was.
@@ -112,6 +233,7 @@ final class CallCenter {
             expanded = false
             window.hide(release: true)
             bubble.hide(release: true)
+            Wellbeing.shared.callChanged()
         }
     }
 }
@@ -226,7 +348,7 @@ final class VoiceCall {
     @ObservationIgnored private var session: SessionModel?
     @ObservationIgnored private var audio: CallAudio?
     @ObservationIgnored private var recognizer: CallRecognizer?
-    @ObservationIgnored private var synthesizer: CallSynthesizer?
+    @ObservationIgnored private var synthesizer: (any CallSpeechSynthesizer)?
     @ObservationIgnored private var renewal: Task<Void, Never>?
     @ObservationIgnored private var reconnectNotice: Task<Void, Never>?
     @ObservationIgnored private var noticeExpiry: Task<Void, Never>?
@@ -234,7 +356,6 @@ final class VoiceCall {
     @ObservationIgnored private var idleWatch: Task<Void, Never>?
     /// The last time the user was heard, or did something, or she was busy.
     @ObservationIgnored private var lastActivity = Date()
-    @ObservationIgnored private var idleTimerWas = false
     /// The system has the audio (a phone call, Siri, an alarm): nothing is heard or played.
     @ObservationIgnored private var pausedBySystem = false
     /// What the user is saying, or said last (for the diagnostics).
@@ -278,8 +399,7 @@ final class VoiceCall {
         }
         ReadAloud.shared.stop()
         BackgroundKeeper.shared.setCallActive(true)
-        idleTimerWas = UIApplication.shared.isIdleTimerDisabled
-        UIApplication.shared.isIdleTimerDisabled = true
+        ScreenAwake.hold("call")
 
         let session = app.localSessions.acquire(sessionId) { [app, sessionId] in
             let model = SessionModel(sessionId: sessionId, app: app)
@@ -297,7 +417,7 @@ final class VoiceCall {
         recognizer.onEvent = { [weak self] event in Task { @MainActor in self?.recognized(event) } }
         self.recognizer = recognizer
 
-        let synthesizer = CallSynthesizer(credential: credential, voice: VoiceChoices.shared.callVoice(sessionId: sessionId, botId: botId).id)
+        let synthesizer = CallSynthesizer.make(credential: credential, voice: VoiceChoices.shared.callVoice(sessionId: sessionId, botId: botId))
         synthesizer.onEvent = { [weak self] event in Task { @MainActor in self?.synthesized(event) } }
         synthesizer.warmUp()
         self.synthesizer = synthesizer
@@ -413,7 +533,7 @@ final class VoiceCall {
         }
         levels.input = 0
         levels.output = 0
-        UIApplication.shared.isIdleTimerDisabled = idleTimerWas
+        ScreenAwake.release("call")
         BackgroundKeeper.shared.setCallActive(false)
         endActivity()
     }
@@ -712,7 +832,7 @@ final class VoiceCall {
         lastUserText = text
         // Sent like a message typed into the conversation (its bubble shows at once); while the
         // stopped turn winds down it waits in the queue.
-        session.composer.send(prompt: text)
+        session.composer.send(prompt: text, form: .call)
         expectAnswer()
     }
 
@@ -797,7 +917,8 @@ final class VoiceCall {
             if unheard.values.allSatisfy({ $0 == 0 }) { doneSpeaking() }
         case .failed(let id, let error):
             log("synthesis failed (\(String(describing: id))): \(error.localizedDescription)")
-            if error as? CallError == .synthesisRefused {
+            // Refusals: every reply of the call would fail the same way.
+            if let refusal = error as? CallError, [.synthesisRefused, .synthesis3Refused, .customVoiceRefused, .customVoiceMismatch, .customVoiceNeedsOwnKey].contains(refusal) {
                 fail(error.localizedDescription)
                 return
             }
@@ -904,7 +1025,9 @@ struct SpeakableStream {
 extension CallError: Equatable {
     static func == (lhs: CallError, rhs: CallError) -> Bool {
         switch (lhs, rhs) {
-        case (.synthesisRefused, .synthesisRefused), (.noKey, .noKey), (.noAnswer, .noAnswer): true
+        case (.synthesisRefused, .synthesisRefused), (.synthesis3Refused, .synthesis3Refused), (.noKey, .noKey), (.noAnswer, .noAnswer),
+             (.customVoiceRefused, .customVoiceRefused), (.customVoiceMismatch, .customVoiceMismatch),
+             (.customVoiceNeedsOwnKey, .customVoiceNeedsOwnKey): true
         case let (.synthesis(a, b), .synthesis(c, d)): a == c && b == d
         case let (.microphone(a), .microphone(b)): a == b
         default: false

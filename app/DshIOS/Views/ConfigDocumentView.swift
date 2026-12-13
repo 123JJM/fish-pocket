@@ -55,10 +55,11 @@ struct ConfigDocumentView: View {
                 }
             } else {
                 ToolbarItem(placement: .topBarTrailing) {
-                    ShareLink(item: file)
+                    Button { presentShareSheet([file]) } label: { Label("分享", systemImage: "square.and.arrow.up") }
                 }
             }
         }
+        .steadyBar()
         .alert("放弃修改？", isPresented: $confirmingDiscard) {
             Button("继续编辑", role: .cancel) {}
             Button("放弃", role: .destructive) { dismiss() }

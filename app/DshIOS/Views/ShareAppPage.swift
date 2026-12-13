@@ -120,8 +120,7 @@ struct ShareAppPage: View {
                     .buttonStyle(.capsule(.secondary))
                     .disabled(poster == nil || saving)
                 if let poster {
-                    let image = Image(uiImage: poster)
-                    ShareLink(item: image, preview: SharePreview("Fish Pocket", image: image)) {
+                    ShareButton({ [SharedImage(poster, title: "Fish Pocket")] }) {
                         Label("分享", systemImage: "square.and.arrow.up")
                     }
                     .buttonStyle(.capsule())
@@ -136,7 +135,7 @@ struct ShareAppPage: View {
                     app.showToast(String(localized: "链接已复制"))
                 } label: { Label("复制链接", systemImage: "link") }
                     .buttonStyle(.capsule(.secondary))
-                ShareLink(item: AppLinks.shareText) { Label("分享", systemImage: "square.and.arrow.up") }
+                ShareButton({ [AppLinks.shareText] }) { Label("分享", systemImage: "square.and.arrow.up") }
                     .buttonStyle(.capsule())
             }
         }
@@ -170,6 +169,19 @@ enum PhotoAlbum {
     /// Only adds to the album, so it asks for nothing more than that. Says how it went in a toast.
     @MainActor
     static func add(_ image: UIImage, app: AppModel) async {
+        await add(app: app) { PHAssetChangeRequest.creationRequestForAsset(from: image) }
+    }
+
+    /// A picture the app drew from AI's words: saved as the PNG `AIMark.png` makes, as it is, so
+    /// the label in its metadata goes with it.
+    @MainActor
+    static func add(aiPicture image: UIImage, app: AppModel) async {
+        guard let picture = AIMark.png(image) else { return await add(image, app: app) }
+        await add(app: app) { PHAssetCreationRequest.forAsset().addResource(with: .photo, data: picture, options: nil) }
+    }
+
+    @MainActor
+    private static func add(app: AppModel, change: @escaping @Sendable () -> Void) async {
         let status = await PHPhotoLibrary.requestAuthorization(for: .addOnly)
         guard status == .authorized || status == .limited else {
             app.showToast(String(localized: "没有相册权限，可以在系统设置里允许 Fish Pocket 添加照片"))
@@ -177,7 +189,7 @@ enum PhotoAlbum {
             return
         }
         do {
-            try await PHPhotoLibrary.shared().performChanges { PHAssetChangeRequest.creationRequestForAsset(from: image) }
+            try await PHPhotoLibrary.shared().performChanges(change)
             app.showToast(String(localized: "已保存到相册"))
             Haptics.success()
         } catch {
@@ -196,7 +208,12 @@ struct SharePoster: View {
     private static let body = Color(red: 0.333, green: 0.333, blue: 0.361)
     private static let muted = Color(red: 0.420, green: 0.420, blue: 0.447)
     private static let pocketMuted = Color(red: 0.639, green: 0.639, blue: 0.667)
-    private static let halo = Color(red: 0.906, green: 0.929, blue: 0.976)
+    /// The mascot and the circle behind it, in the edition's colours. Fish Pocket Global's are its
+    /// icon's coral: docs/design/brand/make-icons.py recolours the mascot, and the circle is the
+    /// mainland colour put through the same recolouring (`recolored`).
+    private static let mascot = AppStoreApp.isGlobal ? "ShareMascotGlobal" : "ShareMascot"
+    private static let halo = AppStoreApp.isGlobal
+        ? Color(red: 0.976, green: 0.929, blue: 0.922) : Color(red: 0.906, green: 0.929, blue: 0.976)
     private static let dot = Color(red: 0.863, green: 0.863, blue: 0.878)
 
     private static let width: CGFloat = 360
@@ -214,7 +231,7 @@ struct SharePoster: View {
                 .fill(Self.halo)
                 .frame(width: 184, height: 184)
                 .offset(x: 88, y: 232)
-            Image("ShareMascot")
+            Image(Self.mascot)
                 .resizable()
                 .frame(width: 220, height: 220)
                 .offset(x: 70, y: 214)
@@ -254,7 +271,7 @@ struct SharePoster: View {
                 if let image = AppStoreApp.iconImage {
                     Image(uiImage: image).resizable()
                 } else {
-                    Image("LaunchMark").resizable().scaledToFit()
+                    Image(AppStoreApp.launchMark).resizable().scaledToFit()
                 }
             }
             .frame(width: 26, height: 26)

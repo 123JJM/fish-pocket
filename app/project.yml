@@ -26,7 +26,7 @@ settings:
     # One version everywhere: the app, its extension, the App Store and the `v<version>` release tag.
     # Changing it sends the TestFlight public beta back through review: a beta build bumps the build number.
     # App Store and GitHub releases do bump it, or the update check never sees them.
-    MARKETING_VERSION: "1.2.3"
+    MARKETING_VERSION: "1.2.5"
     CURRENT_PROJECT_VERSION: "12"
     # UI strings: SwiftUI literals and String(localized:) go to the String Catalog at build time.
     SWIFT_EMIT_LOC_STRINGS: YES
@@ -37,11 +37,21 @@ settings:
     DSH_BUNDLE_ID: com.wsw.dsh-ios
     # The app's App Store id (AppStoreApp.swift): its page, where people rate it, the share poster's QR code.
     DSH_APP_STORE_ID: "6830703602"
+    # Which edition this build is (Core/Edition.swift). `cn`, the mainland
+    # China edition, lists only model and image services in mainland China on its own screens;
+    # `global` lists them all.
+    DSH_EDITION: cn
+    # Fish Pocket Global's App Store id: the mainland edition points to it when its App Store is
+    # outside mainland China (Core/GlobalEditionOffer.swift).
+    DSH_GLOBAL_APP_STORE_ID: "6841116721"
     # The name under the icon (also the share sheet's, the widgets' and the watch app's), and the main
     # icon set (the watch app has one of the same name). The international app's are its own, so the
     # two can be told apart on one home screen; docs/design/brand/make-icons.py draws AppIconGlobal.
     DSH_DISPLAY_NAME: Fish Pocket
     DSH_APP_ICON: AppIcon
+    # The launch screen's mark, which the engine start-up screen keeps in place (AppStoreApp.launchMark):
+    # the main icon with rounded corners, drawn for each edition by the same script.
+    DSH_LAUNCH_MARK: LaunchMark
     # The container the app and the widget extension share (widget snapshot). Rename it with the bundle ID.
     DSH_APP_GROUP: group.com.wsw.dsh-ios
     # The app's link scheme (Shared/DshLink.swift): every link the app makes uses it, the widgets and
@@ -77,8 +87,10 @@ settingGroups:
   GlobalEdition:
     DSH_BUNDLE_ID: com.wsw.fishpocket.global
     DSH_APP_STORE_ID: "6841116721"
+    DSH_EDITION: global
     DSH_DISPLAY_NAME: Fish Pocket Global
     DSH_APP_ICON: AppIconGlobal
+    DSH_LAUNCH_MARK: LaunchMarkGlobal
     DSH_APP_GROUP: group.com.wsw.fishpocket.global
     DSH_URL_SCHEME: fishpocketglobal
     DSH_LEGACY_URL_SCHEME: ""
@@ -182,6 +194,9 @@ targetTemplates:
       # native/ios-native 的 weather：某个坐标的天气和预报。要 App ID 开了 WeatherKit
       # 才答得出来，见 docs/native-services.md。
       - sdk: WeatherKit.framework
+      # music 的 Apple Music 曲库那一半（MusicCatalogProvider.swift）。不要 entitlement，
+      # 但 App ID 要开 MusicKit 这项 App Service，不然拿不到开发者令牌。
+      - sdk: MusicKit.framework
       - sdk: libz.tbd
       - sdk: libiconv.tbd
       - package: SwiftTerm
@@ -191,6 +206,18 @@ targetTemplates:
       - target: DshShare${edition}
       # The watch app rides inside the iPhone app and is installed with it.
       - target: DshWatch${edition}
+    preBuildScripts:
+      # The mainland edition's release build writes the service's code into the metadata of the
+      # pictures it hands on (Views/AIMark.swift). Without FISH_POCKET_CONTENT_PRODUCER those would
+      # name the app instead, so the build stops here; Debug builds and the other edition go on.
+      - name: Check content producer code
+        basedOnDependencyAnalysis: false
+        script: |
+          producer="$(printf '%s' "${FISH_POCKET_CONTENT_PRODUCER:-}" | tr -d '[:space:]')"
+          if [ "$CONFIGURATION" = "Release" ] && [ "$DSH_EDITION" = "cn" ] && [ -z "$producer" ]; then
+            echo "error: FISH_POCKET_CONTENT_PRODUCER is empty. The mainland release build needs the service's code for the metadata of the pictures it hands on: set it in .env.local or the workflow's environment, or pass it to xcodebuild."
+            exit 1
+          fi
     postBuildScripts:
       # CPython's standard library into the bundle (python/lib), and each extension
       # module turned into a framework under Frameworks, as App Store binaries must be:
@@ -215,7 +242,7 @@ targetTemplates:
         # Launch: the page colour and the mark, which the engine start-up screen keeps in place.
         UILaunchScreen:
           UIColorName: Background
-          UIImageName: LaunchMark
+          UIImageName: $(DSH_LAUNCH_MARK)
           UIImageRespectsSafeAreaInsets: false
         # iPhone: upright only. Turned upright from sideways on a big iPhone, iOS 26 and 27 crashed in
         # the system's rotation (a tab out of sight held the conversation's inspector), and the phone
@@ -229,17 +256,19 @@ targetTemplates:
         # ProMotion: without this an iPhone app stays at 60 Hz.
         CADisableMinimumFrameDurationOnPhone: true
         # 输入框的「拍照」(C-104)，和远程控制的扫码登录。
-        NSCameraUsageDescription: 拍照后作为附件发给智能体，或扫描电脑上的登录二维码。
+        NSCameraUsageDescription: 拍照后作为附件发给智能体，或扫描电脑上的登录二维码。Mini App 也能用它扫码；你允许过的 Mini App 还能在页面里显示相机画面。
         # 本机能力「日历」。这条弹窗是用户在点「允许」前唯一一次被告知的机会，
         # 所以第二句写明数据会随对话发出去（docs/native-services.md §6.2.1）。
         # iOS 17 起读日历必须要 full access，没有只读档。
-        NSCalendarsFullAccessUsageDescription: 让智能体按你的要求查看和安排日程。为回答你的问题，相关日程内容会随对话发送给你选择的模型服务商。
+        NSCalendarsFullAccessUsageDescription: 让智能体按你的要求查看和安排日程，你允许过的 Mini App 也可以读取日程。智能体读到的日程内容会随对话发送给你选择的模型服务商。
+        # Mini App 的「添加日程」：只要能添加，系统编辑页由用户点「添加」才存（MiniAppPermissions.swift）。
+        NSCalendarsWriteOnlyAccessUsageDescription: 让 Mini App 把日程添加到你的日历。每次都会先打开系统的日程编辑页，你点「添加」才会存。
         # 本机能力「提醒」。同样的理由：第二句是产品选择，不是硬性要求。
         NSRemindersFullAccessUsageDescription: 让智能体按你的要求查看和创建提醒。为回答你的问题，相关提醒内容会随对话发送给你选择的模型服务商。
-        NSPhotoLibraryAddUsageDescription: 把分享海报和交流群二维码保存到相册。
+        NSPhotoLibraryAddUsageDescription: 把对话里的图片、分享为图片的长图、分享海报和交流群二维码保存到相册，也让你允许过的 Mini App 把图片和视频存进相册。
         # 本机能力「位置」。只要 when-in-use，不做任何后台或持续定位，所以第一句
         # 就说清楚是「用到的时候问一次」，免得用户以为我们在跟着他。
-        NSLocationWhenInUseUsageDescription: 让智能体在你问「我在哪」「附近有什么」时读取一次当前位置。只在用到时读，不会持续记录。为回答你的问题，位置会随对话发送给你选择的模型服务商。
+        NSLocationWhenInUseUsageDescription: 让智能体在你问「我在哪」「附近有什么」时读取一次当前位置，你允许过的 Mini App 也可以在用到时读取一次。只在用到时读，不会持续记录。智能体读到的位置会随对话发送给你选择的模型服务商。
         # 本机能力「健康」。iOS 查不到读权限的状态（Apple 故意不给，防推断），
         # 所以这个框是用户唯一一次被完整告知的机会，必须把「会发给模型服务商」
         # 说在前面（§6.1）。只读，App 从不请求写权限。
@@ -247,8 +276,10 @@ targetTemplates:
         # 只要带 HealthKit entitlement，Info.plist 就必须同时有 Update 描述，哪怕从不请求写权限。
         # 所以这句只说一件事：不写。
         NSHealthUpdateUsageDescription: 这个版本不会向「健康」写入或修改任何数据。
+        # 未成年人模式忘记监护人密码时，用这台设备的面容 ID 或锁屏密码验证后设置新密码。
+        NSFaceIDUsageDescription: 忘记未成年人模式的监护人密码时，用面容 ID 确认是你本人，再设置新的密码。
         # 按住说话（语音输入）。录音只在按住时进行，直接发给用户自己配置的火山引擎。
-        NSMicrophoneUsageDescription: 按住输入栏说话时录音，把语音转成文字。录音直接发送给你在「语音输入」里设置的火山引擎识别服务，App 不保存录音；松手后识别出的文字会随对话发送给你选择的模型服务商。
+        NSMicrophoneUsageDescription: 按住输入栏说话时录音，把语音转成文字。录音直接发送给你在「语音输入」里设置的火山引擎识别服务，App 不保存录音；松手后识别出的文字会随对话发送给你选择的模型服务商。你允许过的 Mini App 也能在页面里使用麦克风。
         # 本机能力「语音转写」。只转写已有的录音文件，不录音、不要麦克风权限。
         # 第二句是重点：默认只在本机识别，走云端必须调用方显式指定。
         NSSpeechRecognitionUsageDescription: 让智能体在你要求时读出录音文件里说了什么。默认只在本机识别，录音不离开手机；只有在明确指定云端识别时，录音才会发送给 Apple 的服务器。为回答你的问题，转写出的文字会随对话发送给你选择的模型服务商。这项能力不录音，也不使用麦克风。
@@ -265,9 +296,11 @@ targetTemplates:
         # 本机能力「通讯录」。只读，所以最后一句和照片那条一样是实情。
         NSContactsUsageDescription: 让智能体在你要求时按名字、电话或邮箱查找联系人，比如替你写邮件前查对方的地址。为回答你的问题，查到的联系人信息会随对话发送给你选择的模型服务商。App 不会添加、修改或删除任何联系人。
         # 本机能力「音乐」。键名里有 AppleMusic，管的其实是整个媒体资料库。
-        NSAppleMusicUsageDescription: 让智能体按你的要求在音乐资料库里找歌和歌单，并控制播放。为回答你的问题，歌曲和歌单的名称会随对话发送给你选择的模型服务商。
+        NSAppleMusicUsageDescription: 让智能体和你允许的 Mini App 在你的音乐资料库和 Apple Music 里找歌、播放和控制播放。智能体为回答你的问题，会把歌曲和歌单的名称随对话发送给你选择的模型服务商。
         # Only standard TLS/HTTPS through Security.framework and Node's OpenSSL; no proprietary crypto.
         ITSAppUsesNonExemptEncryption: false
+        # 连局域网地址时（自己添加的 http 连接器、ComfyUI、智能体访问家里的设备），iOS 先弹「本地网络」授权。
+        NSLocalNetworkUsageDescription: 连接你填写的局域网地址，比如家里电脑上的连接器（MCP 服务）或 ComfyUI。智能体按你的要求访问局域网里的设备时也会用到。
         # The engine serves plain HTTP on 127.0.0.1 only.
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true
@@ -304,6 +337,10 @@ targetTemplates:
             CFBundleTypeRole: Viewer
             LSHandlerRank: Alternate
             LSItemContentTypes: [cc.kurocat.kurocat, cc.kurocat.kurokb]
+        # Required with document types (ITMS-90737). DeskPetLibrary reads an opened file through
+        # its security scope, so it can stay where it is; without UIFileSharingEnabled the app's
+        # own files still do not show in Files.
+        LSSupportsOpeningDocumentsInPlace: true
         # fishpocket://session/<id>, fishpocket://new and the rest (Shared/DshLink.swift); `dsh` only
         # for old links. An empty legacy scheme (a test build) registers nothing.
         CFBundleURLTypes:
@@ -311,11 +348,18 @@ targetTemplates:
             CFBundleURLSchemes: ["$(DSH_URL_SCHEME)", "$(DSH_LEGACY_URL_SCHEME)"]
         # Fish Pocket credits (FishPocketAPI): the service's https origin; empty hides the feature.
         FishPocketAPIURL: $(FISH_POCKET_API_URL)
+        # Who made the pictures the app draws, in their metadata (Views/AIMark.swift); empty names the app.
+        FishPocketContentProducer: $(FISH_POCKET_CONTENT_PRODUCER)
         # Shared/WidgetSnapshot.swift reads the group from here.
         DshAppGroup: $(DSH_APP_GROUP)
         DshURLScheme: $(DSH_URL_SCHEME)
         DshLegacyURLScheme: $(DSH_LEGACY_URL_SCHEME)
         DshAppStoreID: $(DSH_APP_STORE_ID)
+        DshGlobalAppStoreID: $(DSH_GLOBAL_APP_STORE_ID)
+        # Core/Edition.swift: `cn` or `global`.
+        DshEdition: $(DSH_EDITION)
+        # Apple Music's subscription offer (MiniApps/MiniAppMusic.swift): the affiliate token; empty: none.
+        DshAppleMusicAffiliateToken: $(DSH_APPLE_MUSIC_AFFILIATE_TOKEN)
         # 本机能力 → 操控其他 App asks whether iCTRL is installed (Views/PhoneControlView.swift).
         LSApplicationQueriesSchemes: [ictrl]
         # The messages it reports sending to Bots and groups (DshIOS/ShareSuggestions.swift).
@@ -332,6 +376,13 @@ targetTemplates:
         # 本机能力「智能家居」。没有它 HomeKit 返回零个家，而那个「零」和「用户
         # 真的没配过家」长得一模一样——会把配置问题伪装成代码问题。
         com.apple.developer.homekit: true
+        # 本机能力「天气」和 Mini App 的 weather.*。没有它 WeatherKit 每次都拒绝
+        # （App ID 上也要开 WeatherKit，Capabilities 和 App Services 两处）。
+        com.apple.developer.weatherkit: true
+        # App Attest (Core/DeviceProof.swift): the Fish Pocket service counts text codes per device.
+        # Production in every build, debug ones too, so they prove themselves to the live service;
+        # the App ID needs App Attest on.
+        com.apple.developer.devicecheck.appattest-environment: production
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(DSH_BUNDLE_ID)
@@ -339,6 +390,12 @@ targetTemplates:
         # The Fish Pocket API origin (https://…). Empty in source builds: forks and local
         # builds run without the service; the release build sets it.
         FISH_POCKET_API_URL: ""
+        # The Apple Services Performance Partners token for Apple Music's subscription offer.
+        # Empty in source builds; the release build sets it, like FISH_POCKET_API_URL.
+        DSH_APPLE_MUSIC_AFFILIATE_TOKEN: ""
+        # The service's code for the pictures' metadata (Views/AIMark.swift). Empty in source builds;
+        # the release build sets it, as it does the API origin.
+        FISH_POCKET_CONTENT_PRODUCER: ""
         # Design tokens (docs/design/README.md §3) live in Assets.xcassets; the accent is the ink colour.
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         # The icons people can switch to in Settings (DshIOS/Views/AppIconPage.swift); drawn by docs/design/brand (make-icons.py and the make-*-icons.swift scripts).
@@ -361,6 +418,9 @@ targetTemplates:
     info:
       path: LiveActivity/Info.plist
       properties:
+        # Which edition, as the app's DshEdition: the call's lock screen shows the AI label in the
+        # mainland edition only.
+        DshEdition: $(DSH_EDITION)
         CFBundleDisplayName: $(DSH_DISPLAY_NAME)
         CFBundleDevelopmentRegion: en
         CFBundleShortVersionString: $(MARKETING_VERSION)

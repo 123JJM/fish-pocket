@@ -21,6 +21,9 @@ fish=()
 if [ -n "${FISH_POCKET_API_URL:-}" ]; then
   fish=(FISH_POCKET_API_URL="$FISH_POCKET_API_URL")
 fi
+if [ -n "${FISH_POCKET_CONTENT_PRODUCER:-}" ]; then
+  fish+=(FISH_POCKET_CONTENT_PRODUCER="$FISH_POCKET_CONTENT_PRODUCER")
+fi
 xcodebuild -project DshIOS.xcodeproj -scheme DshIOS -destination "platform=iOS Simulator,name=$device" \
   -derivedDataPath build/DerivedData -skipPackagePluginValidation ${fish[@]+"${fish[@]}"} build -quiet
 app="build/DerivedData/Build/Products/Debug-iphonesimulator/DshIOS.app"

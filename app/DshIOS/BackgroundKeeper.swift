@@ -10,11 +10,11 @@ import UIKit
 /// - Always: a UIKit background task gives in-flight turns the usual ~30 s grace, ended early
 ///   once nothing is running.
 /// - The 后台保活 →「静音音频」switch (on by default; in 设置, `KeepAliveSection`): silent, mixable audio keeps the process alive (the `audio` background
-///   mode). With「仅在有未完成任务或计划时」on (the default), only while the 活动 tab lists work
-///   that needs this engine (a running session, a background job, a switched-on automation, a
-///   connected chat app; `AppModel.keepsAppAlive`): once that list stays empty for `linger`, the
-///   audio stops and the system suspends the app as it would any other; nothing wakes it until the
-///   user is back. With it off, the audio plays the whole time the app is off screen.
+///   mode). With「仅在有未完成任务或计划时」off (the default), the audio plays the whole time the
+///   app is off screen. With it on, only while the 活动 tab lists work that needs this engine (a
+///   running session, a background job, a switched-on automation, a connected chat app;
+///   `AppModel.keepsAppAlive`): once that list stays empty for `linger`, the audio stops and the
+///   system suspends the app as it would any other; nothing wakes it until the user is back.
 /// - The 后台保活 →「任务续跑」switch (iOS 26+, off by default): a
 ///   `BGContinuedProcessingTask` when the app leaves the screen with sessions running, so a turn
 ///   can finish off screen; the system shows its progress and the user can stop it there. Not
@@ -24,9 +24,12 @@ final class BackgroundKeeper {
     static let shared = BackgroundKeeper()
     /// 静音音频: the setting the app has had from the start, so a switch turned off stays off.
     static let enabledKey = "backgroundKeepAlive"
-    /// 仅在有未完成任务或计划时.
+    /// 仅在有未完成任务或计划时: off unless the user turns it on.
     static let onDemandKey = "backgroundKeepAliveOnDemand"
+    static let onDemandDefault = false
+    /// 任务续跑: off unless the user turns it on.
     static let continuedKey = "continuedProcessing"
+    static let continuedDefault = false
     /// Matches `BGTaskSchedulerPermittedIdentifiers` in project.yml.
     private static let taskPrefix = (Bundle.main.bundleIdentifier ?? "com.wsw.dsh-ios") + ".task"
     /// How long the audio outlasts the work: a group's members answer one after another, a
@@ -36,9 +39,9 @@ final class BackgroundKeeper {
     /// Keep running with silent audio.
     var enabled: Bool { UserDefaults.standard.object(forKey: Self.enabledKey) as? Bool ?? true }
     /// Only while there is work.
-    var onDemand: Bool { UserDefaults.standard.object(forKey: Self.onDemandKey) as? Bool ?? true }
+    var onDemand: Bool { UserDefaults.standard.object(forKey: Self.onDemandKey) as? Bool ?? Self.onDemandDefault }
     /// Continued-processing tasks.
-    var continuedEnabled: Bool { UserDefaults.standard.bool(forKey: Self.continuedKey) }
+    var continuedEnabled: Bool { UserDefaults.standard.object(forKey: Self.continuedKey) as? Bool ?? Self.continuedDefault }
 
     private var inBackground = false
     /// A voice call is on (`setCallActive`).

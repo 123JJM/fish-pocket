@@ -102,7 +102,7 @@ The engine runs on the phone, so the agent can use what your iPhone already has.
 
 **Calendar · Reminders · Alarms · Contacts · Health · Photos · Files · Music · Location · Maps · Smart Home · Mail & Messages**, plus on-device recognition such as image reading and transcription.
 
-You turn on each one yourself under Explore → Connectors → Device capabilities (in the sidebar on an iPad before iOS 18), and the agent cannot use what is off. Once on, plugins you install can use it too, and there is a record of what was used.
+You turn on each one yourself under Explore → Connectors → Device capabilities, and the agent cannot use what is off. Once on, plugins you install can use it too, and there is a record of what was used.
 
 ## Phone control
 
@@ -113,7 +113,7 @@ With the open-source app [iCTRL](https://github.com/OpenMinis/iCTRL) installed, 
 - **Only on this phone.** iCTRL's service listens on the device only; keep its built-in remote access off. What the agent sees in other apps goes with the conversation to the model provider you chose.
 - **See what it did.** While the agent works other apps, it records the screen and puts the video in the chat, played back at 2× by default; sharing it makes a video in a Fish Pocket frame.
 
-It is an optional advanced feature, on iPhone and iPad. iCTRL is a third-party open-source app, not provided by Fish Pocket, and needs iOS 17.4 or later, Developer Mode and sideloading; a free Apple ID is enough, and the first setup takes a computer once. When Phone Control under Explore (in the sidebar on an iPad before iOS 18) shows Running, it is ready. For every step, see the [setup guide](https://fish.deepseek1024.com/en/phone-control/) on the website.
+It is an optional advanced feature, on iPhone and iPad. iCTRL is a third-party open-source app, not provided by Fish Pocket, and needs iOS 17.4 or later, Developer Mode and sideloading; a free Apple ID is enough, and the first setup takes a computer once. When Phone Control under Explore shows Running, it is ready. For every step, see the [setup guide](https://fish.deepseek1024.com/en/phone-control/) on the website.
 
 ## Make your own tools
 
@@ -261,7 +261,7 @@ More answers on the [website](https://fish.deepseek1024.com/en/#faq).
 - [x] Built-in Python 3.15, with pip and venv
 - [x] Built-in FFmpeg: `ffmpeg` and `ffprobe`
 - [x] Remote control: manage the Codex, Claude Code and DSH sessions on your computers and servers from the phone, with the same Lock Screen, Dynamic Island and widgets as sessions on the device (through Agents Anywhere)
-- [ ] Move the bash interpreter off the engine thread
+- [x] Move the bash interpreter off the engine thread ([#451](https://github.com/imsai-sh/fish-pocket/issues/451)): a heavy command in one conversation or Bot no longer holds up the others
 - [x] Bot mode: hand tasks to the agent in your pocket from a chat
 - [x] Phone control: the agent taps through other apps for you, through iCTRL
 - [x] Your own tools: make little tools and games in a chat and put them on the Home Screen

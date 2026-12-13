@@ -1,13 +1,15 @@
 import SwiftUI
 
 /// What dsh-image-gen's tools made, under their row in the conversation: the pictures at full
-/// size (tap for the viewer, which saves, shares and marks them up), the provider and model
-/// that made them, a placeholder while they are being made, and, when it failed, why, with
+/// size (tap for the viewer, which saves, shares and marks them up; no line on who made them,
+/// a report still carries it), a placeholder while they are being made, and, when it failed,
+/// why, with
 /// the way to the settings that fix it. The row above still opens the call's details.
 struct ImageGenCard: View {
     let call: ToolCall
     let live: Bool
     @Environment(AppModel.self) private var app
+    @Environment(\.sessionModel) private var session
 
     static let tools: Set<String> = ["generate_image", "generate_images", "edit_image"]
     static func handles(_ call: ToolCall) -> Bool { tools.contains(call.displayName) }
@@ -72,15 +74,18 @@ struct ImageGenCard: View {
         let images = call.resultImages.filter { $0.attachmentId != nil }
         VStack(alignment: .leading, spacing: 6) {
             if images.count == 1, let only = images.first {
-                AttachmentThumb(attachment: only, size: ImageGroup.singleSize(only))
+                AttachmentThumb(attachment: only, size: ImageGroup.singleSize(only), stamps: stamps(0))
+                    .modifier(ReportMenu(subject: { await subject(only, index: 0) }))
             } else if !images.isEmpty {
-                tiles(count: images.count) { index in AttachmentThumb(attachment: images[index], size: Self.tile) }
+                tiles(count: images.count) { index in
+                    AttachmentThumb(attachment: images[index], size: Self.tile, stamps: stamps(index))
+                        .modifier(ReportMenu(subject: { await subject(images[index], index: index) }))
+                }
             } else if call.meta["kind"].string == "dsh-image-gen-svg" {
                 Label(call.meta["savedTo"].string.map { String(localized: "SVG 矢量图已保存到 \($0)") } ?? String(localized: "SVG 矢量图在调用详情里"), systemImage: "square.on.circle")
                     .font(.footnote)
                     .foregroundStyle(Palette.secondary)
             }
-            if let caption { Text(caption).font(.caption).foregroundStyle(Palette.secondary).lineLimit(1) }
             ForEach(Array(failures.enumerated()), id: \.offset) { _, line in
                 Label(line, systemImage: "exclamationmark.triangle")
                     .font(.footnote)
@@ -90,16 +95,51 @@ struct ImageGenCard: View {
         }
     }
 
-    /// 「Google Gemini · gemini-3.1-flash-image」: the first image's maker, as the plugin records it.
+    /// 「Google Gemini」: the first image's maker, as the plugin records it, for a report.
     /// An OpenAI-compatible channel goes by its own name (「Fish Pocket 账号（Seedream）」).
-    private var caption: String? {
+    private var maker: String? {
         let meta = batch ? call.meta["images"][0] : call.meta
         guard let raw = meta["provider"].string else { return nil }
-        let provider = raw == ImageGenProvider.openaiCompat.rawValue && meta["channel"].string != nil
+        return raw == ImageGenProvider.openaiCompat.rawValue && meta["channel"].string != nil
             ? ImageGenChannel.title(of: meta["channel"].string ?? "", in: app.settings.namespace(ImageGenModel.namespace)?["value"] ?? .null)
             : ImageGenProvider(rawValue: raw)?.title ?? raw
-        let model = meta["model"].string ?? ""
-        return model.isEmpty ? provider : "\(provider) · \(model)"
+    }
+
+    /// 「Google Gemini · gemini-3.1-flash-image」: the maker and its model, for a report only.
+    private var madeBy: String? {
+        guard let maker else { return nil }
+        let model = (batch ? call.meta["images"][0] : call.meta)["model"].string ?? ""
+        return model.isEmpty ? maker : "\(maker) · \(model)"
+    }
+
+    /// Whether the `index`th picture leaves the mainland edition with 「AI生成」 drawn on it: all do
+    /// but those whose maker puts a visible mark on them itself. Seedream on the user's own key is
+    /// asked for its mark (`Edition.settleImageWatermark`) unless the setting was turned off since
+    /// elsewhere, the Fish Pocket channel always has it, and Zhipu marks its pictures unless asked
+    /// not to, which the plugin never does. A picture whose maker is not recorded is stamped too.
+    private func stamps(_ index: Int) -> Bool {
+        guard Edition.isMainland else { return false }
+        let meta = batch ? call.meta["images"][index] : call.meta
+        switch meta["provider"].string {
+        case ImageGenProvider.seedream.rawValue:
+            return app.settings.namespace(ImageGenModel.namespace)?["value"]["seedreamWatermark"].bool == false
+        case ImageGenProvider.zhipu.rawValue: return false
+        case ImageGenProvider.openaiCompat.rawValue: return meta["channel"].string != FishPocketImageGen.channelID
+        default: return true
+        }
+    }
+
+    /// A picture to report: the picture, the prompt it was made from and what made it.
+    private func subject(_ attachment: Attachment, index: Int) async -> ContentReports.Subject? {
+        guard let id = attachment.attachmentId, let session else { return nil }
+        var image = session.cachedImage(id)
+        if image == nil { image = await session.image(attachment) }
+        guard let image else { return nil }
+        let prompts = call.arguments["prompts"].array.compactMap { $0.string ?? $0["prompt"].string }
+        let prompt = batch
+            ? (prompts.count == call.resultImages.count && index < prompts.count ? prompts[index] : prompts.joined(separator: "\n"))
+            : call.arguments["prompt"].string ?? call.arguments["instruction"].string ?? ""
+        return ContentReports.Subject(kind: .image, text: prompt, image: image, model: madeBy)
     }
 
     /// A batch reports the prompts that failed, one line each after its first.
@@ -144,5 +184,18 @@ struct ImageGenCard: View {
         .padding(14)
         .frame(maxWidth: 320, alignment: .leading)
         .background(Palette.field, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+}
+
+/// 举报 on a long press of a made picture, where reporting is offered (no menu at all elsewhere).
+private struct ReportMenu: ViewModifier {
+    let subject: () async -> ContentReports.Subject?
+
+    func body(content: Content) -> some View {
+        if ContentReports.shared.available {
+            content.contextMenu { ContentReportButton(subject: subject) }
+        } else {
+            content
+        }
     }
 }

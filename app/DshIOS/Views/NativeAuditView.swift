@@ -68,6 +68,8 @@ struct NativeAuditEntry: Identifiable {
     let at: Date
     /// 调用方自报的名字。不可信——命名里带 claim 就是为了让人别拿它做判定。
     let callerClaim: String?
+    /// App 自己认出来的来源（「Mini App · 名字」），可信，和自报的 `callerClaim` 分开。
+    let source: String?
     /// 能力自己给的一行说明，语言中性（日期、数量、用户自己的文字）。
     let summary: String?
 
@@ -78,6 +80,7 @@ struct NativeAuditEntry: Identifiable {
                 op: entry["op"] as? String ?? "",
                 at: Date(timeIntervalSince1970: entry["at"] as? TimeInterval ?? 0),
                 callerClaim: entry["caller"] as? String,
+                source: entry["source"] as? String,
                 summary: entry["summary"] as? String
             )
         }
@@ -85,7 +88,11 @@ struct NativeAuditEntry: Identifiable {
 
     /// 「日历 · 读取事件」。文案查不到就退回原始 id，这样新能力不会显示成空白。
     var title: String {
-        let name = NativeCapability.all.first { $0.id == capability }?.title ?? capability
+        let name = switch capability {
+        case "camera": String(localized: "相机")
+        case "microphone": String(localized: "麦克风")
+        default: NativeCapability.all.first { $0.id == capability }?.title ?? capability
+        }
         return "\(name) · \(operationName)"
     }
 
@@ -103,12 +110,17 @@ struct NativeAuditEntry: Identifiable {
         case ("notify", "schedule"): return String(localized: "设定提醒")
         case ("notify", "cancel"): return String(localized: "取消提醒")
         case ("notify", "pending"): return String(localized: "查看待发提醒")
+        case ("location", "current"): return String(localized: "读取当前位置")
+        case ("camera", "feed"): return String(localized: "打开相机画面")
+        case ("microphone", "feed"): return String(localized: "打开麦克风")
+        case ("photos", "save"): return String(localized: "存到相册")
         default: return op
         }
     }
 
     /// 本体自报的名字在 UI 上说成「智能体」，插件直接显示它报的包名。
     var callerLabel: String {
+        if let source { return source }
         switch callerClaim {
         case nil, "": return String(localized: "未知来源")
         case "dsh", "root": return String(localized: "智能体")

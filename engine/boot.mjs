@@ -7,6 +7,7 @@ import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parentPort } from 'node:worker_threads';
 import { installChildProcess } from './runtime/child-process.mjs';
+import { useShellWorkers } from './runtime/shell-pool.mjs';
 import { installModuleRedirects } from './runtime/module-redirects.mjs';
 import { installWorkerDefaults } from './runtime/worker-defaults.mjs';
 import { installSegmenter } from './runtime/intl-segmenter.mjs';
@@ -58,6 +59,9 @@ installWorkerDefaults();
 // No processes on iOS: child_process runs node/pnpm as worker threads and
 // everything else through the in-process shell (runtime/).
 installChildProcess();
+// Scripts run in shell workers, not on this thread, which every conversation
+// shares (runtime/shell-pool.mjs).
+useShellWorkers();
 // Native addons the engine imports (e.g. flock) resolve to JS stand-ins.
 installModuleRedirects();
 
@@ -129,6 +133,21 @@ try {
   if (outcome !== 'done') console.log(`[dsh-ios] web fetch default: ${outcome}`);
 } catch (error) {
   console.error('[dsh-ios] web fetch default not set', error);
+}
+
+// The plugins the app ships, switched on before DSH reads the profile: switched on once it
+// is up, each would restart it (plugins/ios-host/builtins.mjs). After the seeds above, the
+// first of which creates the profile on a first launch.
+try {
+  const { selectBuiltins } = await import('./plugins/ios-host/builtins.mjs');
+  const selected = await selectBuiltins({
+    profile: path.join(process.env.DSH_HOME, 'profiles', 'web'),
+    modules: path.join(here, 'node_modules'),
+    dir: process.env.DSH_IOS_DATA,
+  });
+  if (selected.length > 0) console.log(`[dsh-ios] built-in plugins switched on: ${selected.join(', ')}`);
+} catch (error) {
+  console.error('[dsh-ios] built-in plugins not switched on before start', error);
 }
 
 process.argv = [

@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import './style.css';
 import { t } from './i18n.js';
+import { useSaved } from './saved.js';
 
 const KEY = 'pomodoro.v1';
 const MODES = ['focus', 'short', 'long'];
@@ -9,16 +10,18 @@ const LIMITS = { focus: [5, 90], short: [1, 30], long: [5, 60], every: [2, 8] };
 
 const todayKey = () => new Date().toDateString();
 
+/// The phone's side of the app, where Fish Pocket offers it: nothing happens elsewhere.
+const fp = window.fishpocket;
+const can = (method) => !!(fp && fp.canUse && fp.canUse(method));
+
 /// Everything is kept as it changes: the user may leave at any moment. A running timer is kept as
 /// the time it ends, so it is right again after the page was closed or put away.
-function load() {
-  try {
-    const saved = JSON.parse(localStorage.getItem(KEY));
-    if (saved && saved.lengths) return saved;
-  } catch {}
+function read(saved) {
+  if (saved && saved.lengths) return saved;
   return { lengths: DEFAULTS, mode: 'focus', endsAt: null, left: DEFAULTS.focus * 60, streak: 0, day: todayKey(), done: 0 };
 }
 
+const clockTime = (ms) => new Date(ms).toLocaleTimeString(navigator.language, { hour: '2-digit', minute: '2-digit' });
 const clock = (seconds) => `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
 
 /// A soft two-note chime. iOS only lets a page play sound once a tap has started its audio.
@@ -47,7 +50,11 @@ function chime() {
 }
 
 export default function App() {
-  const [state, setState] = useState(load);
+  const [state, setState, ready] = useSaved(KEY, read);
+  return ready ? <Timer state={state} setState={setState} /> : null;
+}
+
+function Timer({ state, setState }) {
   const [now, setNow] = useState(Date.now());
   const [message, setMessage] = useState('');
   const [tuning, setTuning] = useState(false);
@@ -59,10 +66,6 @@ export default function App() {
   const total = state.lengths[state.mode] * 60;
   const left = running ? Math.max(0, Math.ceil((state.endsAt - now) / 1000)) : state.left;
   const progress = 1 - left / total;
-
-  useEffect(() => {
-    localStorage.setItem(KEY, JSON.stringify(state));
-  }, [state]);
 
   useEffect(() => {
     if (!running) return;
@@ -80,6 +83,7 @@ export default function App() {
     if (!running || left > 0 || finishing.current) return;
     finishing.current = true;
     chime();
+    if (can('vibrate.long')) fp.vibrate.long().catch(() => {});
     setMessage(t.done[state.mode]);
     setState((s) => {
       const day = todayKey();
@@ -87,7 +91,9 @@ export default function App() {
       if (s.mode === 'focus') {
         const streak = s.streak + 1;
         const next = streak % s.lengths.every === 0 ? 'long' : 'short';
-        return { ...s, mode: next, endsAt: null, left: s.lengths[next] * 60, streak, day, done: doneToday + 1 };
+        // The session just done, for 记到日历.
+        const finished = { start: s.endsAt - s.lengths.focus * 60 * 1000, end: s.endsAt };
+        return { ...s, mode: next, endsAt: null, left: s.lengths[next] * 60, streak, day, done: doneToday + 1, finished };
       }
       return { ...s, mode: 'focus', endsAt: null, left: s.lengths.focus * 60, day, done: doneToday };
     });
@@ -96,6 +102,31 @@ export default function App() {
   useEffect(() => {
     if (running) finishing.current = false;
   }, [running]);
+
+  // The screen stays on while the timer runs, unless the user turned that off.
+  const awake = state.awake !== false;
+  useEffect(() => {
+    if (!can('screen.keepOn')) return;
+    fp.screen.keepOn(running && awake).catch(() => {});
+  }, [running, awake]);
+
+  const [filed, setFiled] = useState(null);
+  const finished = state.finished && state.day === todayKey() ? state.finished : null;
+  const file = async () => {
+    try {
+      const added = await fp.calendar.addEvent({
+        title: t.eventTitle(Math.round((finished.end - finished.start) / 60000)),
+        start: finished.start,
+        end: finished.end,
+      });
+      if (added) {
+        setFiled(finished.end);
+        setState((s) => ({ ...s, finished: null }));
+      }
+    } catch (error) {
+      setMessage(t.calendarFailed);
+    }
+  };
 
   useEffect(() => {
     if (!message) return;
@@ -189,6 +220,17 @@ export default function App() {
             {done > 12 && <span className="more">+{done - 12}</span>}
           </span>
         </div>
+        {finished && can('calendar.addEvent') ? (
+          <button className="file" onClick={file}>
+            <span>{t.lastFocus(clockTime(finished.start), clockTime(finished.end))}</span>
+            <span className="file-action">
+              <svg viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5.5" width="16" height="14" rx="2.5" /><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4" /></svg>
+              {t.addToCalendar}
+            </span>
+          </button>
+        ) : filed ? (
+          <p className="file filed">{t.filed}</p>
+        ) : null}
         <button className="tune" onClick={() => setTuning((v) => !v)} aria-expanded={tuning}>
           <span>{t.lengths}</span>
           <span className="summary">
@@ -203,6 +245,12 @@ export default function App() {
                 onChange={(delta) => tune(mode, delta)} />
             ))}
             <Stepper label={t.every} value={state.lengths.every} unit={t.everyUnit} step={1} onChange={(delta) => tune('every', delta)} />
+            {can('screen.keepOn') && (
+              <label className="stepper toggle">
+                <span>{t.keepAwake}</span>
+                <input type="checkbox" checked={awake} onChange={(event) => setState((s) => ({ ...s, awake: event.target.checked }))} />
+              </label>
+            )}
           </div>
         )}
       </section>

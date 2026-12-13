@@ -1,38 +1,57 @@
+import LinkPresentation
 import SwiftUI
 
 /// Design tokens (docs/design/README.md §3). Each is a Color Set in
 /// Assets.xcassets with a light and a dark value; views use only these names.
+///
+/// The colours are the asset catalogue's, read through UIKit: in an `ImageRenderer` on iOS 18,
+/// SwiftUI's own `Color("Ink")` finds nothing ("No color named 'Ink' found in asset catalog")
+/// and draws clear, so a shared picture of a conversation came out without its text.
 enum Palette {
-    static let background = Color("Background")
-    static let ink = Color("Ink")
+    static let background = named("Background")
+    static let ink = named("Ink")
     /// Links in replies: the system's link blue, in both appearances.
     static let link = Color(uiColor: .link)
-    static let onInk = Color("OnInk")
-    static let secondary = Color("TextSecondary")
+    static let onInk = named("OnInk")
+    static let secondary = named("TextSecondary")
     /// A swipe action's button. The system draws its label white, and the ink is near white in
     /// dark mode, which hid 归档 and 取消归档: there it is the secondary grey, as 置顶 is.
     static let swipe = Color(uiColor: UIColor { traits in
         UIColor(named: traits.userInterfaceStyle == .dark ? "TextSecondary" : "Ink") ?? .label
     })
-    static let faint = Color("TextFaint")
+    /// A swipe action beside one in `secondary` (置顶 beside 隐藏 on the Bot list): the ink in light
+    /// mode, and in dark mode a deeper grey than the secondary, so the two do not run together.
+    static let swipeBeside = Color(uiColor: UIColor { traits in
+        UIColor(named: traits.userInterfaceStyle == .dark ? "TextFaint" : "Ink") ?? .label
+    })
+    /// A swipe action that deletes, removes or stops. The ink tint over the whole app takes the
+    /// place of the system's red for one with the destructive role too (white on near white in dark
+    /// mode), so each names it: the system's red, as it would be. Not `removed`, a colour for text:
+    /// in dark mode it is too light under the white label.
+    static let swipeDestructive = Color(uiColor: .systemRed)
+    static let faint = named("TextFaint")
     /// Composer and command blocks.
-    static let field = Color("Field")
+    static let field = named("Field")
     /// Grouped lists and the terminal.
-    static let grouped = Color("Grouped")
+    static let grouped = named("Grouped")
     /// User bubbles, the search field, the selected row.
-    static let bubble = Color("Bubble")
+    static let bubble = named("Bubble")
     /// Secondary buttons (reject, restart).
-    static let control = Color("Control")
-    static let stroke = Color("Stroke")
-    static let running = Color("StatusRunning")
-    static let waiting = Color("StatusWaiting")
+    static let control = named("Control")
+    static let stroke = named("Stroke")
+    static let running = named("StatusRunning")
+    static let waiting = named("StatusWaiting")
     /// The one color of the drawn icons on 探索: the piece of each that says what it does.
-    static let spot = Color("Spot")
-    static let addedBackground = Color("DiffAddBackground")
-    static let added = Color("DiffAddText")
-    static let removedBackground = Color("DiffDeleteBackground")
-    static let removed = Color("DiffDeleteText")
-    static let scrim = Color("Scrim")
+    static let spot = named("Spot")
+    static let addedBackground = named("DiffAddBackground")
+    static let added = named("DiffAddText")
+    static let removedBackground = named("DiffDeleteBackground")
+    static let removed = named("DiffDeleteText")
+    static let scrim = named("Scrim")
+
+    private static func named(_ name: String) -> Color {
+        Color(uiColor: UIColor(named: name) ?? .label)
+    }
 }
 
 /// The appearance choice lives in the engine (`ui-theme.preference`, shared with the web and
@@ -84,7 +103,9 @@ struct WindowAppearance: UIViewRepresentable {
 
 /// Pill buttons: `.primary` is ink on the page, `.secondary` the grey control fill.
 struct CapsuleButtonStyle: ButtonStyle {
-    enum Kind { case primary, secondary, outline }
+    /// `destructive`: white on the system's red, both set here; the app's ink tint would make a
+    /// destructive button's own colours white on near white in dark mode.
+    enum Kind { case primary, secondary, outline, destructive }
     var kind: Kind = .primary
     var height: CGFloat = 52
     var fill = true
@@ -92,7 +113,7 @@ struct CapsuleButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(height >= 44 ? .callout.weight(.semibold) : .subheadline.weight(.semibold))
-            .foregroundStyle(kind == .primary ? Palette.onInk : Palette.ink)
+            .foregroundStyle(kind == .primary ? Palette.onInk : kind == .destructive ? Color.white : Palette.ink)
             .padding(.horizontal, 16)
             .frame(maxWidth: fill ? .infinity : nil, minHeight: height)
             .background {
@@ -100,6 +121,7 @@ struct CapsuleButtonStyle: ButtonStyle {
                 case .primary: Capsule().fill(Palette.ink)
                 case .secondary: Capsule().fill(Palette.control)
                 case .outline: Capsule().strokeBorder(Palette.stroke)
+                case .destructive: Capsule().fill(Palette.swipeDestructive)
                 }
             }
             .contentShape(Capsule())
@@ -257,6 +279,7 @@ extension View {
 
     /// A conversation's title in the bar. From iOS 26 the bar is see-through with no blur at the
     /// top, so the title sits on glass, as the bar's buttons do, to stay readable over the messages.
+    /// A title that is a menu goes in `BarTitleRoom` too, or it runs over the buttons beside it.
     @ViewBuilder
     func barTitleGlass() -> some View {
         if #available(iOS 26.0, *) {
@@ -336,6 +359,21 @@ extension View {
                 if saving { ProgressView() } else { Button("保存", action: save).disabled(!canSave) }
             }
         }
+        .steadyBar()
+    }
+
+    /// Keeps the top bar of a page whose bar holds the page's own buttons (取消, 保存, 开始, ✕).
+    /// From iOS 27 the system minimizes a sheet's top bar as its content scrolls down on its own
+    /// (seen on iPhone Duo's outer screen): it blurs, then empties out. A field that gains focus
+    /// scrolls the content, so the bar went away exactly when the keyboard came up, buttons with it.
+    /// Applies to the navigation item of the page it is on: put it on the page inside the
+    /// `NavigationStack`, not on the sheet (it does nothing there); a pushed page needs its own.
+    @ViewBuilder func steadyBar() -> some View {
+        if #available(iOS 27.0, *) {
+            toolbarMinimizationBehavior(.never, for: .navigationBar)
+        } else {
+            self
+        }
     }
 
     /// Row fill (and no separators: rows group by space) for lists styled with
@@ -355,6 +393,7 @@ extension View {
                     .accessibilityLabel("关闭")
             }
         }
+        .steadyBar()
     }
 
     /// Leaves the page once `done` turns true: pops it, or closes the sheet it is the root of.
@@ -415,24 +454,119 @@ func copyToPasteboard(_ text: String) {
     Haptics.success()
 }
 
-/// The system share sheet, presented from whatever is on top. Not `ShareLink`:
-/// in a sheet opened from the chat, a `ShareLink` (in a toolbar menu at least)
-/// presents from the root controller, which is already presenting that sheet,
-/// so UIKit refuses and the tap does nothing.
+/// The system share sheet, presented from whatever is on top. Not `ShareLink`, anywhere
+/// in the app: on iOS 17 and 18, a `ShareLink` in a sheet or full-screen cover presents
+/// from the window's root controller, which is already presenting that sheet, so UIKit
+/// refuses and the tap does nothing (the session log export, #295; a toolbar menu, #139).
+/// iOS 26 gets it right, but a page can be a sheet in one layout and pushed in another.
+///
+/// `anchor` is the view that was tapped (`ShareButton` passes it): its window is the one to
+/// present in, as an iPad can have several, and the iPad popover points at it. A menu item
+/// has no view of its own; then the key window, with the popover in the middle of the page.
 @MainActor
-func presentShareSheet(_ items: [Any]) {
-    let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first { $0.activationState == .foregroundActive }
-        ?? UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-    guard var top = scene?.keyWindow?.rootViewController else { return }
+func presentShareSheet(_ items: [Any], from anchor: UIView? = nil) {
+    guard !items.isEmpty, var top = (anchor?.window ?? keyWindow())?.rootViewController else { return }
     while let presented = top.presentedViewController, !presented.isBeingDismissed { top = presented }
     let controller = UIActivityViewController(activityItems: items, applicationActivities: nil)
-    // iPad shows it as a popover, which needs an anchor: the middle of the page, no arrow.
     if let popover = controller.popoverPresentationController {
-        popover.sourceView = top.view
-        popover.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.midY, width: 0, height: 0)
-        popover.permittedArrowDirections = []
+        if let anchor, anchor.window != nil {
+            popover.sourceView = anchor
+            popover.sourceRect = anchor.bounds
+        } else {
+            popover.sourceView = top.view
+            popover.sourceRect = CGRect(x: top.view.bounds.midX, y: top.view.bounds.midY, width: 0, height: 0)
+            popover.permittedArrowDirections = []
+        }
     }
     top.present(controller, animated: true)
+}
+
+/// `controller` (an alert) presented from whatever is on top, as the share sheet is.
+@MainActor
+func presentOnTop(_ controller: UIViewController) {
+    guard var top = keyWindow()?.rootViewController else { return }
+    while let presented = top.presentedViewController, !presented.isBeingDismissed { top = presented }
+    top.present(controller, animated: true)
+}
+
+/// The window the user is working in: the app's key window, else the key window of a
+/// scene in front.
+@MainActor
+private func keyWindow() -> UIWindow? {
+    let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+    return scenes.lazy.compactMap(\.keyWindow).first { $0.isKeyWindow }
+        ?? scenes.first { $0.activationState == .foregroundActive }?.keyWindow
+        ?? scenes.first?.keyWindow
+}
+
+/// A button that opens the system share sheet (see `presentShareSheet`), in place of
+/// `ShareLink`. `items` is asked for at the tap, so a file is written only when it is shared.
+/// For a page's own buttons; in a menu or a toolbar, call `presentShareSheet` from a plain
+/// `Button`, as there is no view of the button's own to point the iPad popover at.
+struct ShareButton<Label: View>: View {
+    private let items: () -> [Any]
+    private let label: Label
+    @State private var anchor = ShareAnchor.Box()
+
+    init(_ items: @escaping () -> [Any], @ViewBuilder label: () -> Label) {
+        self.items = items
+        self.label = label()
+    }
+
+    var body: some View {
+        Button { presentShareSheet(items(), from: anchor.view) } label: { label }
+            .background(ShareAnchor(box: anchor))
+    }
+}
+
+/// A picture for the share sheet, with the title and thumbnail its header shows, as a
+/// `SharePreview` gave them. A bare `UIImage` gets an empty placeholder there.
+final class SharedImage: NSObject, UIActivityItemSource {
+    let image: UIImage
+    let title: String
+    /// The picture's own file, when there is one: shared as it is, so what is written in it (the
+    /// AI label a generated picture carries among it) goes along. `image` is then the preview only.
+    let file: URL?
+
+    init(_ image: UIImage, title: String, file: URL? = nil) {
+        self.image = image
+        self.title = title
+        self.file = file
+    }
+
+    func activityViewControllerPlaceholderItem(_ controller: UIActivityViewController) -> Any { file ?? image }
+
+    func activityViewController(_ controller: UIActivityViewController, itemForActivityType type: UIActivity.ActivityType?) -> Any? { file ?? image }
+
+    func activityViewControllerLinkMetadata(_ controller: UIActivityViewController) -> LPLinkMetadata? {
+        let metadata = LPLinkMetadata()
+        metadata.title = title
+        let picture = NSItemProvider(object: image)
+        metadata.imageProvider = picture
+        metadata.iconProvider = picture
+        return metadata
+    }
+}
+
+/// An empty view behind a `ShareButton`, to find its window and point the iPad popover at it.
+private struct ShareAnchor: UIViewRepresentable {
+    final class Box {
+        weak var view: UIView?
+    }
+
+    let box: Box
+
+    func makeUIView(context: Context) -> UIView {
+        let view = UIView()
+        view.isUserInteractionEnabled = false
+        view.isAccessibilityElement = false
+        box.view = view
+        return view
+    }
+
+    func updateUIView(_ view: UIView, context: Context) {
+        box.view = view
+    }
 }
 
 /// Hide the keyboard, whichever field (or the terminal) holds it. Not by sending
@@ -472,6 +606,17 @@ func clearFocusedSearchField() {
     guard let field = UIResponder.focused as? UISearchTextField else { return }
     field.unmarkText()
     field.text = ""
+}
+
+extension UIAlertController {
+    /// Alerts and action sheets don't take the app's accent, SwiftUI's `.alert` and
+    /// `.confirmationDialog` included: before iOS 26 their buttons come out the system blue. Ink,
+    /// for all of them, from launch. From iOS 26 the system draws plain capsules, left alone.
+    static func useInk() {
+        if #unavailable(iOS 26) {
+            UIView.appearance(whenContainedInInstancesOf: [UIAlertController.self]).tintColor = UIColor(named: "AccentColor")
+        }
+    }
 }
 
 extension UIResponder {
@@ -515,6 +660,41 @@ struct DrawerButton: View {
                 .frame(width: 22, height: 22)
         }
         .accessibilityLabel("打开侧边栏")
+    }
+}
+
+/// A title in the bar that is a menu, held to the room the bar gives it. The bar makes the title's
+/// slot only as wide as the room between its buttons, and a Button's label lays out in that slot.
+/// A Menu's does not: it is a button of its own, as wide as its label at full length, and it ran
+/// over the buttons on both sides wherever the room was less than that: an iPad window narrowed
+/// to a phone's width, where the window's controls come before the back button; a narrow phone;
+/// one more icon beside the workbench. A copy of the label, hidden, asks the bar for the full
+/// width, so the bar sizes and centres the slot as before; it is laid out at the width the slot
+/// has, and where that is less than the label's full length, `content` gets it as the room to
+/// hold the label to (`.frame(maxWidth: room)`). The copy's ask never follows the room, so the
+/// room grows back when the bar has more of it. The menu goes over the copy, not beside it in a
+/// stack: a stack is as wide as the menu, and lays the copy out at that width, not the slot's.
+struct BarTitleRoom<Label: View, Content: View>: View {
+    /// The title as it is drawn, at its full length.
+    @ViewBuilder var label: () -> Label
+    /// The menu around the label, given the room (nil when the label fits).
+    @ViewBuilder var content: (_ room: CGFloat?) -> Content
+    @State private var full: CGFloat = 0
+    @State private var given: CGFloat = 0
+
+    var body: some View {
+        // Within half a point it is the full width, as the bar rounded it: nothing to cut.
+        let room = given > 0 && given < full - 0.5 ? given : nil
+        label()
+            .hidden()
+            .frame(maxWidth: .infinity)
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { LayoutLoopGuard.tick("BarTitleRoom.given"); given = $0 }
+            .background {
+                label().fixedSize().hidden()
+                    .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { LayoutLoopGuard.tick("BarTitleRoom.full"); full = $0 }
+            }
+            .accessibilityHidden(true)
+            .overlay { content(room) }
     }
 }
 

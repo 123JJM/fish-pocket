@@ -17,15 +17,16 @@
 #import "DshNativeCapabilities.h"
 #import "DshNativeAudit.h"
 #import "eventkit_shared.h"
-// alarm, weather, browser, call and deskpet are the capabilities implemented in Swift (AlarmKit
-// and WeatherKit have no ObjC surface; the browser, the voice call and the desk pets are the
-// app's), so their declarations live with their bridges, not in the shared header the other
+// alarm, weather, browser, call, deskpet and miniapp are the capabilities implemented in Swift
+// (AlarmKit and WeatherKit have no ObjC surface; the browser, the voice call, the desk pets and
+// the Mini Apps' tab are the app's), so their declarations live with their bridges, not in the shared header the other
 // capabilities use.
 #import "DshAlarmBridge.h"
 #import "DshWeatherBridge.h"
 #import "DshBrowserBridge.h"
 #import "DshCallBridge.h"
 #import "DshDeskPetBridge.h"
+#import "DshMiniAppBridge.h"
 #import <node_api.h>
 
 /// A capability may put a one-line account of what it did under this key. The
@@ -137,11 +138,13 @@ static const dsh_capability CAPABILITIES[] = {
   // The system picker is the consent: the engine sees only what the user picks,
   // as a copy, and `export` only reaches where the user points it.
   {"files",    dsh_native_files,    {"pick", "export", NULL}, NULL, {NULL}, false},
-  // The user's own library and the system player. Searching Apple Music's
-  // catalogue is MusicKit, a different service, and is not here. Starting or
-  // stopping playback is audible to the whole room, so it obeys the write policy.
-  {"music",    dsh_native_music,    {"search", "playlists", "play", "pause", "next", "previous", "now", NULL},
-   "music", {"play", "pause", "next", "previous", NULL}, false},
+  // The user's own library, the Apple Music catalogue (MusicKit, Swift behind
+  // DshMusicBridge.h) and the system player. One iOS permission covers both
+  // sources. Starting or stopping playback is audible to the whole room, so it
+  // obeys the write policy.
+  {"music",    dsh_native_music,    {"search", "playlists", "play", "pause", "next", "previous", "now",
+                                     "catalog", "charts", "subscription", "play-catalog", NULL},
+   "music", {"play", "pause", "next", "previous", "play-catalog", NULL}, false},
   // Apple's forecast for a coordinate the caller already has. It never reads
   // the user's position — "weather here" is `location` first, then this — so
   // there is no permission to grant. Swift behind DshWeatherBridge.h.
@@ -160,6 +163,9 @@ static const dsh_capability CAPABILITIES[] = {
   // the agent wrote, switch to one. Only this app's own pet list, which the user
   // manages in the desk pet settings. Swift behind DshDeskPetBridge.h.
   {"deskpet",  dsh_native_deskpet, {"list", "add", "use", "keyboard", NULL}, NULL, {NULL}, false},
+  // The Mini App pinned to the tab bar (the `mini-app` command): which, pin one, take it off. Only
+  // the app's own tab, which the user changes from any Mini App's menu. Swift behind DshMiniAppBridge.h.
+  {"miniapp",  dsh_native_miniapp, {"pinned", "pin", "unpin", NULL}, NULL, {NULL}, false},
 };
 static const size_t CAPABILITY_COUNT = sizeof(CAPABILITIES) / sizeof(CAPABILITIES[0]);
 
@@ -258,9 +264,12 @@ NSArray<NSDictionary<NSString *, id> *> *DshNativeCapabilityList(void) {
 }
 
 void DshNativeRequestPermission(NSString *permission, void (^done)(BOOL granted, NSString *error)) {
-  // The screen is the caller, so settle where it can use the answer.
+  // The screen is the caller, so settle where it can use the answer. A refusal (`DSH_REFUSED`:
+  // the user chose Don't Allow, a partial grant, a restriction) is the user's answer, not a
+  // failure: the screen reads the new status and shows that. Only an error of iOS's own comes back.
   void (^reply)(BOOL, NSString *) = ^(BOOL granted, NSString *error) {
-    dsh_native_on_main(^{ done(granted, error); });
+    NSString *shown = [error hasPrefix:@"[refused:"] ? nil : error;
+    dsh_native_on_main(^{ done(granted, shown); });
   };
 
   // Only a permission some capability in the table actually asks for. A name
@@ -343,6 +352,48 @@ void dsh_native_on_main(void (^block)(void)) {
   } else {
     dispatch_async(dispatch_get_main_queue(), block);
   }
+}
+
+#pragma mark - The app's own calls
+
+void DshNativeInvokeFromApp(NSString *capabilityName, NSString *op, NSDictionary *args, NSString *source,
+                            void (^done)(NSDictionary *result, NSString *error)) {
+  void (^reply)(NSDictionary *, NSString *) = ^(NSDictionary *result, NSString *error) {
+    dsh_native_on_main(^{ done(result, error); });
+  };
+  const dsh_capability *cap = find_capability(capabilityName);
+  if (cap == NULL) {
+    reply(nil, [NSString stringWithFormat:@"unknown capability '%@'", capabilityName]);
+    return;
+  }
+  if (!capability_accepts(cap, op)) {
+    reply(nil, [NSString stringWithFormat:@"capability '%@' has no operation '%@'", capabilityName, op]);
+    return;
+  }
+  if (!policy_allows(cap, op)) {
+    reply(nil, [NSString stringWithFormat:@"'%@.%@' is not allowed", capabilityName, op]);
+    return;
+  }
+  if (cap->appGated && !DshNativeCapabilityEnabled(capabilityName)) {
+    reply(nil, [NSString stringWithFormat:@"'%@' is switched off for this app", capabilityName]);
+    return;
+  }
+  // Recorded on the same terms as `invoke`: only what iOS guards or the app gates, and only
+  // when the capability says it happened.
+  BOOL audited = cap->systemPermission != NULL || cap->appGated;
+  NSDictionary *checked = [args isKindOfClass:NSDictionary.class] ? args : @{};
+  cap->handler(op, checked, ^(NSDictionary *result, NSString *error) {
+    NSDictionary *payload = result;
+    if (result[kAuditSummaryKey] != nil) {
+      NSMutableDictionary *stripped = [result mutableCopy];
+      [stripped removeObjectForKey:kAuditSummaryKey];
+      payload = stripped;
+    }
+    if (audited && error == nil && result[kAuditSummaryKey] != nil) {
+      DshNativeAuditRecordFromApp(capabilityName, op, source, result[kAuditSummaryKey]);
+    }
+    reply(payload, error);
+  });
 }
 
 #pragma mark - Call plumbing
@@ -495,9 +546,9 @@ static napi_value invoke(napi_env env, napi_callback_info info) {
   if (cap->appGated && !DshNativeCapabilityEnabled(capabilityName)) {
     finish(call, nil,
            [NSString stringWithFormat:
-            @"the user has not switched '%@' on for this app yet. Nothing was read or changed. Tell "
+            DSH_REFUSED("off") @"the user has not switched '%@' on for this app yet. Nothing was read or changed. Tell "
              "them they can turn it on themselves under Device capabilities in Connectors on the app's Explore "
-             "tab (in the sidebar on an iPad before iOS 18) — only they can do it.", capabilityName]);
+             "tab — only they can do it.", capabilityName]);
     return promise;
   }
 

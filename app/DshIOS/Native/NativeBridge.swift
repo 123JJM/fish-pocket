@@ -98,6 +98,7 @@ private extension NativeBridge {
         case ("music", "pause"): return String(localized: "暂停播放？")
         case ("music", "next"): return String(localized: "切到下一首？")
         case ("music", "previous"): return String(localized: "回到上一首？")
+        case ("music", "play-catalog"): return String(localized: "播放这些 Apple Music 歌曲？")
         // 删照片、删相簿、隐藏照片不在这里：iOS 每次都弹自己的确认框，App 不再叠一层。
         case ("photos", "save"): return String(localized: "把这个文件存进相册？")
         case ("photos", "favorite"): return String(localized: "收藏这些照片？")
@@ -123,7 +124,7 @@ private extension NativeBridge {
         case "cancel": return String(localized: "关掉闹钟")
         case "trigger": return String(localized: "执行")
         case "clear": return String(localized: "清空")
-        case "play": return String(localized: "播放")
+        case "play", "play-catalog": return String(localized: "播放")
         case "pause": return String(localized: "暂停")
         case "next": return String(localized: "下一首")
         case "previous": return String(localized: "上一首")

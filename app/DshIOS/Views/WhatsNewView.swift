@@ -96,8 +96,9 @@ private struct WhatsNewContent: View {
     }
 }
 
-/// One feature: a card that rises into place after the ones above it, its icon giving a nod.
-private struct FeatureCard: View {
+/// One feature: a card that rises into place after the ones above it, its icon giving a nod. Also
+/// on Fish Pocket Global's page (`GlobalEditionSheet`).
+struct FeatureCard: View {
     let feature: WhatsNew.Feature
     let delay: Double
     @Environment(\.accessibilityReduceMotion) private var reduceMotion

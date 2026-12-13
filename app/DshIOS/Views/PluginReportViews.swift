@@ -214,65 +214,15 @@ struct PluginReportSheet: View {
     }
 }
 
-/// 我的举报: the reports this device sent and where each one stands.
+/// 我的举报 from the plugin market: the same list as 关于's (`ReportsList`), in a sheet.
 struct PluginReportsPage: View {
     @Environment(\.dismiss) private var dismiss
-    private var reports: PluginReports { PluginReports.shared }
 
     var body: some View {
         NavigationStack {
-            Group {
-                if reports.receipts.isEmpty {
-                    ContentUnavailableView {
-                        Label("还没有举报", systemImage: "flag")
-                    } description: {
-                        Text("在插件详情页底部可以举报有问题的插件。")
-                    }
-                } else {
-                    List {
-                        Section {
-                            ForEach(reports.receipts) { receipt in row(receipt) }
-                                .onDelete { offsets in reports.forget(offsets.map { reports.receipts[$0].id }) }
-                        } footer: {
-                            Text("只保存在这台设备上。左滑可移除记录，不影响审核。")
-                        }
-                        .groupedRow()
-                    }
-                    .groupedList()
-                    .refreshable { await reports.refreshReceipts() }
-                }
-            }
-            .navigationTitle("我的举报")
-            .navigationBarTitleDisplayMode(.inline)
-            .closeButton(dismiss)
-            .task { await reports.refreshReceipts() }
+            ReportsList()
+                .closeButton(dismiss)
         }
         .inkTint()
-    }
-
-    private func tone(_ status: String) -> Color {
-        switch status {
-        case "removed": Palette.running
-        case "reviewing": Palette.waiting
-        default: Palette.secondary
-        }
-    }
-
-    private func row(_ receipt: PluginReports.Receipt) -> some View {
-        VStack(alignment: .leading, spacing: 6) {
-            HStack(spacing: 8) {
-                Text(receipt.plugin).font(.callout.weight(.medium)).foregroundStyle(Palette.ink).lineLimit(1).truncationMode(.middle)
-                Spacer(minLength: 0)
-                PluginTag(text: receipt.statusTitle, tone: tone(receipt.status))
-            }
-            Text("\(receipt.categoryTitle) · \(Date(timeIntervalSince1970: receipt.createdAt / 1000).formatted(date: .abbreviated, time: .shortened))")
-                .font(.caption)
-                .foregroundStyle(Palette.secondary)
-            if let note = receipt.note, !note.isEmpty {
-                Text(note).font(.footnote).foregroundStyle(Palette.ink).fixedSize(horizontal: false, vertical: true)
-            }
-            Text(receipt.id).font(.caption.monospaced()).foregroundStyle(Palette.faint).textSelection(.enabled)
-        }
-        .padding(.vertical, 4)
     }
 }

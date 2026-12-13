@@ -12,6 +12,8 @@ struct TurnMenu: ViewModifier {
     /// A Bot's chat or a group: a reply is the Bot's word, not a draft to redo or branch from.
     @Environment(\.botComposer) private var bot
     @Environment(\.botTimeline) private var botTimeline
+    @Environment(\.inlineSelection) private var selection
+    @Environment(\.selectionGroup) private var group
 
     private static let cutShort: Set<String> = ["aborted", "interrupted", "error"]
 
@@ -20,7 +22,9 @@ struct TurnMenu: ViewModifier {
 
     func body(content: Content) -> some View {
         if enabled {
-            content.contextMenu { items } preview: { preview }
+            // While its text is picked from in place, a long press is the text view's.
+            let picking = PickingState(selection: selection, group: group).active
+            content.contextMenu { if !picking { items } } preview: { preview }
         } else {
             content
         }
@@ -30,7 +34,7 @@ struct TurnMenu: ViewModifier {
     private var items: some View {
         if !closing.isEmpty {
             Button { copyToPasteboard(closing) } label: { Label("复制", systemImage: "doc.on.doc") }
-            Button { actions.present(.text(closing)) } label: { Label("选择文本", systemImage: "selection.pin.in.out") }
+            Button { actions.present(.text(closing, markdown: true)) } label: { Label("选择文本", systemImage: "selection.pin.in.out") }
         }
         // A reply cut short (stopped, interrupted, failed) is not one to quote, as on the web.
         if !closing.isEmpty, let quote = actions.quote, !Self.cutShort.contains(info?.closedKind ?? "") {
@@ -38,8 +42,8 @@ struct TurnMenu: ViewModifier {
         }
         if bot != nil, !closing.isEmpty {
             if let botTimeline, let turn { BotReactionMenu(key: BotReactions.key(session: botTimeline.sessionId, turn: turn)) }
-            ShareLink(item: closing) { Label("分享", systemImage: "square.and.arrow.up") }
-            ShareLink(item: MarkdownFile(name: String(closing.prefix(24)), text: closing), preview: SharePreview(String(closing.prefix(40)))) {
+            Button { presentShareSheet([closing]) } label: { Label("分享", systemImage: "square.and.arrow.up") }
+            Button { presentShareSheet(MarkdownFile(name: String(closing.prefix(24)), text: closing).shareItems) } label: {
                 Label("存为 Markdown 文件", systemImage: "arrow.down.doc")
             }
         }
@@ -57,6 +61,13 @@ struct TurnMenu: ViewModifier {
         if let turn, bot == nil {
             Button { actions.fork(turn) } label: { Label("从这里分叉", systemImage: "arrow.triangle.branch") }
         }
+        if !closing.isEmpty {
+            let kind: ContentReports.Kind = switch bot { case nil: .chat; case .bot?: .bot; case .room?: .group }
+            // The provider and model the turn ran on, as its usage names them, so a report says
+            // what made it (a picture's report already does).
+            let model = info?.usage?.routes.joined(separator: ", ").nonEmpty
+            ContentReportButton { ContentReports.Subject(kind: kind, text: closing, model: model) }
+        }
         if let usage {
             Section(info?.closingTime.map { TimelineFormat.clock($0) } ?? "") {
                 Button { actions.present(.usage(usage)) } label: {
@@ -71,7 +82,13 @@ struct TurnMenu: ViewModifier {
             if closing.isEmpty {
                 Text("这一轮没有文字回复").font(.callout).foregroundStyle(Palette.secondary)
             } else {
-                MarkdownView(text: String(closing.prefix(500)), selectable: false)
+                // Laid out at its own height and cut by the frame below. Held to the preview's height, its
+                // paragraphs share that out and one is cut short (`RoomMessage`); even a two-line reply came
+                // out as one line and an ellipsis over a blank line. More text than the frame can show,
+                // so it's the frame that cuts it: cut short of that, the cut shows, and one inside inline
+                // code or a link leaves its opening mark standing (「、`pytho」).
+                MarkdownView(text: String(closing.prefix(2000)), selectable: false)
+                    .fixedSize(horizontal: false, vertical: true)
             }
         }
         .padding(16)
@@ -82,57 +99,75 @@ struct TurnMenu: ViewModifier {
     }
 }
 
-/// Text to pick from: a real text view, as SwiftUI's selection only takes a `Text` whole.
+/// Text to pick from: a real text view, as SwiftUI's selection only takes a `Text` whole. A reply
+/// shows as laid out, not as its Markdown (`RenderedText.document`), so what is quoted or copied is
+/// what was read, as on the web.
 struct SelectTextSheet: View {
     let text: String
+    /// A reply's Markdown; a user's message is shown as written.
+    var markdown = false
     /// Offered on the selection's menu (the web's 「引用文本」); nil where nothing can be sent.
     var quote: ((String) -> Void)?
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
 
     var body: some View {
         NavigationStack {
-            SelectableTextView(text: text, quote: quote.map { quote in { quote($0); dismiss() } })
-                .background(Palette.background)
-                .navigationTitle("选择文本")
-                .navigationBarTitleDisplayMode(.inline)
-                .closeButton(dismiss)
+            SelectableTextView(
+                text: markdown ? RenderedText.document(text, dark: colorScheme == .dark)
+                    : RenderedText.plain(text, .init(font: RenderedText.font(.body), color: UIColor(Palette.ink), lineSpacing: 4, dark: colorScheme == .dark)),
+                quote: quote.map { quote in { quote($0); dismiss() } }
+            )
+            .background(Palette.background)
+            .navigationTitle("选择文本")
+            .navigationBarTitleDisplayMode(.inline)
+            .closeButton(dismiss)
         }
         .detailSheet()
     }
 }
 
 private struct SelectableTextView: UIViewRepresentable {
-    let text: String
+    let text: NSAttributedString
     var quote: ((String) -> Void)?
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
-    func makeUIView(context: Context) -> UITextView {
-        let view = UITextView()
+    func makeUIView(context: Context) -> PickingTextView {
+        // TextKit 1, as a reply picked from in place: its `PickingLayoutManager` leaves inline
+        // code's shade out of what is selected (TextKit 2 draws it over the selection).
+        let storage = NSTextStorage()
+        let manager = PickingLayoutManager()
+        manager.shadesGlyphs = true
+        storage.addLayoutManager(manager)
+        let container = NSTextContainer(size: CGSize(width: 0, height: CGFloat.greatestFiniteMagnitude))
+        container.widthTracksTextView = true
+        manager.addTextContainer(container)
+        let view = PickingTextView(frame: .zero, textContainer: container)
         view.delegate = context.coordinator
         view.isEditable = false
         view.backgroundColor = .clear
-        view.font = .preferredFont(forTextStyle: .body)
         view.adjustsFontForContentSizeCategory = true
-        view.textColor = UIColor(Palette.ink)
+        view.linkTextAttributes = [.foregroundColor: UIColor(Palette.link)]
         view.textContainerInset = UIEdgeInsets(top: 16, left: 12, bottom: 16, right: 12)
         return view
     }
 
-    func updateUIView(_ view: UITextView, context: Context) {
+    func updateUIView(_ view: PickingTextView, context: Context) {
         context.coordinator.quote = quote
-        if view.text != text { view.text = text }
+        if !view.attributedText.isEqual(to: text) { view.attributedText = text }
     }
 
     final class Coordinator: NSObject, UITextViewDelegate {
         var quote: ((String) -> Void)?
 
         func textView(_ textView: UITextView, editMenuForTextIn range: NSRange, suggestedActions: [UIMenuElement]) -> UIMenu? {
-            guard let quote, range.length > 0 else { return nil }
-            let selected = (textView.text as NSString).substring(with: range)
-            guard !selected.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
-            let action = UIAction(title: String(localized: "引用"), image: UIImage(systemName: "quote.opening")) { _ in quote(selected) }
-            return UIMenu(children: [action] + suggestedActions)
+            guard let view = textView as? PickingTextView, range.length > 0 else { return nil }
+            return UIMenu(children: view.quoteActions(quote: quote) + suggestedActions)
+        }
+
+        func textViewDidChangeSelection(_ textView: UITextView) {
+            (textView as? PickingTextView)?.selectionMoved()
         }
     }
 }
@@ -290,17 +325,20 @@ struct DeliverableCards: View {
         .accessibilityLabel(Text("在侧边栏预览 \(URL(fileURLWithPath: file.path).lastPathComponent)"))
     }
 
+    /// The page glyph labelled with the file's extension, as the web shows each file's type and
+    /// as the app's other file cards do.
     private func row(_ file: Deliverable) -> some View {
         let name = URL(fileURLWithPath: file.path).lastPathComponent
-        return HStack(spacing: 12) {
-            Image(systemName: "doc.richtext").font(.body).foregroundStyle(Palette.secondary)
+        return HStack(spacing: 10) {
+            FileGlyph(name: name)
             VStack(alignment: .leading, spacing: 2) {
                 Text(name).font(.subheadline.weight(.medium)).foregroundStyle(Palette.ink).lineLimit(1).truncationMode(.middle)
                 Text(Self.caption(file)).font(.caption).foregroundStyle(Palette.secondary).lineLimit(1)
             }
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, 14)
+        .padding(.leading, 10)
+        .padding(.trailing, 14)
         .padding(.vertical, 10)
         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).strokeBorder(Palette.stroke))
         .contentShape(RoundedRectangle(cornerRadius: 16, style: .continuous))

@@ -555,9 +555,11 @@ const maps = defineTool({
     render: (args, value) => {
       if (args.action === 'search') {
         if (!value.places?.length) return text('No places found for that.');
-        const lines = value.places.map((place) => {
-          const where = place.address ? `  ${place.address}` : '';
-          return `${place.name}${where}`;
+        // The coordinates are what `eta`, `route` and `weather` take, so a search is only
+        // half an answer without them; the numbering is how the caller says which one.
+        const lines = value.places.map((place, i) => {
+          const at = `(${place.latitude.toFixed(5)}, ${place.longitude.toFixed(5)})`;
+          return `${i + 1}. ` + [place.name, place.address, at, place.phone, place.url].filter(Boolean).join('  ');
         });
         if (value.truncated) lines.push(`… showing the first ${value.places.length} of ${value.total}`);
         return text(lines.join('\n'));
@@ -729,7 +731,7 @@ const location = defineTool({
       // the caller's job, and the numbering is how they say which one they meant.
       if (!value.places?.length) return text('Nothing was found for that.');
       const lines = value.places.map((place, i) => {
-        const where = [place.name, place.thoroughfare, place.locality, place.administrativeArea,
+        const where = [place.name, place.thoroughfare, place.subLocality, place.locality, place.administrativeArea,
                        place.postalCode, place.country].filter(Boolean).join(', ');
         return `${i + 1}. ${where}  (${place.latitude.toFixed(5)}, ${place.longitude.toFixed(5)})`;
       });
@@ -1147,6 +1149,15 @@ const homekit = defineTool({
   },
 });
 
+/** One alarm as `list` and `cancel` report it: its day when it was set for one, then the time. */
+function alarmLine(item, listed) {
+  const at = typeof item.hour === 'number'
+    ? `${String(item.hour).padStart(2, '0')}:${String(item.minute ?? 0).padStart(2, '0')}`
+    : '';
+  const days = (item.repeatWeekdays ?? []).join(' ');
+  return [item.date, at, days, listed && item.state, item.title ?? '', listed && item.id].filter(Boolean).join('  ');
+}
+
 const alarm = defineTool({
   name: 'alarm',
   description:
@@ -1171,6 +1182,12 @@ const alarm = defineTool({
       description: 'optional; lowercase English weekday names to repeat on, e.g. ["monday","friday"]. '
         + 'Omit for a one-off alarm at the next occurrence of that time.',
     },
+    date: {
+      type: 'string',
+      description: 'optional; the day a one-off alarm rings, YYYY-MM-DD in the phone\'s time zone, '
+        + 'e.g. "2026-12-20" with hour 6 for "wake me at 6 on December 20th". Must be in the future; '
+        + 'not with repeatWeekdays. Omit for the next occurrence of that time.',
+    },
     id: { type: 'string', description: 'the alarm to cancel, as create or list returned it' },
   },
   output: {
@@ -1179,16 +1196,11 @@ const alarm = defineTool({
       if (args.action === 'list') {
         const list = value.alarms ?? [];
         if (list.length === 0) return text('No alarms set.');
-        return text(list.map((item) => {
-          const at = typeof item.hour === 'number'
-            ? `${String(item.hour).padStart(2, '0')}:${String(item.minute ?? 0).padStart(2, '0')}`
-            : '';
-          const days = (item.repeatWeekdays ?? []).join(' ');
-          return [at, days, item.state, item.title ?? '', item.id].filter(Boolean).join('  ');
-        }).join('\n'));
+        return text(list.map((item) => alarmLine(item, true)).join('\n'));
       }
       if (args.action === 'cancel') {
-        return text(value.cancelled ? 'Alarm turned off.' : 'They declined; the alarm is still set.');
+        if (!value.cancelled) return text('They declined; the alarm is still set.');
+        return text(value.alarm ? `Alarm turned off: ${alarmLine(value.alarm, false)}.` : 'Alarm turned off.');
       }
       return text(value.created ? `Alarm set (id ${value.id}).` : 'They declined; no alarm was set.');
     },
@@ -1198,11 +1210,15 @@ const alarm = defineTool({
       if (!args.title) throw new Error('alarm: creating needs `title`');
       if (typeof args.hour !== 'number') throw new Error('alarm: creating needs `hour`');
       if (typeof args.minute !== 'number') throw new Error('alarm: creating needs `minute`');
+      if (args.date !== undefined && args.repeatWeekdays?.length) {
+        throw new Error('alarm: `date` sets an alarm that rings once, so it cannot go with `repeatWeekdays`');
+      }
       return invoke('alarm', 'create', {
         title: args.title,
         hour: args.hour,
         minute: args.minute,
         ...(args.repeatWeekdays === undefined ? {} : { repeatWeekdays: args.repeatWeekdays }),
+        ...(args.date === undefined ? {} : { date: args.date }),
       });
     }
     if (args.action === 'cancel') {
@@ -1447,12 +1463,15 @@ const compose = defineTool({
 const music = defineTool({
   name: 'music',
   description:
-    'Search the user\'s own music library and control playback in the Music app: find songs, '
-    + 'albums, artists or playlists, start one playing, pause, skip, and say what is playing.\n'
-    + 'LIBRARY ONLY. This sees what the user has bought, synced or added to their library — NOT '
-    + 'the Apple Music catalogue. A song they never added cannot be found or played from here, so '
-    + 'never promise "play any song": search first, and when nothing matches say it is not in '
-    + 'their library.\n'
+    'Search the user\'s own music library and the Apple Music catalogue, and control playback in '
+    + 'the Music app: find songs, albums, artists or playlists, start one playing, pause, skip, and '
+    + 'say what is playing.\n'
+    + 'Two sources, with different ids. `search`, `playlists` and `play` are the user\'s LIBRARY '
+    + '(what they bought, synced or added; works without a subscription). `catalog`, `charts` and '
+    + '`play-catalog` are the Apple Music CATALOGUE (everything on Apple Music). Searching the '
+    + 'catalogue needs no subscription; `play-catalog` does — check `subscription` (`canPlay`) when '
+    + 'unsure, and when they have none say so instead of retrying. Never pass a library id to '
+    + '`play-catalog` or a catalogue id to `play`.\n'
     + '`play` takes ids, not names: `search` (or `playlists`) first, then pass the id back exactly '
     + 'as it came — ids are long numbers kept as strings, and they break if turned into numbers. '
     + '`search` matches one field per kind (a song by its title, an album by its title, an artist '
@@ -1465,26 +1484,32 @@ const music = defineTool({
   parameters: {
     action: {
       type: 'string',
-      enum: ['search', 'playlists', 'play', 'pause', 'next', 'previous', 'now'],
+      enum: ['search', 'playlists', 'play', 'pause', 'next', 'previous', 'now', 'catalog', 'charts', 'subscription', 'play-catalog'],
       description: 'search the library, list every playlist, start or resume playback, pause, skip '
-        + 'forward, go back one, or report what is playing',
+        + 'forward, go back one, report what is playing; search the Apple Music catalogue, read its '
+        + 'most-played charts, check the Apple Music subscription, play catalogue items',
       required: true,
     },
-    query: { type: 'string', description: 'search: text the title or name must contain' },
+    query: { type: 'string', description: 'search, catalog: what to look for' },
+    types: {
+      type: 'array',
+      items: { type: 'string', enum: ['songs', 'albums', 'artists', 'playlists'] },
+      description: 'catalog, charts: which kinds to return, default songs (charts have no artists)',
+    },
     kind: {
       type: 'string',
       enum: ['song', 'album', 'artist', 'playlist'],
       description: 'search: what to look for, default song',
     },
-    limit: { type: 'number', description: 'search: how many to return, default 25, at most 100' },
+    limit: { type: 'number', description: 'search: how many to return, default 25, at most 100; catalog, charts: per kind, default 10, at most 25' },
     songs: {
       type: 'array',
       items: { type: 'string' },
-      description: 'play: song ids from `search`, played in this order (at most 200)',
+      description: 'play: song ids from `search`, in this order (at most 200); play-catalog: song ids from `catalog` or `charts` (at most 100)',
     },
-    album: { type: 'string', description: 'play: an album id from `search`' },
+    album: { type: 'string', description: 'play: an album id from `search`; play-catalog: one from `catalog` or `charts`' },
     artist: { type: 'string', description: 'play: an artist id from `search`; plays everything by them in the library' },
-    playlist: { type: 'string', description: 'play: a playlist id from `search` or `playlists`' },
+    playlist: { type: 'string', description: 'play: a playlist id from `search` or `playlists`; play-catalog: one from `catalog` or `charts`' },
     shuffle: { type: 'boolean', description: 'play: turn shuffle on or off; leave out to keep the user\'s own setting' },
   },
   output: {
@@ -1513,6 +1538,37 @@ const music = defineTool({
           ? `${song(item)}  ${clock(item.duration)}${item.cloud ? '  cloud' : ''}  ${item.id}`
           : `${item.title ?? item.name ?? '(unnamed)'}${item.artist ? ` — ${item.artist}` : ''}  ${songs(item.count)}  ${item.id}`));
         return text([...lines, ...more(`${kind}s match`)].join('\n'));
+      }
+      const catalogue = (kind, item) => {
+        if (kind === 'songs') {
+          return `${song(item)}  ${clock(item.duration)}${item.explicit ? '  explicit' : ''}  ${item.id}`;
+        }
+        if (kind === 'albums') return `${item.title || '(untitled)'} — ${item.artist ?? ''}  ${songs(item.count)}  ${item.id}`;
+        if (kind === 'artists') return `${item.name || '(unnamed)'}  ${item.id}`;
+        return `${item.name || '(unnamed)'}${item.curator ? ` — ${item.curator}` : ''}  ${item.id}`;
+      };
+      if (args.action === 'catalog' || args.action === 'charts') {
+        const lines = [];
+        for (const kind of ['songs', 'albums', 'artists', 'playlists']) {
+          if (!(kind in value)) continue;
+          if (args.action === 'catalog') {
+            lines.push(`${kind}:`, ...(value[kind].length ? value[kind].map((item) => `  ${catalogue(kind, item)}`) : ['  none']));
+          } else {
+            for (const chart of value[kind]) lines.push(`${chart.title} (${kind}):`, ...chart.items.map((item) => `  ${catalogue(kind, item)}`));
+          }
+        }
+        return text(lines.length ? lines.join('\n') : 'Nothing came back.');
+      }
+      if (args.action === 'subscription') {
+        return text(value.canPlay
+          ? 'They can play the Apple Music catalogue.'
+          : `They cannot play the Apple Music catalogue${value.canSubscribe ? '; they could subscribe in the Music app' : ''}. The catalogue can still be searched.`);
+      }
+      if (args.action === 'play-catalog') {
+        if (!value.played) return text('They declined; nothing was played.');
+        const what = value.name ? `${value.kind} "${value.name}"` : 'the songs asked for';
+        const first = value.shuffle ? ' Shuffled, so `now` says which song came first.' : (value.first ? ` First: ${value.first}.` : '');
+        return text(`Playing ${what} from Apple Music (${songs(value.count)}).${first}`);
       }
       if (args.action === 'playlists') {
         const playlists = value.playlists ?? [];
@@ -1570,6 +1626,24 @@ const music = defineTool({
       }
       return invoke('music', 'play', {
         ...(given.length === 0 ? {} : { [given[0]]: args[given[0]] }),
+        ...(args.shuffle === undefined ? {} : { shuffle: args.shuffle }),
+      });
+    }
+    if (args.action === 'catalog' || args.action === 'charts') {
+      if (args.action === 'catalog' && !args.query) throw new Error('music: `catalog` needs `query`');
+      return invoke('music', args.action, {
+        ...(args.query === undefined || args.action === 'charts' ? {} : { query: args.query }),
+        ...(args.types === undefined ? {} : { types: args.types }),
+        ...(args.limit === undefined ? {} : { limit: args.limit }),
+      });
+    }
+    if (args.action === 'play-catalog') {
+      const given = ['songs', 'album', 'playlist'].filter((key) => args[key] !== undefined);
+      if (given.length !== 1) {
+        throw new Error('music: `play-catalog` takes exactly one of `songs`, `album` or `playlist`');
+      }
+      return invoke('music', 'play-catalog', {
+        [given[0]]: args[given[0]],
         ...(args.shuffle === undefined ? {} : { shuffle: args.shuffle }),
       });
     }

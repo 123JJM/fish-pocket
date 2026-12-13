@@ -8,9 +8,13 @@
 // installed itself at the shipped version still wins, being found first; an older
 // one is removed on start (stale-copies.mjs). DSH's own packages get the same retry,
 // for a plugin whose old copy of one was removed then too.
+//
+// Two ds-bot files are also rewritten as they load, to take plain-http connectors on the
+// local network (lan-http.mjs).
 import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { isOfficial } from './stale-copies.mjs';
+import { patchSource } from './lan-http.mjs';
 
 export const REDIRECTS = {
   '@deepseek-ai/node-addon-system/flock': new URL('../shims/flock.mjs', import.meta.url).href,
@@ -47,6 +51,12 @@ export function installModuleRedirects() {
         if (error?.code !== 'ERR_MODULE_NOT_FOUND' || !fromEngine(packageOf(specifier)) || context.parentURL === ENGINE_PARENT) throw error;
         return nextResolve(specifier, { ...context, parentURL: ENGINE_PARENT });
       }
+    },
+    load(url, context, nextLoad) {
+      const loaded = nextLoad(url, context);
+      if (loaded.source == null) return loaded;
+      const source = patchSource(url, loaded.source);
+      return source === loaded.source ? loaded : { ...loaded, source };
     },
   });
 }

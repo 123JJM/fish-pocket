@@ -8,6 +8,15 @@ export function withActionCaller(owner, run) {
   return owners.run(owner, run);
 }
 
+/**
+ * The caller as it is, checked or not, and undefined outside a command; never throws. What a shell
+ * worker's commands run with (shell-pool.mjs), and the call a native command's card is filed under
+ * (plugins/ios-native/cli.mjs).
+ */
+export function currentActionCaller() {
+  return owners.getStore();
+}
+
 export function actionCaller() {
   const owner = owners.getStore();
   if (!owner?.agent || !owner.tools || owner.agents?.get(owner.agent.id) !== owner.agent) {

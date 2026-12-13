@@ -358,9 +358,14 @@ struct BotExchangeSheet: View {
                     .disabled(loadingWhole.contains(id))
                 }
             }
+            // As tall as the message needs: held to the row's height, its paragraphs would be shared out
+            // and one cut short (`RoomMessage`).
+            .fixedSize(horizontal: false, vertical: true)
         }
         .contextMenu {
-            Button { copyToPasteboard(whole[id] ?? entry["text"].string ?? "") } label: { Label("复制", systemImage: "doc.on.doc") }
+            Button {
+                copyToPasteboard(whole[id] ?? entry["text"].string ?? "")
+            } label: { Label("复制", systemImage: "doc.on.doc") }
         }
     }
 

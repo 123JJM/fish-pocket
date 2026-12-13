@@ -1,7 +1,8 @@
 import SwiftUI
 
 /// In place of a message the Fish Pocket service refused under its content safety review: the
-/// message is not shown, only that it was hidden. `name` is the Bot whose answer was a refusal,
+/// message is not shown, only that it cannot be handled under the rules, in words that pass no
+/// judgment on what it said. `name` is the Bot whose answer was a refusal,
 /// in a group chat; nil for the user's own message.
 struct ModeratedNotice: View {
     var name: String?
@@ -9,12 +10,12 @@ struct ModeratedNotice: View {
     var body: some View {
         Label {
             if let name {
-                Text("\(name)没有回复：内容未通过安全审核")
+                Text("\(name)没有回复：根据相关规定，无法处理这类消息")
             } else {
-                Text("你的消息未通过内容安全审核，已隐藏")
+                Text("很抱歉，根据相关规定，无法处理这类消息")
             }
         } icon: {
-            Image(systemName: "eye.slash")
+            Image(systemName: "trash")
         }
         .font(.footnote)
         .foregroundStyle(Palette.secondary)

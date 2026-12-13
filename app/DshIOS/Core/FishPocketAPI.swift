@@ -31,6 +31,17 @@ enum FishPocketAPI {
     /// own App Store product IDs. The signed bundle, which is what StoreKit sells for.
     static let clientBundleHeader = "x-client-bundle"
     static let clientBundle = Bundle.main.bundleIdentifier ?? ""
+
+    /// Which version of the app is asking, beside the bundle: a runtime key keeps the version it was
+    /// issued to, and the service may treat keys of newer versions differently (asking for a phone
+    /// number first). Debug builds take `-dshVersion` like 新功能 does.
+    static let clientVersionHeader = "x-client-version"
+    static var clientVersion: String {
+        #if DEBUG
+        if let version = UserDefaults.standard.string(forKey: "dshVersion") { return version }
+        #endif
+        return Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""
+    }
 }
 
 /// A failed Fish Pocket call: the server's `{error: {code, message}}`, or a transport failure.
@@ -42,6 +53,10 @@ struct FishPocketError: LocalizedError {
 
     var errorDescription: String? { message }
 
+    /// The code of an account the service has stopped serving: signing in and every account call
+    /// answer it, and the app signs out.
+    static let suspended = "account_suspended"
+
     static func transport(_ error: Error) -> FishPocketError {
         FishPocketError(status: 0, code: "network", message: String(localized: "网络连接失败，请稍后再试。"))
     }
@@ -51,12 +66,20 @@ struct FishPocketError: LocalizedError {
 struct FishPocketHTTP: Sendable {
     let base: URL
 
-    func send(_ method: String, _ path: String, query: [URLQueryItem] = [], body: JSON? = nil, bearer: String? = nil) async throws -> JSON {
+    func send(
+        _ method: String,
+        _ path: String,
+        query: [URLQueryItem] = [],
+        body: JSON? = nil,
+        bearer: String? = nil,
+        headers: [String: String] = [:],
+        timeout: TimeInterval = 30
+    ) async throws -> JSON {
         var url = base.appending(path: path)
         if !query.isEmpty { url.append(queryItems: query) }
         var request = URLRequest(url: url)
         request.httpMethod = method
-        request.timeoutInterval = 30
+        request.timeoutInterval = timeout
         // Every answer is current state (a balance, a takedown list): never one kept from before.
         request.cachePolicy = .reloadIgnoringLocalCacheData
         request.setValue("application/json", forHTTPHeaderField: "accept")
@@ -66,6 +89,8 @@ struct FishPocketHTTP: Sendable {
         }
         if let bearer { request.setValue("Bearer \(bearer)", forHTTPHeaderField: "authorization") }
         request.setValue(FishPocketAPI.clientBundle, forHTTPHeaderField: FishPocketAPI.clientBundleHeader)
+        request.setValue(FishPocketAPI.clientVersion, forHTTPHeaderField: FishPocketAPI.clientVersionHeader)
+        for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
         let data: Data, response: URLResponse
         do {
             (data, response) = try await URLSession.shared.data(for: request)
@@ -76,10 +101,14 @@ struct FishPocketHTTP: Sendable {
         let reply = (try? JSONDecoder().decode(JSON.self, from: data)) ?? .null
         guard (200..<300).contains(status) else {
             let error = reply["error"]
+            let code = error["code"].string ?? "HTTP_\(status)"
             throw FishPocketError(
                 status: status,
-                code: error["code"].string ?? "HTTP_\(status)",
-                message: error["message"].string ?? String(localized: "请求失败（HTTP \(status)）"),
+                code: code,
+                // The service words it in Chinese only.
+                message: code == FishPocketError.suspended
+                    ? String(localized: "该账号已停用，如有疑问请联系 Fish Pocket。")
+                    : error["message"].string ?? String(localized: "请求失败（HTTP \(status)）"),
                 resendAt: error["resendAt"].double.map { Date(timeIntervalSince1970: $0 / 1000) }
             )
         }

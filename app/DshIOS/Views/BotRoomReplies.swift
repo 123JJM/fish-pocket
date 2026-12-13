@@ -88,7 +88,8 @@ struct RoomRelayView: View {
                     .padding(.leading, 60)
                 default:
                     if let line = Self.event(reply, name: bot?.name ?? reply["name"].string ?? String(localized: "有个 Bot")) {
-                        RoomEventLine(symbol: line.symbol, text: line.text, tone: line.failed ? Palette.removed : Palette.secondary, bot: bot)
+                        RoomEventLine(symbol: line.symbol, text: line.text, tone: line.failed ? Palette.removed : Palette.secondary, bot: bot,
+                                      detail: reply["kind"].string == "failed" ? Self.failureDetail(reply) : nil)
                     }
                 }
             }
@@ -112,7 +113,9 @@ struct RoomRelayView: View {
     private static func event(_ reply: JSON, name: String) -> (symbol: String, text: String, failed: Bool)? {
         switch reply["kind"].string {
         case "failed":
-            return ("exclamationmark.triangle", String(localized: "\(name)停下了：\(failure(code: reply["code"].string, text: reply["text"].string))。给它换个模型，或者让它继续。"), true)
+            let code = reply["code"].string, status = reply["status"].int
+            let reason = failure(code: code, status: status, text: reply["text"].string)
+            return ("exclamationmark.triangle", String(localized: "\(name)停下了：\(reason)。\(failureHint(code))"), true)
         case "lookup":
             let text = reply["text"].string ?? ""
             return ("magnifyingglass", text.isEmpty ? String(localized: "\(name)翻了翻自己的聊天记录") : String(localized: "\(name)在自己的聊天记录里查了「\(text)」"), false)
@@ -137,21 +140,162 @@ struct RoomRelayView: View {
         }
     }
 
-    /// Why a member's turn failed, for the codes a person can do something about.
-    static func failure(code: String?, text: String?) -> String {
+    /// Why a member's turn failed, as ds-bot's `failureLabelWithStatus` (0.4.7) says it: the
+    /// words for a code it knows, else the provider's own reason, then the HTTP status. A
+    /// rejected key never shows the provider's message, which may echo the key.
+    static func failure(code: String?, status: Int? = nil, text: String?) -> String {
+        let base: String
+        if authLike(code, status) {
+            base = String(localized: "模型的 API Key 缺失或无效")
+        } else if let known = known(code) {
+            base = known
+        } else if let reason = providerReason(text, code: code, status: status) {
+            base = reason
+        } else {
+            base = text.flatMap { $0.isEmpty ? nil : String($0.prefix(120)) } ?? String(localized: "运行出错了（\(code ?? "?")）")
+        }
+        guard let status, !base.contains("(\(status))") else { return base }
+        return "\(base) (\(status))"
+    }
+
+    /// What to do about it, as ds-bot's `groupFailureHint` (0.4.7) suggests.
+    static func failureHint(_ code: String?) -> String {
+        switch code {
+        case "MISSING_CREDENTIAL", "INVALID_CREDENTIAL", "AUTH": String(localized: "检查它所用模型的 API Key。")
+        case "ACCOUNT_SIGN_IN_REQUIRED", "ACCOUNT_SIGNED_OUT", "ACCOUNT_TOKEN_INVALID": String(localized: "重新登录 DeepSeek 账号。")
+        case "QUOTA", "ACCOUNT_QUOTA", "LOCAL_AGENT_QUOTA": String(localized: "充值，或者给它换个模型。")
+        case "CONTEXT_WINDOW_EXCEEDED": String(localized: "给它换个上下文更大的模型，或者开始新的一段。")
+        case "REQUEST_TOO_LARGE": String(localized: "少发一些内容，或者给它换个模型。")
+        case "TOOL_HISTORY_INVALID", "INVALID_REPLAY_STATE": String(localized: "让它开始新的一段再继续。")
+        case "INPUT_CONTENT_BLOCKED", "CONTENT_POLICY", "CONTENT_REFUSED": String(localized: "换个说法，或者让它开始干净的新一段。")
+        case "UNKNOWN_MODEL", "MODEL_UNSUPPORTED", "NO_ADAPTER", "UNSUPPORTED_CONTENT", "UNSUPPORTED_OPTION",
+             "UNSUPPORTED_REASONING_EFFORT", "INVALID_CONFIG", "LOCAL_AGENT_MODEL": String(localized: "在 Bot 设置里给它换个模型。")
+        case "RATE_LIMIT", "LOCAL_AGENT_BUSY": String(localized: "等一会儿，再让它继续。")
+        case "TIMEOUT", "TRANSPORT", "SERVER", "STREAM_CLOSED", "EMPTY_RESPONSE", "MALFORMED_RESPONSE",
+             "INTERRUPTED", "LOCAL_AGENT_EXIT", "LOCAL_AGENT_ERROR": String(localized: "让它继续，或者给它换个模型。")
+        default: String(localized: "给它换个模型，或者让它继续。")
+        }
+    }
+
+    /// The provider's own reason under the line, for the codes where it says more than the
+    /// words above (ds-bot's `shouldShowProviderReason`); none when the line already says it.
+    static func failureDetail(_ reply: JSON) -> String? {
+        let code = reply["code"].string, status = reply["status"].int
+        if authLike(code, status) { return nil }
+        if let code, !code.isEmpty, known(code) != nil, !detailBearing.contains(code), !code.hasPrefix("HTTP_") { return nil }
+        guard let reason = providerReason(reply["text"].string, code: code, status: status),
+              reason != failure(code: code, status: status, text: reply["text"].string),
+              reason != failure(code: code, text: reply["text"].string) else { return nil }
+        return reason
+    }
+
+    /// The codes whose provider message explains more than their words do.
+    private static let detailBearing: Set<String> = [
+        "INVALID_REQUEST", "BAD_REQUEST", "PI_AI_ERROR", "UNKNOWN", "SERVER", "UNSUPPORTED_CONTENT", "UNSUPPORTED_OPTION",
+        "UNSUPPORTED_REASONING_EFFORT", "INVALID_CONFIG", "INVALID_REPLAY_STATE", "LOCAL_AGENT_ERROR", "LOCAL_AGENT_EXIT",
+        "LOCAL_AGENT_MODEL", "LOCAL_AGENT_MODE", "COORDINATION", "SESSION", "SESSION_RESET",
+    ]
+
+    /// A rejected key, by code or status: the provider's message may echo it.
+    private static func authLike(_ code: String?, _ status: Int?) -> Bool {
+        if code == "AUTH" || code == "HTTP_401" || code == "HTTP_403" { return true }
+        if code == "CONTENT_POLICY" || code == "CONTENT_REFUSED" { return false }
+        return status == 401 || status == 403
+    }
+
+    /// The words for a code a person can do something about.
+    private static func known(_ code: String?) -> String? {
         switch code {
         case "MISSING_CREDENTIAL", "INVALID_CREDENTIAL", "AUTH": String(localized: "模型的 API Key 缺失或无效")
         case "QUOTA", "ACCOUNT_QUOTA": String(localized: "模型的额度用完了")
         case "ACCOUNT_SIGN_IN_REQUIRED", "ACCOUNT_SIGNED_OUT", "ACCOUNT_TOKEN_INVALID": String(localized: "DeepSeek 账号需要重新登录")
         case "RATE_LIMIT", "RATE_LIMITED": String(localized: "请求太频繁")
-        case "NETWORK", "TIMEOUT": String(localized: "网络不通")
+        case "NETWORK", "TIMEOUT", "TRANSPORT": String(localized: "网络不通")
+        case "CONTENT_POLICY": String(localized: "模型服务拦下了这次的内容")
         case "CONTENT_REFUSED": String(localized: "内容没有通过 DeepSeek 的安全审核")
         case "INPUT_CONTENT_BLOCKED": String(localized: "模型服务拦下了这次的输入")
         case "CONTEXT_WINDOW_EXCEEDED": String(localized: "对话太长，模型的上下文装不下了")
+        case "REQUEST_TOO_LARGE": String(localized: "请求太大，模型服务不收")
+        case "TOOL_HISTORY_INVALID": String(localized: "对话历史里有一次没完成的工具调用")
+        case "INVALID_REPLAY_STATE": String(localized: "对话历史没法重新读出来")
+        case "UNKNOWN_MODEL": String(localized: "这个模型用不了或者找不到了")
+        case "MODEL_UNSUPPORTED": String(localized: "这种连接方式不支持这个模型")
+        case "UNSUPPORTED_CONTENT": String(localized: "这个模型不支持消息里的部分内容")
+        case "UNSUPPORTED_OPTION": String(localized: "这个模型不支持某项请求设置")
+        case "UNSUPPORTED_REASONING_EFFORT": String(localized: "这个模型不支持选的思考强度")
+        case "INVALID_CONFIG": String(localized: "模型的配置有问题")
+        case "INVALID_REQUEST", "BAD_REQUEST": String(localized: "模型服务拒绝了这次请求")
+        case "SERVER": String(localized: "模型服务出错了")
+        case "EMPTY_RESPONSE": String(localized: "模型回了一条空回复")
+        case "STREAM_CLOSED": String(localized: "模型还没说完连接就断了")
+        case "MALFORMED_RESPONSE": String(localized: "模型的回复读不出来")
+        case "INTERRUPTED": String(localized: "引擎在这一轮结束前停了")
+        case "NO_ADAPTER": String(localized: "它设置的模型服务已经不在了")
+        case "MODEL_SWITCH_COMPACTION_FAILED": String(localized: "换模型时没能压缩对话")
         case "TURN_PAUSED_LOOP": String(localized: "工具调用一直失败或在重复，先停下了")
         case "TURN_PAUSED_SWITCH_LIMIT": String(localized: "连着换了好几段对话，先暂停了")
-        default: text.flatMap { $0.isEmpty ? nil : String($0.prefix(120)) } ?? String(localized: "运行出错了（\(code ?? "?")）")
+        case "COORDINATION": String(localized: "团队协作服务出错了")
+        case "SESSION": String(localized: "它在群里的对话打不开")
+        case "SESSION_RESET": String(localized: "它在群里的对话打不开，下次会开一段新的")
+        default: nil
         }
+    }
+
+    /// A short reason out of a provider's raw error, as ds-bot's `extractProviderReason` finds
+    /// it: past the code and status prefixes, inside a JSON body or an HTML error page. None for
+    /// a rejected key or a message that only repeats the status.
+    static func providerReason(_ raw: String?, code: String?, status: Int?) -> String? {
+        guard !authLike(code, status), var text = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !text.isEmpty else { return nil }
+        func strip(_ pattern: String, options: NSString.CompareOptions = .regularExpression) {
+            if let range = text.range(of: pattern, options: options) { text.removeSubrange(range) }
+        }
+        strip(#"^[A-Z][A-Z0-9_]{2,}(?:\s+\d{3})?\s*:\s*"#)
+        strip(#"^(?:(?:HTTP\s*)?\d{3})(?::\s*|\s+)"#, options: [.regularExpression, .caseInsensitive])
+        strip(#"^(?:BadRequestError|APIError|LlmError|Error)\s*:\s*"#, options: [.regularExpression, .caseInsensitive])
+        text = text.trimmingCharacters(in: .whitespaces)
+        if let start = text.firstIndex(where: { $0 == "{" || $0 == "[" }),
+           start == text.startIndex || text[text.index(before: start)].isWhitespace || text[text.index(before: start)] == ":" {
+            let candidate = String(text[start...])
+            if let data = candidate.data(using: .utf8), let parsed = try? JSONSerialization.jsonObject(with: data), let picked = pick(parsed, depth: 0) {
+                text = picked
+            } else if let match = candidate.range(of: #""(?:message|msg|detail)"\s*:\s*"((?:[^"\\]|\\.)+)""#, options: .regularExpression) {
+                let field = String(candidate[match])
+                if let colon = field.range(of: #":\s*""#, options: .regularExpression) {
+                    text = String(field[colon.upperBound...].dropLast())
+                }
+            }
+        }
+        if text.range(of: #"^\s*<(?:!doctype|html|head|body)\b"#, options: [.regularExpression, .caseInsensitive]) != nil {
+            if let open = text.range(of: #"<title[^>]*>"#, options: [.regularExpression, .caseInsensitive]),
+               let close = text.range(of: "</title>", options: .caseInsensitive, range: open.upperBound..<text.endIndex) {
+                text = String(text[open.upperBound..<close.lowerBound]).trimmingCharacters(in: .whitespaces)
+            } else {
+                text = text.replacingOccurrences(of: "<[^>]+>", with: " ", options: .regularExpression)
+            }
+        }
+        strip(#"\s*[(\[]\s*(?:request[-_ ]?id|x-request-id)\s*[:=]\s*[^\])]+[)\]]\s*$"#, options: [.regularExpression, .caseInsensitive])
+        text = text.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression).trimmingCharacters(in: .whitespaces)
+        let noise = #"^(?:(?:http\s*)?\d{3}(?:\s*[:\-–]\s*|\s+)?)?(?:bad request|invalid request|payload too large|request entity too large|content too large|internal server error|bad gateway|service unavailable|gateway timeout|forbidden|unauthorized|not found|too many requests|status code(?:\s*\(no body\))?|request failed|the model call failed|unknown error|error)\.?$"#
+        if text.isEmpty || text.range(of: noise, options: [.regularExpression, .caseInsensitive]) != nil
+            || text.range(of: #"^\d{3}\s+status\s+code\b(?:\s*\(no body\))?$"#, options: [.regularExpression, .caseInsensitive]) != nil {
+            return nil
+        }
+        return text.count > 180 ? String(text.prefix(179)).trimmingCharacters(in: .whitespaces) + "…" : text
+    }
+
+    private static func pick(_ value: Any, depth: Int) -> String? {
+        guard depth <= 4 else { return nil }
+        if let text = value as? String { let trimmed = text.trimmingCharacters(in: .whitespaces); return trimmed.isEmpty ? nil : trimmed }
+        if let list = value as? [Any] { return list.lazy.compactMap { pick($0, depth: depth + 1) }.first }
+        guard let object = value as? [String: Any] else { return nil }
+        if let nested = object["error"].flatMap({ pick($0, depth: depth + 1) }) { return nested }
+        if let errors = object["errors"] as? [Any], let nested = pick(errors, depth: depth + 1) { return nested }
+        for key in ["message", "msg", "detail", "error_description", "reason"] {
+            if let text = (object[key] as? String)?.trimmingCharacters(in: .whitespaces), !text.isEmpty { return text }
+        }
+        if let code = (object["code"] as? String)?.trimmingCharacters(in: .whitespaces), !code.isEmpty, code.lowercased() != "invalid_request_error" { return code }
+        if let type = (object["type"] as? String)?.trimmingCharacters(in: .whitespaces), !type.isEmpty, !["error", "invalid_request_error"].contains(type.lowercased()) { return type }
+        return nil
     }
 }
 
@@ -161,11 +305,19 @@ struct RoomEventLine: View {
     let text: String
     var tone: Color = Palette.secondary
     var bot: BotInfo?
+    /// The provider's own words under a failure, set out as they came.
+    var detail: String?
 
     var body: some View {
         HStack(alignment: .firstTextBaseline, spacing: 8) {
             Image(systemName: symbol).font(.footnote).foregroundStyle(tone).frame(width: 18)
-            Text(text).font(.footnote).foregroundStyle(tone).fixedSize(horizontal: false, vertical: true)
+            VStack(alignment: .leading, spacing: 3) {
+                Text(text).font(.footnote).foregroundStyle(tone).fixedSize(horizontal: false, vertical: true)
+                if let detail {
+                    Text(verbatim: detail).font(.caption.monospaced()).foregroundStyle(Palette.secondary)
+                        .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
+                }
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(.leading, 2)
@@ -228,23 +380,30 @@ struct RoomMessage: View {
                 }
                 if let reactionKey { BotReactionChip(key: reactionKey) }
             }
+            // The column is as tall as its messages need. The row places it at the row's own height, and
+            // a stack held to a height shares it out from its least flexible part up, each an even share
+            // of what is left: a message of two short paragraphs (little to give, but taller than its
+            // share) came out as one line and an ellipsis, a line left blank under it (iPhone Duo's outer
+            // screen), while the longer messages after it did not use theirs.
+            .fixedSize(horizontal: false, vertical: true)
         }
         .contentShape(.contextMenuPreview, RoundedRectangle(cornerRadius: 16, style: .continuous))
         .contextMenu {
             if let reactionKey { BotReactionMenu(key: reactionKey) }
             Button { copyToPasteboard(text) } label: { Label("复制", systemImage: "doc.on.doc") }
-            Button { actions.present(.text(text)) } label: { Label("选择文本", systemImage: "selection.pin.in.out") }
+            Button { actions.present(.text(text, markdown: true)) } label: { Label("选择文本", systemImage: "selection.pin.in.out") }
             if let quote = actions.quote {
                 Button { quote(text) } label: { Label("引用", systemImage: "quote.opening") }
             }
-            ShareLink(item: text) { Label("分享", systemImage: "square.and.arrow.up") }
-            ShareLink(item: MarkdownFile(name: name, text: text), preview: SharePreview(name)) { Label("存为 Markdown 文件", systemImage: "arrow.down.doc") }
+            Button { presentShareSheet([text]) } label: { Label("分享", systemImage: "square.and.arrow.up") }
+            Button { presentShareSheet(MarkdownFile(name: name, text: text).shareItems) } label: { Label("存为 Markdown 文件", systemImage: "arrow.down.doc") }
             Button { ReadAloud.shared.toggle(text, owner: bot.map { .bot($0.id) }) } label: {
                 ReadAloud.shared.speaking ? Label("停止朗读", systemImage: "speaker.slash") : Label("朗读", systemImage: "speaker.wave.2")
             }
             if let bot {
                 Button { app.botTeam.openRequest = BotOpenRequest(route: .bot(bot.id), push: true) } label: { Label("打开\(bot.name)的私聊", systemImage: "bubble.left") }
             }
+            ContentReportButton { ContentReports.Subject(kind: .group, text: text) }
         }
     }
 }
