@@ -191,6 +191,157 @@ function directoriesOnly({ stdout, exitCode }, matchers, nul) {
   return { stdout: files.map((file) => `${file}${separator}`).join(''), exitCode: files.length > 0 || exitCode !== 0 ? exitCode : 1 };
 }
 
+/** The options of just-bash's rg that take a value: their letters, and their long names. */
+const RG_VALUE_LETTERS = 'gtTmefrdj';
+const RG_VALUE_NAMES = ['glob', 'iglob', 'type', 'type-not', 'type-add', 'type-clear', 'max-count', 'color', 'regexp', 'file', 'replace', 'max-depth', 'max-filesize', 'context-separator', 'threads', 'ignore-file', 'pre', 'pre-glob'];
+
+/** Nothing rg prints before the text of a line is longer: a path, and a few numbers. */
+const RG_LEAD = 4096;
+
+/**
+ * Where the text starts in the lines just-bash's rg (3.6) prints for these
+ * arguments: a function from a line to the index, -1 for a line that is not
+ * a line of a file (the name over a file's lines under --heading, the
+ * separator between groups). Undefined for a search that prints no lines of
+ * files: --count, --files, --json and the like.
+ *
+ * rg marks the place nowhere and a line does not show it: a path can hold
+ * `-12-`, a text can begin `10:20:`. So it is taken from what decides it.
+ * - The arguments say whether a line begins with its file, and which numbers
+ *   follow (byte offset, line, column), each with a colon after it; and
+ *   whether the lines around a match are printed, which have a dash after
+ *   their file and after their line number. They are read here the way
+ *   just-bash's rg reads them, its defaults included: lines are numbered
+ *   unless one file is named or -o is given (ripgrep numbers them for a
+ *   terminal).
+ * - Which file a line begins with, the disk says: the line goes on after it
+ *   in one of those two ways, and it is a file. Where the line goes on as
+ *   another name beside that file does (notes, and notes-2026-12-13.md), the
+ *   longest that is a file: the other reading needs a text that begins as
+ *   that name goes on. A line that begins with no file is none of this
+ *   search's.
+ */
+async function rgTextStart(args, ctx, cwd) {
+  const on = new Set();
+  const paths = [];
+  const context = { A: -1, B: -1, C: -1 };
+  let numbered = true;
+  let named = false; // -n: line numbers asked for by name
+  let column = false;
+  let separator = '--';
+  let patterns = 0; // from -e and -f
+  let patternsFromStdin = false;
+  let pattern = false; // the first plain argument, taken as the pattern
+  let ended = false;
+  const valued = (option, value) => {
+    if (['e', 'regexp', 'f', 'file'].includes(option)) patterns++;
+    if ((option === 'f' || option === 'file') && value === '-') patternsFromStdin = true;
+    if (option === 'context-separator') separator = value;
+    if (option in context) context[option] = option === 'C' ? Number(value) : Math.max(context[option], Number(value));
+  };
+  const flag = (name) => {
+    on.add(name);
+    if (name === 'n' || name === 'line-number') named = numbered = true;
+    if (name === 'N' || name === 'no-line-number') numbered = false;
+    if (name === 'column' || name === 'vimgrep') column = numbered = true;
+    if (name === 'no-column') column = false;
+  };
+  for (let i = 0; i < args.length; i++) {
+    const arg = args[i];
+    if (!ended && arg === '--') { ended = true; continue; }
+    if (ended || arg === '-' || !arg.startsWith('-')) {
+      // The pattern, when -e or -f gave none before it; after it, the paths.
+      if (!pattern && patterns === 0) pattern = true; else paths.push(arg);
+      continue;
+    }
+    if (arg.startsWith('--')) {
+      const [, name, value] = /^--([^=]*)(?:=([\s\S]*))?$/.exec(arg);
+      if (RG_VALUE_NAMES.includes(name)) valued(name, value ?? args[++i]);
+      else if (name === 'sort') i += Number(value === undefined);
+      else flag(name);
+      continue;
+    }
+    // Letters, each a switch, up to one that takes a value: the rest of the argument, or the next one.
+    for (let at = 1; at < arg.length; at++) {
+      if (RG_VALUE_LETTERS.includes(arg[at]) || arg[at] in context) { valued(arg[at], arg.slice(at + 1) || args[++i]); break; }
+      flag(arg[at]);
+    }
+  }
+  const has = (...names) => names.some((name) => on.has(name));
+  const stdin = paths.length === 0 && (ctx.stdinProvided || ctx.stdin?.length > 0) && !ctx.stdinUnavailable && !patternsFromStdin;
+  // What it is given on standard input it prints as lines, whatever --json says.
+  if (has('help', 'type-list', 'files', 'q', 'quiet', 'l', 'files-with-matches', 'files-without-match', 'c', 'count', 'count-matches') || (has('json') && !stdin)) return undefined;
+
+  const known = new Map();
+  const isFile = (name) => {
+    if (!known.has(name)) known.set(name, ctx.fs.stat(path.resolve(cwd, name)).then((stat) => stat.isFile, () => false));
+    return known.get(name);
+  };
+  const longer = new Map(); // of each directory: for what comes before a colon or a dash in a name, how the name goes on
+  /** Whether the line goes on, after the file its first `at` characters name, as another name in that file's directory does. */
+  const goesOn = async (line, at) => {
+    const full = path.resolve(cwd, line.slice(0, at));
+    const dir = path.dirname(full);
+    if (!longer.has(dir)) {
+      const rests = (names) => {
+        const all = new Map();
+        for (const name of names) {
+          for (const { index } of name.matchAll(/[:-]/g)) all.set(name.slice(0, index), [...(all.get(name.slice(0, index)) ?? []), name.slice(index)]);
+        }
+        return all;
+      };
+      longer.set(dir, ctx.fs.readdir(dir).then(rests, () => new Map()));
+    }
+    return ((await longer.get(dir)).get(path.basename(full)) ?? []).some((rest) => line.startsWith(rest, at));
+  };
+
+  const one = !stdin && paths.length === 1 && await isFile(paths[0]);
+  const names = !stdin && !has('I', 'no-filename') && (has('H', 'with-filename') || !one);
+  const file = names && !has('heading');
+  const only = has('o', 'only-matching');
+  const lineNumbers = numbered && (stdin || named || column || has('vimgrep') || !(one || only));
+  const n = Number(lineNumbers);
+  const all = n + Number(has('b', 'byte-offset')) + Number(column);
+  const multiline = has('U', 'multiline', 'multiline-dotall');
+  const passthru = !multiline && has('passthru');
+  const around = !passthru && Math.max(context.A, context.B, context.C) > 0; // -A, -B, -C at work
+  // How many numbers a matching line has (or: at least, at most).
+  let numbers = `${all}`;
+  // Over several lines only a match's first has the offset and the column: numbers a later line's text begins with pass for them.
+  if (multiline) numbers = `${n},${all}`;
+  else if (passthru) numbers = `${n}`;
+  else if (around) numbers = `${n + Number(only && column)}`;
+  const matching = new RegExp(`${file ? ':' : ''}(?:\\d+:){${numbers}}`, 'y');
+  // The lines that are no matches, where they are printed.
+  const other = around || passthru ? new RegExp(`${file ? '-' : ''}${lineNumbers ? '\\d+-' : ''}`, 'y') : undefined;
+  /** The index a line goes on to from `at` the way a matching line (or one around a match) does, or -1. */
+  const after = (shape, line, at) => {
+    if (!shape) return -1;
+    shape.lastIndex = at;
+    return shape.test(line) ? shape.lastIndex : -1;
+  };
+  // Under -o a match over several lines is printed as it is: nothing comes before its later lines.
+  const bare = multiline && only ? 0 : -1;
+
+  return async (line) => {
+    // Between groups of lines apart in a file: the lines around matches, and matches over several lines.
+    if ((around || multiline) && line === separator) return -1;
+    if (!file) {
+      const start = Math.max(after(matching, line, 0), after(other, line, 0), bare);
+      // With no number before it, a file's name under --heading reads like a text.
+      return start === 0 && names && line.length < RG_LEAD && await isFile(line) ? -1 : start;
+    }
+    let start = bare;
+    for (let at = 0; at < line.length && at < RG_LEAD; at++) {
+      const end = line[at] === ':' ? after(matching, line, at) : line[at] === '-' ? after(other, line, at) : -1;
+      if (end < 0 || !(await isFile(line.slice(0, at)))) continue;
+      start = end;
+      if (!(await goesOn(line, at))) break;
+    }
+    return start;
+  };
+}
+
 /**
  * ripgrep as DSH's search tools invoke it (dsh-tool-fs-search, through
  * shims/ripgrep.mjs), and as scripts do: just-bash's rg plus what it lacks —
@@ -259,19 +410,21 @@ function rgCommand() {
         return `--${glob[1]}=${form.glob}`;
       });
     });
-    let result = await ctx.origCommand([...globs, ...(paths.length > 0 ? ['--', ...paths] : [])]);
+    const forRg = [...globs, ...(paths.length > 0 ? ['--', ...paths] : [])];
+    let result = await ctx.origCommand(forRg);
     if (result.stderr.includes(': Unable to read file')) result = { ...result, ...(await skipLargeFiles(result, args, ctx)) };
     if (options.includes('--files') && matchers.some((m) => m.directories && !m.glob.startsWith('!'))) {
       result = { ...result, ...directoriesOnly(result, matchers, options.includes('--null') || options.includes('-0')) };
     }
-    const linesOut = !options.some((a) => /^(--json|--files|--files-with-matches|--files-without-match|--count|--count-matches|-[a-zA-Z]*[lLc][a-zA-Z]*)$/.test(a));
-    if (maxColumns > 0 && result.exitCode === 0 && linesOut) {
-      // ripgrep keeps the path:line: prefix and replaces the over-long text.
-      const lines = result.stdout.split('\n').map((line) => {
-        const prefix = /^(.*?[:-]\d+[:-]|[^:]*:)?/.exec(line)[0];
-        return line.length - prefix.length > maxColumns ? `${prefix}[Omitted long line]` : line;
-      });
-      return { ...result, stdout: lines.join('\n') };
+    const lines = maxColumns > 0 && result.exitCode === 0 ? result.stdout.split('\n') : [];
+    if (lines.some((line) => line.length > maxColumns)) {
+      // As ripgrep does: what comes before an over-long text stays, the text is replaced.
+      const textStart = await rgTextStart(forRg, ctx, cwd);
+      for (let i = 0; textStart && i < lines.length; i++) {
+        const start = lines[i].length > maxColumns ? await textStart(lines[i]) : -1;
+        if (start >= 0 && lines[i].length - start > maxColumns) lines[i] = `${lines[i].slice(0, start)}[Omitted long line]`;
+      }
+      result = { ...result, stdout: lines.join('\n') };
     }
     if (!sortModified || !options.includes('--files') || result.exitCode !== 0) return result;
     const files = result.stdout.split('\n').filter(Boolean);
