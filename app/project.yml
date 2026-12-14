@@ -230,6 +230,16 @@ targetTemplates:
           # Unsigned builds (CI) still need a valid identity for codesign: ad hoc.
           export EXPANDED_CODE_SIGN_IDENTITY="${EXPANDED_CODE_SIGN_IDENTITY:--}"
           install_python ../vendor/python/rooted/Python.xcframework
+          # The Python packages the app bundles (python/site-packages, scripts/fetch-python-packages.sh),
+          # their extension modules turned into frameworks the same way.
+          if [ "$EFFECTIVE_PLATFORM_NAME" = "-iphonesimulator" ]; then sdk=iphonesimulator; else sdk=iphoneos; fi
+          packages="$PROJECT_DIR/../vendor/python-packages/$sdk/site-packages"
+          if [ ! -d "$packages" ]; then
+            echo "error: $packages is missing: run scripts/fetch-python-packages.sh"
+            exit 1
+          fi
+          rsync -a --delete "$packages/" "$CODESIGNING_FOLDER_PATH/python/site-packages/"
+          process_dylibs ../vendor/python/rooted/Python.xcframework python/site-packages
     info:
       path: DshIOS/Info.plist
       properties:

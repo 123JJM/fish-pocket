@@ -31,7 +31,7 @@ Agent 能用的命令和本机工具，按「调用最后落到哪里」分成�
 |---|---|---|---|
 | `bash`、`grep`、`jq`、`curl` | shell 命令 | `just-bash`，一个脚本一个 Worker 线程（`engine/runtime/shell-pool.mjs`、`shell.mjs`） | 内嵌运行时 |
 | `node`、`pnpm` | shell 命令 | Worker 线程（`engine/runtime/direct.mjs`） | 内嵌运行时 |
-| `python3`、`pip`、`ffmpeg` | shell 命令 | 链进 App 的框架，一个「进程」一个线程（`native/python`、`native/ffmpeg`） | 内嵌运行时 |
+| `python3`、`pip`、`ffmpeg` | shell 命令 | 链进 App 的框架，一个「进程」一个线程（`native/python`、`native/ffmpeg`）；用到 numpy、pandas、lxml、Pillow 的 Python 程序在一个常驻的共用解释器里排队跑 | 内嵌运行时 |
 | `git` | shell 命令 | libgit2，经 N-API（`native/git`） | 内嵌运行时 |
 | `office_render`（只认 PDF） | 官方工具，加载 `office` skill 后出现 | `office-kit-ios` 换掉 DSH 的 Office 服务，CoreGraphics 画 PDF 页，经 N-API（`native/image`） | 内嵌运行时 |
 | `open`、`xdg-open` | shell 命令 | 本机桥 → 系统打开链接（`caps_open.m`） | 本机桥 |

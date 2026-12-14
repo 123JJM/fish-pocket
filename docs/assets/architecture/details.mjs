@@ -146,7 +146,7 @@ function commands() {
   const git = { x: col(1), y: y4, w: w6, h: 72, kind: 'low', title: 'git', lines: ['libgit2', '`native/git`'] };
   const open = { x: col(2), y: y4, w: w6, h: 72, kind: 'bridge', title: 'open', lines: ['xdg-open', '→ 本机桥'] };
   const shims = { x: col(3), y: y4, w: w6, h: 72, kind: 'low', title: '原生模块替身', lines: ['`engine/shims`'] };
-  const py = { x: col(4), y: y4, w: w6, h: 72, kind: 'low', title: 'Python', lines: ['子解释器', '一个进程一个线程'] };
+  const py = { x: col(4), y: y4, w: w6, h: 72, kind: 'low', title: 'Python', lines: ['子解释器各开一个', 'numpy 等共用一个'] };
   const ff = { x: col(5), y: y4, w: w6, h: 72, kind: 'low', title: 'FFmpeg', lines: ['同一时间一个'] };
   const root = { x: 40, y: 490, w: 820, h: 60, kind: 'os', title: '共用一层路径视图 native/root', lines: ['/home/dsh · /tmp · /opt/dsh：看到的文件和引擎完全一样'] };
   return {
