@@ -16,7 +16,7 @@ import { createRequire } from 'node:module';
 import { Context } from '@deepseek-ai/cordis';
 import * as toolOffice from '@deepseek-ai/dsh-tool-office';
 import OfficeKitIos, {
-  IosOfficeKit, OutputFiles, documentPageSize, parseRange, rangeName, renderPdf, tableCells, workbookSheets, zipText,
+  IosOfficeKit, OutputFiles, documentFacts, parseRange, rangeName, renderPdf, tableCells, workbookSheets, zipText,
 } from '../plugins/office-kit-ios/index.mjs';
 import { imageBinding } from '../shims/dsh-image.mjs';
 
@@ -211,9 +211,18 @@ test('reads what the viewer leaves out: worksheets, hidden ones, hidden rows and
   assert.deepEqual([...sheets[2].columns], [4, 5, 7]);
   assert.equal(workbookSheets(Buffer.from('not a zip')), null);
   assert.equal(zipText(workbook, 'missing.xml'), null);
-  const docx = zip({ 'word/document.xml': '<w:document><w:sectPr><w:pgSz w:w="11906" w:h="16838" w:orient="portrait"/></w:sectPr></w:document>' });
-  assert.deepEqual(documentPageSize(docx), { width: 595.3, height: 841.9 });
-  assert.equal(documentPageSize(Buffer.from('PK')), null);
+  const docx = zip({
+    'word/document.xml': '<w:document><w:sectPr><w:pgSz w:w="11906" w:h="16838" w:orient="portrait"/></w:sectPr></w:document>',
+    'word/styles.xml': '<w:styles><w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val="24"/></w:rPr></w:rPrDefault></w:docDefaults>'
+      + '<w:style w:type="character" w:default="1" w:styleId="DefaultParagraphFont"><w:rPr><w:sz w:val="40"/></w:rPr></w:style>'
+      + '<w:style w:styleId="Normal" w:default="1" w:type="paragraph"><w:name w:val="Normal"/><w:rPr><w:sz w:val="21"/></w:rPr></w:style></w:styles>',
+  });
+  assert.deepEqual(documentFacts(docx), { pageSize: { width: 595.3, height: 841.9 }, fontSize: 10.5 });
+  // No size on the default paragraph style: the document's default, then Word's own 10 point.
+  const plain = zip({ 'word/styles.xml': '<w:styles><w:docDefaults><w:rPrDefault><w:rPr><w:sz w:val="22"/></w:rPr></w:rPrDefault></w:docDefaults><w:style w:type="paragraph" w:default="1"><w:rPr/></w:style></w:styles>' });
+  assert.deepEqual(documentFacts(plain), { fontSize: 11 });
+  assert.deepEqual(documentFacts(zip({ 'word/styles.xml': '<w:styles/>' })), { fontSize: 10 });
+  assert.deepEqual(documentFacts(Buffer.from('PK')), {});
 });
 
 test('an A1 range maps onto the viewer\'s table without the hidden rows and columns', () => {
@@ -242,7 +251,7 @@ function viewerWriting(pdfBytes, reply, calls = []) {
 
 test('Word and PowerPoint pages come from the viewer\'s PDF, with the stock page rules', { skip }, async (t) => {
   const calls = [];
-  const docx = zip({ 'word/document.xml': '<w:pgSz w:w="12240" w:h="15840"/>' });
+  const docx = zip({ 'word/document.xml': '<w:pgSz w:w="12240" w:h="15840"/>', 'word/styles.xml': '<w:styles/>' });
   const { call } = await officeTools(t, {
     viewer: viewerWriting(doc, { pages: 5 }, calls),
     files: [['/home/dsh/report.docx', docx], ['/home/dsh/deck.pptx', Buffer.from('PK slides')]],
@@ -253,6 +262,7 @@ test('Word and PowerPoint pages come from the viewer\'s PDF, with the stock page
   assert.equal(value.dpi, 72);
   assert.equal(calls[0].kind, 'text');
   assert.deepEqual(calls[0].pageSize, { width: 612, height: 792 });
+  assert.equal(calls[0].fontSize, 10);
   assert.match(calls[0].input, /document\.docx$/);
   assert.deepEqual(calls[0].source, docx);
   // The copy the viewer read is gone again.

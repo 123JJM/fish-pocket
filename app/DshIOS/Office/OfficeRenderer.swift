@@ -6,9 +6,10 @@ import WebKit
 /// 但 WebKit 认得这些格式：`loadFileURL` 打开一个 .docx，系统先把它转成网页（「文件」App 的预览
 /// 也是这一套），我们再把网页按文档的样子输出成 PDF，页面怎么出图由引擎按 DSH 的规则做。
 ///
-/// - Word：系统给的是一整条不分页的网页，页宽、左右边距和文档一致。这里按文档的纸张大小重新
-///   分页（`UIPrintPageRenderer`），上下边距取文档的；手动分页符（网页里的 `\f`）换成分页。
-///   页眉页脚只在开头和结尾各出现一次，分页和 Word 不完全一样。
+/// - Word：系统给的是一整条不分页的网页，页宽、左右边距和文档一致。这里按文档的纸张大小和上下
+///   边距自己分页（不切断一行字，手动分页符另起一页），一页一页截下来放到纸上。不用系统的打印
+///   排版：WebKit 打印时按纸宽的 1.25 倍排版再缩回纸宽，iOS 26 及以前字只剩八成大，各版本还不一样。
+///   页眉页脚只在开头和结尾各出现一次，行距由系统定，分页和 Word 不完全一样。
 /// - PowerPoint：每张幻灯片是一个 `div.slide`，一张一页。
 /// - Excel：一张可见的工作表一个网页（多张时在 iframe 里，点上面的标签切换），隐藏的表、隐藏的
 ///   行列系统直接不出。每张表画出数据和图表占的区域；引擎给了出图的分辨率和像素上限时，大表按
@@ -37,6 +38,9 @@ final class OfficeRenderer: NSObject {
         var kind: Kind
         /// Word 的纸张大小（点），引擎从 .docx 里读到的；没有时按页宽猜。
         var pageSize: CGSize?
+        /// 没单独设字号的文字的字号（点），引擎从 .docx 的默认段落样式读到的。系统的网页给它们
+        /// 18，是为在手机上读，不是文档的样子。
+        var fontSize: Double?
         var sheet: String?
         var cells: Cells?
         var tile: Tile?
@@ -119,56 +123,93 @@ final class OfficeRenderer: NSObject {
 
     // MARK: Word
 
-    /// 分页符换成 CSS 分页，去掉页面容器的上下内边距（换成打印的上下边距），报页宽和上下边距。
-    private static let textLayout = """
+    /// 手动分页符（`\f`，显示成一个方框）去掉，记下它所在的段落之后（字在它后面时是之前）分页；
+    /// 报页宽和上下边距（页面容器的上下内边距）。
+    private static let textMarks = """
     (() => {
-      const pages = [...document.body.children].filter(e => e.tagName === 'DIV');
-      if (pages.length === 0) return null;
+      const sections = [...document.body.children].filter(e => e.tagName === 'DIV');
+      if (sections.length === 0) return null;
+      // Screen-only rules enlarge text for reading on a phone (bumpedFont15 and the like, used by older iOS): the
+      // page is wanted at the document's own sizes, as it would print.
+      for (const style of document.querySelectorAll('style[media="screen"]')) style.disabled = true;
       const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-      const breaks = [];
-      for (let node = walker.nextNode(); node; node = walker.nextNode()) if (node.data.includes('\\f')) breaks.push(node);
-      for (const node of breaks) {
+      const marks = [];
+      for (let node = walker.nextNode(); node; node = walker.nextNode()) if (node.data.includes('\\f')) marks.push(node);
+      for (const node of marks) {
         const block = node.parentElement.closest('p, div') ?? node.parentElement;
         const before = node.data.indexOf('\\f') === 0 && node.data.replace(/\\f/g, '').trim() !== '';
         node.data = node.data.replace(/\\f/g, '');
-        block.style[before ? 'breakBefore' : 'breakAfter'] = 'page';
+        block.dataset.officeBreak = before ? 'before' : 'after';
       }
-      const style = getComputedStyle(pages[0]);
-      const page = { width: pages[0].offsetWidth, top: parseFloat(style.paddingTop) || 0, bottom: parseFloat(style.paddingBottom) || 0 };
-      document.body.style.margin = '0';
-      for (const div of pages) { div.style.paddingTop = '0'; div.style.paddingBottom = '0'; div.style.minHeight = '0'; }
-      return page;
+      const style = getComputedStyle(sections[0]);
+      return { width: sections[0].offsetWidth, top: parseFloat(style.paddingTop) || 0, bottom: parseFloat(style.paddingBottom) || 0 };
     })()
     """
 
+    /// 按一页能放的高度（`height`）找分页的地方：不切断一行字、一张图、一行表格，分页符处另起一页。
+    /// 回页面的横向位置、宽度和每一页的上下沿，都是网页里的坐标。
+    private static let textPages = """
+    const sections = [...document.body.children].filter(e => e.tagName === 'DIV');
+    const box = sections[0].getBoundingClientRect();
+    const start = box.top + scrollY + (parseFloat(getComputedStyle(sections[0]).paddingTop) || 0);
+    const forced = [...document.querySelectorAll('[data-office-break]')].map(el => {
+      const r = el.getBoundingClientRect();
+      return (el.dataset.officeBreak === 'before' ? r.top : r.bottom) + scrollY;
+    }).sort((a, b) => a - b);
+    const units = [];
+    const range = document.createRange();
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+      if (!node.data.trim() || node.parentElement.closest('tr')) continue;
+      range.selectNodeContents(node);
+      for (const r of range.getClientRects()) if (r.height > 0) units.push([r.top + scrollY, r.bottom + scrollY]);
+    }
+    for (const el of document.querySelectorAll('img, svg, canvas, tr')) {
+      if (el.tagName !== 'TR' && el.closest('tr')) continue;
+      const r = el.getBoundingClientRect();
+      if (r.height > 0) units.push([r.top + scrollY, r.bottom + scrollY]);
+    }
+    units.sort((a, b) => a[0] - b[0]);
+    const starts = [start];
+    let page = start, reach = start, next = 0;
+    for (const [top, bottom] of units) {
+      while (next < forced.length && forced[next] <= page + 1) next++;
+      const breaks = next < forced.length && top >= forced[next] - 1;
+      if (top > page + 1 && top >= reach - 1 && (breaks || bottom > page + height)) {
+        page = top;
+        starts.push(top);
+        if (breaks) next++;
+      }
+      reach = Math.max(reach, bottom);
+    }
+    return { left: box.left + scrollX, width: box.width,
+             pages: starts.map((y, i) => [y, i + 1 < starts.length ? starts[i + 1] : Math.max(reach, y + 1)]) };
+    """
+
     private func text() async throws -> (Data, [String: Any]) {
-        guard let page = try await script(Self.textLayout) as? [String: Any],
-              let width = (page["width"] as? NSNumber)?.doubleValue, width > 0 else {
+        guard let marks = try await script(Self.textMarks) as? [String: Any],
+              let width = (marks["width"] as? NSNumber)?.doubleValue, width > 0 else {
             throw Failure(code: "invalid-document", message: "iOS could not open the file as a Word document.")
         }
         let size = options.pageSize ?? Self.paper(width: width)
-        let top = min(max((page["top"] as? NSNumber)?.doubleValue ?? 72, 0), size.height / 3)
-        let bottom = min(max((page["bottom"] as? NSNumber)?.doubleValue ?? 72, 0), size.height / 3)
-        // 打印按网页的宽度排版：和纸一样宽，就不缩放。
-        web.frame = CGRect(origin: .zero, size: size)
-        _ = try await script("document.body.offsetHeight")
-        let renderer = UIPrintPageRenderer()
-        renderer.addPrintFormatter(web.viewPrintFormatter(), startingAtPageAt: 0)
-        let paper = CGRect(origin: .zero, size: size)
-        renderer.setValue(NSValue(cgRect: paper), forKey: "paperRect")
-        renderer.setValue(NSValue(cgRect: CGRect(x: 0, y: top, width: size.width, height: size.height - top - bottom)),
-                          forKey: "printableRect")
-        let data = NSMutableData()
-        UIGraphicsBeginPDFContextToData(data, paper, nil)
-        let count = renderer.numberOfPages
-        renderer.prepare(forDrawingPages: NSRange(location: 0, length: count))
-        for index in 0..<count {
-            UIGraphicsBeginPDFPage()
-            renderer.drawPage(at: index, in: UIGraphicsGetPDFContextBounds())
+        let top = min(max((marks["top"] as? NSNumber)?.doubleValue ?? 72, 0), size.height / 3)
+        let bottom = min(max((marks["bottom"] as? NSNumber)?.doubleValue ?? 72, 0), size.height / 3)
+        let height = size.height - top - bottom
+        if let fontSize = options.fontSize {
+            _ = try await script(body: "document.body.style.fontSize = size + 'px'", arguments: ["size": fontSize])
         }
-        UIGraphicsEndPDFContext()
-        guard count > 0 else { throw Failure(code: "invalid-document", message: "The document has no pages.") }
-        return (data as Data, ["pages": count])
+        guard let layout = try await script(body: Self.textPages, arguments: ["height": height]) as? [String: Any],
+              let left = (layout["left"] as? NSNumber)?.doubleValue,
+              let pages = layout["pages"] as? [[NSNumber]], !pages.isEmpty else {
+            throw Failure(code: "invalid-document", message: "The document has no pages.")
+        }
+        var pieces: [Data] = []
+        for page in pages where page.count == 2 {
+            let y = page[0].doubleValue
+            pieces.append(try await capture(CGRect(x: left, y: y, width: width,
+                                                   height: min(max(page[1].doubleValue - y, 1), height))))
+        }
+        return (try Self.join(pieces, paper: size, top: top), ["pages": pieces.count])
     }
 
     /// .doc 里读不到纸张大小时，按系统给的页宽认常见的纸，认不出就按 A 系列的比例。
@@ -356,8 +397,8 @@ final class OfficeRenderer: NSObject {
         }
     }
 
-    /// 几份 PDF 的页按顺序拼成一份，原样矢量。
-    private static func join(_ pieces: [Data]) throws -> Data {
+    /// 几份 PDF 的页按顺序拼成一份，原样矢量。给了纸张时每一页放到纸上，离上沿 `top`。
+    private static func join(_ pieces: [Data], paper: CGSize? = nil, top: CGFloat = 0) throws -> Data {
         let data = NSMutableData()
         guard let consumer = CGDataConsumer(data: data as CFMutableData),
               let context = CGContext(consumer: consumer, mediaBox: nil, nil) else {
@@ -368,8 +409,20 @@ final class OfficeRenderer: NSObject {
             for number in stride(from: 1, through: document.numberOfPages, by: 1) {
                 guard let page = document.page(at: number) else { continue }
                 var box = page.getBoxRect(.mediaBox)
-                context.beginPage(mediaBox: &box)
+                guard let paper else {
+                    context.beginPage(mediaBox: &box)
+                    context.drawPDFPage(page)
+                    context.endPage()
+                    continue
+                }
+                var sheet = CGRect(origin: .zero, size: paper)
+                context.beginPage(mediaBox: &sheet)
+                context.saveGState()
+                // PDF 的原点在左下角。截下来的页面里还画着框外的东西，只留框里的。
+                context.clip(to: CGRect(x: 0, y: paper.height - top - box.height, width: box.width, height: box.height))
+                context.translateBy(x: -box.minX, y: paper.height - top - box.height - box.minY)
                 context.drawPDFPage(page)
+                context.restoreGState()
                 context.endPage()
             }
         }
@@ -378,8 +431,12 @@ final class OfficeRenderer: NSObject {
     }
 
     private func script(_ source: String, in frame: WKFrameInfo? = nil) async throws -> Any? {
+        try await script(body: "return (\n" + source + "\n)", in: frame)
+    }
+
+    private func script(body: String, arguments: [String: Any] = [:], in frame: WKFrameInfo? = nil) async throws -> Any? {
         do {
-            return try await web.callAsyncJavaScript("return (\n" + source + "\n)", arguments: [:], in: frame, contentWorld: .page)
+            return try await web.callAsyncJavaScript(body, arguments: arguments, in: frame, contentWorld: .page)
         } catch {
             throw Failure(code: "failed", message: "iOS could not read the converted document: \(error.localizedDescription)")
         }

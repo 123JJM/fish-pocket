@@ -39,6 +39,7 @@ import Foundation
         if let width = number(args["pageSize"], "width"), let height = number(args["pageSize"], "height"), width > 0, height > 0 {
             options.pageSize = CGSize(width: width, height: height)
         }
+        if let size = (args["fontSize"] as? NSNumber)?.doubleValue, size > 0 { options.fontSize = size }
         options.sheet = args["sheet"] as? String
         if let top = number(args["cells"], "top"), let left = number(args["cells"], "left"),
            let bottom = number(args["cells"], "bottom"), let right = number(args["cells"], "right") {

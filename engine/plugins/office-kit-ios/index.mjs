@@ -236,13 +236,37 @@ export function workbookSheets(bytes) {
   });
 }
 
-/** A docx's first section's page size in points, or null: the viewer shows the width but not where a page ends. */
-export function documentPageSize(bytes) {
+/** The `w:val` of a size element (half-points) in `xml`, as points, or null. */
+function halfPoints(xml) {
+  const value = Number(attributes(/<w:sz\b[^>]*>/.exec(xml ?? '')?.[0] ?? '')['w:val']);
+  return value > 0 ? value / 2 : null;
+}
+
+/**
+ * What the viewer does not take from a docx: its first section's page size (it shows the width but not where a
+ * page ends) and the size of text with none of its own, which the viewer sets at 18 for reading on a phone and
+ * Word takes from the default paragraph style. Empty when the file cannot be read this way (a .doc).
+ * @returns `{ pageSize?: {width, height}, fontSize? }` in points.
+ */
+export function documentFacts(bytes) {
+  const facts = {};
   const tag = /<w:pgSz\b[^>]*>/.exec(zipText(bytes, 'word/document.xml') ?? '')?.[0];
-  if (!tag) return null;
-  const size = attributes(tag);
-  const width = Number(size['w:w']) / 20, height = Number(size['w:h']) / 20;
-  return width > 0 && height > 0 ? { width, height } : null;
+  if (tag) {
+    const size = attributes(tag);
+    const width = Number(size['w:w']) / 20, height = Number(size['w:h']) / 20;
+    if (width > 0 && height > 0) facts.pageSize = { width, height };
+  }
+  const styles = zipText(bytes, 'word/styles.xml');
+  if (styles !== null) {
+    const normal = [...styles.matchAll(/<w:style\b([^>]*)>([\s\S]*?)<\/w:style>/g)].find(([, head]) => {
+      const style = attributes(head);
+      return style['w:type'] === 'paragraph' && truthy(style['w:default']);
+    });
+    const defaults = /<w:rPrDefault>[\s\S]*?<\/w:rPrDefault>/.exec(styles)?.[0];
+    // Word's own default is 10 point when neither says.
+    facts.fontSize = halfPoints(/<w:rPr>[\s\S]*?<\/w:rPr>/.exec(normal?.[2] ?? '')?.[0]) ?? halfPoints(defaults) ?? 10;
+  }
+  return facts;
 }
 
 /** An A1 rectangle, one-based and ordered, or null when `text` is not one. */
@@ -349,7 +373,7 @@ export class OutputFiles {
  * @param viewer - `(args) => reply` for the `office.pdf` native capability.
  * @param bytes - the document.
  * @param extension - its format, which the viewer goes by.
- * @param options - `{ pageSize, sheet, cells, tile }`, see OfficeRenderer.Options in the app.
+ * @param options - `{ pageSize, fontSize, sheet, cells, tile }`, see OfficeRenderer.Options in the app.
  * @returns `{ pdf, reply }`.
  */
 export async function convertWithSystem(viewer, bytes, extension, options, signal) {
@@ -364,7 +388,9 @@ export async function convertWithSystem(viewer, bytes, extension, options, signa
       reply = await viewer({ input, output, kind: SYSTEM_FORMATS[extension], ...options });
     } catch (cause) { throw viewerFailure(cause); }
     signal.throwIfAborted();
-    const pdf = await fs.readFile(output);
+    const pdf = await fs.readFile(output).catch((cause) => {
+      throw new OfficeKitError('failed', 'iOS did not produce the PDF.', { cause });
+    });
     if (pdf.byteLength > MAX_OUTPUT_BYTES) {
       throw new OfficeKitError('output-too-large', `The PDF is larger than ${MAX_OUTPUT_BYTES} bytes.`);
     }
@@ -393,8 +419,7 @@ export async function renderWithSystem(addon, viewer, request, signal = new Abor
   const { extension } = request;
   const bytes = await readSource(request.source, signal, 'document');
   if (SYSTEM_FORMATS[extension] !== 'spreadsheet') {
-    const pageSize = extension === 'docx' ? documentPageSize(bytes) : null;
-    const { pdf } = await convertWithSystem(viewer, bytes, extension, pageSize ? { pageSize } : {}, signal);
+    const { pdf } = await convertWithSystem(viewer, bytes, extension, extension === 'docx' ? documentFacts(bytes) : {}, signal);
     return drawPages(addon, pdf, request, signal);
   }
   const sheets = extension === 'xlsx' ? workbookSheets(bytes) : null;
@@ -473,8 +498,8 @@ export class IosOfficeKit extends Service {
     if (refusal) throw new OfficeKitError('unavailable', refusal);
     return this.queued(async () => {
       const bytes = await readSource(request.source, signal, 'document');
-      const pageSize = request.extension === 'docx' ? documentPageSize(bytes) : null;
-      const { pdf } = await convertWithSystem(this.viewer, bytes, request.extension, pageSize ? { pageSize } : {}, signal);
+      const facts = request.extension === 'docx' ? documentFacts(bytes) : {};
+      const { pdf } = await convertWithSystem(this.viewer, bytes, request.extension, facts, signal);
       let pageCount;
       try { pageCount = (await this.addon.pdfInfo(pdf)).length / 2; } catch (cause) { throw nativeFailure(cause); }
       signal.throwIfAborted();
