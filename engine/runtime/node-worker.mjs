@@ -235,14 +235,18 @@ const OUT_OF_MEMORY = 'Error [ERR_WORKER_OUT_OF_MEMORY]: Worker terminated due t
  * lives, as the one PTC keeps between programs. A child in something that is not
  * interrupted, a long built-in or a synchronous wait, answers when it is out of
  * it, and is not asked again before that.
+ *
+ * A thread that has stopped, and has not reached 'exit' here yet, gives -1 for
+ * its idle time (Worker::LoopIdleTime), so all its life reads as running: it is
+ * not looked at.
  */
 function watchHeap(worker, capMb, over) {
   let ranAtLastLook = 0;
   let looking = false;
   const look = async () => {
     if (looking) return;
-    const { active } = worker.performance.eventLoopUtilization();
-    if (active - ranAtLastLook < LOOK_AFTER_MS) return;
+    const { idle, active } = worker.performance.eventLoopUtilization();
+    if (idle < 0 || active - ranAtLastLook < LOOK_AFTER_MS) return;
     ranAtLastLook = active;
     looking = true;
     try {
