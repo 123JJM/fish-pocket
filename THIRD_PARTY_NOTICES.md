@@ -47,7 +47,7 @@ React 和 Sucrase 同样不走 npm 包：`scripts/build-mini-app-runtime.sh` 把
 
 CPython 的完整许可证及其捆绑组件（OpenSSL、SQLite、libffi、zlib、bzip2、xz、zstd、expat、mpdecimal 等）的许可证见 [Python 文档的许可证页](https://docs.python.org/3.15/license.html)；标准库里的 `LICENSE.txt` 随 App 一起分发。
 
-内嵌 Python 预装的库（numpy、pandas、lxml、Pillow 和处理 Word、Excel、PowerPoint 的几个纯 Python 包）由 `scripts/build-python-packages.sh` 从钉死版本、校验过 sha256 的官方源码包和 PyPI 上的官方包构建，装在 App 里的 `python/site-packages`。各包自带的许可证文件随包分发（在各自的 `*.dist-info` 里）。改动只有构建需要的几处：numpy 在 iOS 上不检测 `endian.h`，去掉了测试套件和只给测试用的扩展模块，扩展模块的 libSystem 换成了 App 的路径层 DshRoot。
+内嵌 Python 预装的库（numpy、pandas、lxml、Pillow 和处理 Word、Excel、PowerPoint 的几个纯 Python 包）由 `scripts/build-python-packages.sh` 从钉死版本、校验过 sha256 的官方源码包和 PyPI 上的官方包构建，装在 App 里的 `python/site-packages`。各包自带的许可证文件随包分发（在各自的 `*.dist-info` 里）。改动只有构建需要的几处：numpy 在 iOS 上不检测 `endian.h`，去掉了测试套件和只给测试用的扩展模块，扩展模块的 libSystem 换成了 App 的路径层 DshRoot。为了省去每次构建都编译一遍，本仓库的 GitHub Release（tag 以 `python-packages-` 开头）里放着用同一个脚本编好的包，`scripts/fetch-python-packages.sh` 下载它并校验 sha256。
 
 FFmpeg 按 LGPL 2.1 或更高版本使用，构建方式见 `scripts/build-ffmpeg.sh`：
 

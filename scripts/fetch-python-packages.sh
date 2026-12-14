@@ -26,10 +26,13 @@ current="$(shasum -a 256 "$root/scripts/build-python-packages.sh" | cut -c1-8)"
 tag="python-packages-3.15-$current"
 
 # Extension modules: libSystem -> DshRoot, as fetch-python.sh does for the standard library.
-# Unsigned on purpose: the app's build signs each framework with its own identifier.
+# Unsigned, as python.org ships the standard library's: the app's build signs each framework, and
+# keeps an existing signature's identifier, which a device then rejects as not the framework's
+# (the linker signs simulator builds on its own).
 root_binaries() {
   find "$dir"/iphoneos "$dir"/iphonesimulator -name '*.so' -type f | while read -r binary; do
     install_name_tool -change /usr/lib/libSystem.B.dylib @rpath/DshRoot.framework/DshRoot "$binary" 2>/dev/null
+    codesign --remove-signature "$binary" 2>/dev/null || true
   done
 }
 

@@ -135,6 +135,12 @@ def _forget():
         if name != '_dsh_boot' and any(isinstance(p, str) and p and not p.startswith(app) for p in places):
             del sys.modules[name]
     sys.stdin = sys.stdout = sys.stderr = None
+    # The program's globals (a -c program's live in __main__) go now, not when
+    # the next program starts: a DataFrame left there would hold its memory.
+    import types
+    main = types.ModuleType('__main__')
+    main.__builtins__ = _baseline['main'].__builtins__
+    sys.modules['__main__'] = main
     # No gc.collect(): with pandas loaded a full collection costs ~25 ms a
     # program, and the collector reclaims the program's cycles on its own.
 
