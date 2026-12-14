@@ -354,6 +354,41 @@ test('entries missing a fact are left out of the listing', () => {
   assert.equal(FishPocket.modelsFromListing(null), undefined);
 });
 
+test('a listed badge is kept when usable and dropped alone when not', () => {
+  const badged = (badge) => FishPocket.modelsFromListing({ data: [{ ...FLASH, badge }] })[0].badge;
+  assert.deepEqual(badged({ text: ' 1214 ', tone: 'info' }), { text: '1214', tone: 'info' });
+  assert.deepEqual(badged({ text: { en: 'New', zh: '新' } }), { text: { en: 'New', zh: '新' }, tone: 'neutral' });
+  assert.deepEqual(badged({ text: '1214', tone: 'loud' }), { text: '1214', tone: 'neutral' });
+  assert.equal(badged({ text: { zh: '新' } }), undefined, 'English is required');
+  assert.equal(badged({ text: { EN: 'New', en: 'New' } }), undefined);
+  assert.equal(badged({ text: 'a\nb' }), undefined);
+  assert.equal(badged({ text: 'thirteen-long' }), undefined);
+  assert.equal(badged({ text: '' }), undefined);
+  assert.equal(badged('1214'), undefined);
+  assert.equal(badged(undefined), undefined);
+  // pi-ai's profile never carries it.
+  const models = FishPocket.modelsFromListing({ data: [{ ...FLASH, badge: { text: '1214' } }] });
+  assert.equal('badge' in FishPocket.profile('https://api.example.test', models).models[0], false);
+});
+
+test('the catalog shows a listed badge beside its model', async () => {
+  const server = await gateway(200, { object: 'list', data: [{ ...FLASH, badge: { text: '1214', tone: 'info' } }, PRO] });
+  try {
+    const adapter = await mount(server.api, new Map([[REF, KEY]]));
+    await adapter.listModels('fish-pocket');
+    await settle();
+    const listed = await adapter.listModels('fish-pocket');
+    assert.deepEqual(listed.map((m) => [m.id, m.badge]), [
+      ['deepseek-flash', { text: '1214', tone: 'info' }],
+      ['deepseek-v4-pro', undefined],
+    ]);
+    await run(adapter, turn('high'));
+    assert.equal(server.requests.at(-1).body.model, 'deepseek-flash');
+  } finally {
+    server.close();
+  }
+});
+
 test('the last listing serves from the next start, for the same service only', async () => {
   const data = fs.mkdtempSync(path.join(os.tmpdir(), 'fish-pocket-'));
   const server = await gateway();

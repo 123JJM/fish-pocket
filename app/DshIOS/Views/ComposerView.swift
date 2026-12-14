@@ -50,19 +50,26 @@ struct ModelPicker: View {
         let parts = [context.lineName(model), context.effortName(model)].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
-
-    /// C-109: DeepSeek's `deepseek-flash` served as DeepSeek-V4.1-Flash carries the 「1017」 tag.
-    static func is1017(_ choice: ModelChoice) -> Bool {
-        ["deepseek-account", "deepseek-official"].contains(choice.provider) && choice.model == "deepseek-flash" && choice.name == "DeepSeek-V4.1-Flash"
-    }
 }
 
-/// The 「1017」 info tag after the model name.
-struct Badge1017: View {
+/// The label the catalog gives a model (C-109: DeepSeek's 「1214」 after DeepSeek-V4.1-Flash).
+struct ModelBadgeTag: View {
+    let badge: ModelBadge
+
     var body: some View {
-        Text("1017").font(.caption2.weight(.semibold)).foregroundStyle(Color.accentColor)
+        Text(badge.text).font(.caption2.weight(.semibold)).foregroundStyle(tint)
+            .lineLimit(1).fixedSize()
             .padding(.horizontal, 5).padding(.vertical, 1)
-            .background(Color.accentColor.opacity(0.12), in: Capsule())
+            .background(tint.opacity(0.12), in: Capsule())
+    }
+
+    private var tint: Color {
+        switch badge.tone {
+        case "info": Color.accentColor
+        case "success": .green
+        case "warning": .orange
+        default: Palette.secondary
+        }
     }
 }
 
