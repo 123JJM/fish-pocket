@@ -16,6 +16,8 @@ enum ShareInbox {
         case bot(String)
         /// A group chat, by the group's id.
         case room(String)
+        /// Mini App files (`.fishapp`) to import, in the international edition (MiniAppTransfer.swift).
+        case miniApp
 
         /// Its key in the share sheet's suggestions (`INSendMessageIntent.conversationIdentifier`).
         var conversation: String {
@@ -23,6 +25,7 @@ enum ShareInbox {
             case .newConversation: "new"
             case .bot(let id): "bot:\(id)"
             case .room(let id): "room:\(id)"
+            case .miniApp: "miniapp"
             }
         }
 
@@ -95,6 +98,13 @@ enum ShareInbox {
     }
 
     // MARK: App
+
+    /// Where a sealed delivery goes, without taking it; nil when it is gone or not sealed.
+    static func target(of id: String) -> Target? {
+        guard let inbox, !id.contains("/"),
+              let data = try? Data(contentsOf: inbox.appending(path: "\(id)/\(manifest)")) else { return nil }
+        return (try? JSONDecoder().decode(Delivery.self, from: data))?.target
+    }
 
     /// Take a delivery out of the shared container into the app's own temporary folder.
     /// nil when it is gone (already taken) or not sealed.

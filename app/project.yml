@@ -26,7 +26,7 @@ settings:
     # One version everywhere: the app, its extension, the App Store and the `v<version>` release tag.
     # Changing it sends the TestFlight public beta back through review: a beta build bumps the build number.
     # App Store and GitHub releases do bump it, or the update check never sees them.
-    MARKETING_VERSION: "1.2.5"
+    MARKETING_VERSION: "1.2.6"
     CURRENT_PROJECT_VERSION: "12"
     # UI strings: SwiftUI literals and String(localized:) go to the String Catalog at build time.
     SWIFT_EMIT_LOC_STRINGS: YES
@@ -321,6 +321,13 @@ targetTemplates:
             UTTypeConformsTo: [public.json, public.data]
             UTTypeTagSpecification:
               public.filename-extension: [fishpocket]
+          # A Mini App exported to a file (MiniAppArchive.swift); the international edition imports
+          # one from the Mini Apps page or the share sheet.
+          - UTTypeIdentifier: com.wsw.fishpocket.miniapp
+            UTTypeDescription: Fish Pocket Mini App
+            UTTypeConformsTo: [public.json, public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [fishapp]
         UTImportedTypeDeclarations:
           - UTTypeIdentifier: cc.kurocat.kurocat
             UTTypeDescription: KuroCat Skin
@@ -478,6 +485,8 @@ targetTemplates:
               NSExtensionActivationSupportsAttachmentsWithMaxCount: 20
         DshAppGroup: $(DSH_APP_GROUP)
         DshURLScheme: $(DSH_URL_SCHEME)
+        # Which edition: only the international one takes a Mini App file to import (ShareModel).
+        DshEdition: $(DSH_EDITION)
     entitlements:
       path: ShareExtension/DshShare.entitlements
       properties:

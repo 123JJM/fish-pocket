@@ -656,7 +656,7 @@ struct MainView: View {
     }
 
     #if DEBUG
-    /// Screenshots and UI checks: `simctl launch … -dshOpen drawer|workbench|approval|question|timeline|settings|modelsettings|imagegen|plugins|store|schedules|signin|support|share|watch|connectors|whatsnew|globaledition|capabilities|phonecontrol|shortcuts|remote|remotenew|start|fishpocket|credits|topup|miniapps|miniapp|export|todo|deskpet|deskpetworkshop`.
+    /// Screenshots and UI checks: `simctl launch … -dshOpen drawer|workbench|approval|question|timeline|settings|modelsettings|imagegen|plugins|store|schedules|signin|support|share|watch|connectors|whatsnew|globaledition|capabilities|phonecontrol|shortcuts|remote|remotenew|start|fishpocket|credits|topup|miniapps|miniapp|miniappimport|export|todo|deskpet|deskpetworkshop`.
     /// `miniapp` opens the tool `-dshApp <id>` names.
     /// The conversation takes `workbench|filesearch|approval|question|timeline` itself; `filesearch` is the workbench's
     /// file search, with `-dshQuery <text>` to start it on a search.
@@ -702,6 +702,11 @@ struct MainView: View {
         case "miniapps": openMiniApps()
         case "todo": tab = .todo
         case "miniapp": MiniAppPresenter.open(UserDefaults.standard.string(forKey: "dshApp") ?? "")
+        // 导入 a Mini App file from the Mac (`-dshImportMiniApp <path>`, several joined by `|`), as the
+        // Mini Apps page's picker does; the simulator reads the Mac's paths.
+        case "miniappimport":
+            let files = (UserDefaults.standard.string(forKey: "dshImportMiniApp") ?? "").split(separator: "|").map { URL(fileURLWithPath: String($0)) }
+            Task { await MiniAppTransfer.importAndOpen(files, model: app) }
         // The call screen over whatever is open, without a conversation behind it (`call` is a real one).
         case "callscreen":
             Task {
@@ -1493,6 +1498,13 @@ struct MainView: View {
     /// What another app shared (the share extension): into the composer of the Bot, the group or
     /// the new conversation picked there, keyboard up, nothing sent.
     private func receive(_ shared: ShareInbox.Taken) async {
+        // Mini App files, in the edition that imports them (the extension offers it nowhere else);
+        // otherwise they are files like any other, for a new conversation.
+        if case .miniApp = shared.target, MiniAppTransfer.available {
+            await MiniAppTransfer.importAndOpen(shared.files, model: app)
+            try? FileManager.default.removeItem(at: shared.folder)
+            return
+        }
         let files = shared.files.isEmpty ? nil : SharedFiles(urls: shared.files, folder: shared.folder)
         if files == nil { try? FileManager.default.removeItem(at: shared.folder) }
         if case .bot(let botId) = shared.target {

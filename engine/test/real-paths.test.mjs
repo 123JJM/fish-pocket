@@ -70,6 +70,24 @@ test('cpSync copies between engine paths and filters on them', () => {
   assert.ok(seen.includes('/virtual/c/s/f'), seen.join());
 });
 
+test('cpSync stores the links it copies relative, where the target is in the view', () => {
+  fs.mkdirSync(`${scratch}/k/d`, { recursive: true });
+  fs.writeFileSync(`${scratch}/k/d/f`, 'x');
+  fs.symlinkSync('d/f', `${scratch}/k/inside`);
+  fs.symlinkSync('d', `${scratch}/k/directory`);
+  fs.symlinkSync('/etc/hosts', `${scratch}/k/outside`);
+  fs.cpSync('/virtual/k', '/virtual/k2', { recursive: true });
+  // Node points a copied link at the original's target; the real path it resolved is not what is stored.
+  assert.equal(fs.readlinkSync(`${scratch}/k2/inside`), '../k/d/f');
+  assert.equal(fs.readFileSync(`${scratch}/k2/inside`, 'utf8'), 'x');
+  assert.equal(fs.readlinkSync(`${scratch}/k2/directory`), '../k/d');
+  assert.match(fs.readlinkSync(`${scratch}/k2/outside`), /^\/(private\/)?etc\/hosts$/);
+  fs.cpSync('/virtual/k/inside', '/virtual/one');
+  assert.equal(fs.readlinkSync(`${scratch}/one`), 'k/d/f');
+  fs.cpSync('/virtual/k', '/virtual/k3', { recursive: true, verbatimSymlinks: true });
+  assert.equal(fs.readlinkSync(`${scratch}/k3/inside`), 'd/f');
+});
+
 test('a relative path is resolved before the view sees it', () => {
   const cwd = process.cwd();
   process.chdir(scratch);

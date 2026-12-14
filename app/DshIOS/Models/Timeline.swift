@@ -578,12 +578,28 @@ struct ModelChoice: Hashable, Identifiable {
     var name: String
     var reasoningEfforts: [(id: String, name: String)]
     var defaultEffort: String?
+    /// The short label the provider's listing gives the model (DeepSeek's 「1214」), if any.
+    var badge: ModelBadge? = nil
     var id: String { "\(provider)/\(model)" }
     /// The level a turn runs at when none is picked (`ThinkingLevel.implicit`).
     var implicitEffort: String? { ThinkingLevel.implicit(defaultEffort: defaultEffort, ids: reasoningEfforts.map(\.id)) }
 
     static func == (lhs: ModelChoice, rhs: ModelChoice) -> Bool { lhs.id == rhs.id }
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
+}
+
+/// A catalog entry's `badge`: `{text, tone}`, the text a literal or `{en, zh, …}`.
+/// The provider writes it (DeepSeek in its `/models` listing, Fish Pocket in `/v1/models`).
+struct ModelBadge: Hashable {
+    /// `neutral`, `info`, `success` or `warning`.
+    var tone: String
+    var text: String
+
+    init?(_ value: JSON) {
+        guard let text = schemaText(value["text"]) else { return nil }
+        self.text = text
+        tone = value["tone"].string ?? "neutral"
+    }
 }
 
 struct TodoItem: Hashable {
