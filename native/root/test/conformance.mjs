@@ -107,6 +107,17 @@ await check('libc++ entry points', async () => {
   await fs.promises.rm(`${H}/t/p`, { recursive: true });
   assert.equal(fs.existsSync(`${H}/t/p`), false);
 });
+await check('links a copy made, and a tree that moved', () => {
+  // cpSync points each link it copies at the original's target, by an absolute path.
+  if (!fs.existsSync(`${H}/copied`)) {
+    fs.mkdirSync(`${H}/copy/d`, { recursive: true });
+    fs.writeFileSync(`${H}/copy/d/f`, 'x');
+    fs.symlinkSync('d/f', `${H}/copy/l`);
+    fs.cpSync(`${H}/copy`, `${H}/copied`, { recursive: true });
+  }
+  assert.equal(fs.readlinkSync(`${H}/copied/l`), '../copy/d/f');
+  assert.equal(fs.readFileSync(`${H}/copied/l`, 'utf8'), 'x');
+});
 await check('SQLite', () => {
   for (const mode of ['DELETE', 'WAL']) {
     const file = `${H}/t/${mode}.db`;
