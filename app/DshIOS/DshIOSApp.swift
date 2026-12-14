@@ -12,7 +12,10 @@ struct DshIOSApp: App {
         UIAlertController.useInk()
         WhatsNew.noteLaunch()
         // Siri, Shortcuts and the Control Center button: the window in front follows the link.
-        DshIntentBridge.open = { LinkInbox.shared.request = LinkRequest(link: $0) }
+        DshIntentBridge.open = { link in
+            Telemetry.record("open.shortcut.\(Telemetry.linkName(link))")
+            LinkInbox.shared.request = LinkRequest(link: link)
+        }
         // The phrases that name a Bot or a Mini App, from the lists the app last wrote.
         DshShortcuts.updateAppShortcutParameters()
         WatchLink.shared.activate()
@@ -22,6 +25,8 @@ struct DshIOSApp: App {
         NowPlaying.shared.start()
         // Mini Apps' background scripts that ran before go on.
         MiniAppBackground.shared.resume()
+        // Usage statistics: the launch, and what an earlier run left unsent.
+        Telemetry.shared.launched()
     }
 
     var body: some Scene {
@@ -44,6 +49,7 @@ struct DshIOSApp: App {
             WatchLink.shared.scenePhaseChanged(to: phase)
             PhoneRecorder.shared.scenePhaseChanged(to: phase)
             Wellbeing.shared.scene(active: phase == .active)
+            Telemetry.shared.scene(phase)
         }
     }
 }
@@ -117,6 +123,9 @@ struct RootView: View {
                     petFile = url
                     return
                 }
+                // Usage statistics: what a link from outside (a widget, a home-screen icon, an NFC tag,
+                // a Live Activity) opened, never the link itself.
+                if let link = DshLink(url: url) { Telemetry.record("open.link.\(Telemetry.linkName(link))") }
                 // The call's own link brings its screen back over whatever is open.
                 if DshLink(url: url) == .call { CallCenter.shared.expand(); return }
                 if let parsed = DshLink(url: url) { follow(LinkRequest(link: parsed)) }
@@ -152,6 +161,14 @@ struct RootView: View {
         }
         if case .app(let id) = request.link {
             MiniAppPresenter.open(id)
+        } else if case .share(let id) = request.link, MiniAppTransfer.available,
+                  ShareInbox.target(of: id) == .miniApp, let shared = ShareInbox.take(id) {
+            // Mini App files to import need no engine and no main view either: a Mini App open full
+            // screen holds the main view's links until it closes.
+            Task {
+                await MiniAppTransfer.importAndOpen(shared.files, model: MiniAppPresenter.model)
+                try? FileManager.default.removeItem(at: shared.folder)
+            }
         } else {
             link = request
         }

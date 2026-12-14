@@ -57,6 +57,16 @@ if [ -n "${FISH_POCKET_CONTENT_PRODUCER:-}" ]; then
   sed -i '' -E "s|^( *FISH_POCKET_CONTENT_PRODUCER: ).*|\\1\"$FISH_POCKET_CONTENT_PRODUCER\"|" project.yml
   grep -q "FISH_POCKET_CONTENT_PRODUCER: \"$FISH_POCKET_CONTENT_PRODUCER\"" project.yml || { echo "project.yml: FISH_POCKET_CONTENT_PRODUCER not found" >&2; exit 1; }
 fi
+# The service's usage statistics and this edition's website there (FISH_POCKET_STATS_URL,
+# FISH_POCKET_STATS_WEBSITE). Without both the build sends none.
+if [ -n "${FISH_POCKET_STATS_URL:-}" ]; then
+  sed -i '' -E "s|^( *FISH_POCKET_STATS_URL: ).*|\\1\"$FISH_POCKET_STATS_URL\"|" project.yml
+  grep -q "FISH_POCKET_STATS_URL: \"$FISH_POCKET_STATS_URL\"" project.yml || { echo "project.yml: FISH_POCKET_STATS_URL not found" >&2; exit 1; }
+fi
+if [ -n "${FISH_POCKET_STATS_WEBSITE:-}" ]; then
+  sed -i '' -E "s|^( *FISH_POCKET_STATS_WEBSITE: ).*|\\1\"$FISH_POCKET_STATS_WEBSITE\"|" project.yml
+  grep -q "FISH_POCKET_STATS_WEBSITE: \"$FISH_POCKET_STATS_WEBSITE\"" project.yml || { echo "project.yml: FISH_POCKET_STATS_WEBSITE not found" >&2; exit 1; }
+fi
 xcodegen generate --quiet
 # Xcode Cloud does not resolve package versions itself: it wants the pins inside the project.
 pins="DshIOS.xcodeproj/project.xcworkspace/xcshareddata/swiftpm"

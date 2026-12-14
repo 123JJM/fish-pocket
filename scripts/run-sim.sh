@@ -26,6 +26,12 @@ fi
 if [ -n "${FISH_POCKET_CONTENT_PRODUCER:-}" ]; then
   fish+=(FISH_POCKET_CONTENT_PRODUCER="$FISH_POCKET_CONTENT_PRODUCER")
 fi
+if [ -n "${FISH_POCKET_STATS_URL:-}" ]; then
+  fish+=(FISH_POCKET_STATS_URL="$FISH_POCKET_STATS_URL")
+fi
+if [ -n "${FISH_POCKET_STATS_WEBSITE:-}" ]; then
+  fish+=(FISH_POCKET_STATS_WEBSITE="$FISH_POCKET_STATS_WEBSITE")
+fi
 if [[ "$device" =~ ^[0-9A-Fa-f-]{36}$ ]]; then destination="id=$device"; else destination="name=$device"; fi
 xcodebuild -project DshIOS.xcodeproj -scheme DshIOS -destination "platform=iOS Simulator,$destination" \
   -derivedDataPath build/DerivedData -skipPackagePluginValidation ${fish[@]+"${fish[@]}"} build -quiet

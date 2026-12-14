@@ -6,7 +6,9 @@ struct BotTeamSettingsView: View {
     @Environment(AppModel.self) private var app
     @State private var releasing: JSON?
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("team-settings") }
+
+    @ViewBuilder private var statsBody: some View {
         let team = app.botTeam
         List {
             Section {

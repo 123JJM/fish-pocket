@@ -29,6 +29,10 @@ struct MiniApp: Identifiable, Hashable {
     /// The script that runs with the page closed (`background`, a `.js` file in the folder;
     /// MiniAppBackground.swift).
     var background: String? = nil
+    /// Brought in from a file (`~/apps-imported`, MiniAppArchive.swift): someone else's code, so it
+    /// runs restricted, with what a web page in Safari has and no more (`inImported` in sdk.json),
+    /// until the user's own Agent reads it and makes it theirs under `~/apps`.
+    var imported = false
 
     var catalogEntry: MiniAppSummary {
         // Named by what the file is now, so a redrawn icon reaches the widget.
@@ -37,7 +41,7 @@ struct MiniApp: Identifiable, Hashable {
         return MiniAppSummary(id: id, name: name, icon: icon, color: color, image: stamp)
     }
     /// Where the agent finds it.
-    var enginePath: String { "~/apps/\(id)" }
+    var enginePath: String { imported ? "~/apps-imported/\(id)" : "~/apps/\(id)" }
 
     static let defaultIcon = "🧩"
     static let defaultColor = "#8E8E93"
@@ -77,7 +81,8 @@ struct MiniApp: Identifiable, Hashable {
                        color: text("color") ?? defaultColor, iconImage: look.image,
                        tabArt: look.tab, iconReview: look.review,
                        summary: text("description"), folder: folder, sdk: text("sdk"), permissions: permissions,
-                       background: text("background").flatMap(backgroundScript))
+                       background: text("background").flatMap(backgroundScript),
+                       imported: folder.deletingLastPathComponent().lastPathComponent == MiniAppStore.importedFolderName)
     }
 
     /// A `.js` file of the app's own, by its path in the folder: nothing hidden, nothing outside it.
@@ -122,16 +127,33 @@ final class MiniAppStore {
     /// Where the agent writes them.
     nonisolated static let enginePath = "/home/dsh/apps"
     nonisolated static var root: URL { EnginePaths.real(enginePath) }
+    /// Where an app brought in from a file goes, beside the user's own: out of the way of the
+    /// agent's work in `~/apps`, and restricted while it is here (`MiniApp.imported`).
+    nonisolated static let importedFolderName = "apps-imported"
+    nonisolated static let importedEnginePath = "/home/dsh/\(importedFolderName)"
+    nonisolated static var importedRoot: URL { EnginePaths.real(importedEnginePath) }
+
+    /// The folder of the app `id`: the user's own, else an imported one. An id in both is the
+    /// user's own: the imported copy behind it does not open.
+    nonisolated static func folder(of id: String) -> URL {
+        let own = root.appending(path: id, directoryHint: .isDirectory)
+        let imported = importedRoot.appending(path: id, directoryHint: .isDirectory)
+        if !FileManager.default.fileExists(atPath: own.path), FileManager.default.fileExists(atPath: imported.path) { return imported }
+        return own
+    }
 
     private(set) var apps: [MiniApp] = []
     private(set) var loaded = false
 
-    /// The apps the person made, newest first: the examples, which came with the app, left out. What
-    /// every count of their Mini Apps counts.
+    /// The apps the person made, newest first: the examples, which came with the app, and the
+    /// imported ones left out. What every count of their Mini Apps counts.
     var mine: [MiniApp] {
         let examples = MiniAppExamples.ids
-        return apps.filter { !examples.contains($0.id) }
+        return apps.filter { !examples.contains($0.id) && !$0.imported }
     }
+
+    /// The apps brought in from a file, newest first: restricted until the user's Agent makes them theirs.
+    var imported: [MiniApp] { apps.filter(\.imported) }
 
     /// Read now, before returning: for those that go on to use what is there.
     func refresh() {
@@ -180,11 +202,17 @@ final class MiniAppStore {
     nonisolated private static let catalogWrites = DispatchQueue(label: "MiniAppStore.catalog", qos: .utility)
 
     nonisolated private static func scan() -> Scan {
-        let folders = (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles)) ?? []
+        func folders(_ root: URL) -> [URL] {
+            (try? FileManager.default.contentsOfDirectory(at: root, includingPropertiesForKeys: [.isDirectoryKey], options: .skipsHiddenFiles)) ?? []
+        }
         func made(_ app: MiniApp) -> Date {
             (try? FileManager.default.attributesOfItem(atPath: app.folder.path))?[.creationDate] as? Date ?? .distantPast
         }
-        let apps = folders.compactMap(MiniApp.load)
+        let own = folders(root).compactMap(MiniApp.load)
+        let ownIds = Set(own.map(\.id))
+        // An id in both is the user's own (`folder(of:)`).
+        let imported = folders(importedRoot).compactMap(MiniApp.load).filter { !ownIds.contains($0.id) }
+        let apps = (own + imported)
             .map { ($0, made($0)) }
             .sorted { $0.1 != $1.1 ? $0.1 > $1.1 : $0.0.id < $1.0.id }
             .map(\.0)
@@ -222,7 +250,7 @@ final class MiniAppStore {
 
     func app(_ id: String) -> MiniApp? {
         guard MiniApp.validId(id) else { return nil }
-        return MiniApp.load(Self.root.appending(path: id, directoryHint: .isDirectory))
+        return MiniApp.load(Self.folder(of: id))
     }
 
     /// The folder and everything the app stored (its data is in the folder), what the user allowed

@@ -15,6 +15,7 @@ __ZNSt3__14__fs10filesystem10__absoluteERKNS1_4pathEPNS_10error_codeE
 __ZNSt3__14__fs10filesystem11__copy_fileERKNS1_4pathES4_NS1_12copy_optionsEPNS_10error_codeE
 __ZNSt3__14__fs10filesystem12__equivalentERKNS1_4pathES4_PNS_10error_codeE
 __ZNSt3__14__fs10filesystem12__remove_allERKNS1_4pathEPNS_10error_codeE
+__ZNSt3__14__fs10filesystem13__permissionsERKNS1_4pathENS1_5permsENS1_12perm_optionsEPNS_10error_codeE
 __ZNSt3__14__fs10filesystem14__copy_symlinkERKNS1_4pathES4_PNS_10error_codeE
 __ZNSt3__14__fs10filesystem14__current_pathEPNS_10error_codeE
 __ZNSt3__14__fs10filesystem14__read_symlinkERKNS1_4pathEPNS_10error_codeE
@@ -113,6 +114,7 @@ _dlsym
 _dup
 _dup2
 _environ
+_erfc
 _execve
 _execvp
 _exit
@@ -144,12 +146,10 @@ _freeifaddrs
 _frexp
 _fsctl
 _fseek
-_fseeko
 _fstat
 _fstatfs
 _fsync
 _ftell
-_ftello
 _ftruncate
 _futimens
 _futimes
@@ -202,12 +202,14 @@ _kqueue
 _lchown
 _ldexp
 _ldexpf
+_lgamma
 _link
 _listen
 _localtime
 _localtime_r
 _log
 _log10
+_log1p
 _log2
 _lseek
 _lstat
@@ -288,6 +290,7 @@ _pthread_cond_signal
 _pthread_cond_timedwait
 _pthread_cond_timedwait_relative_np
 _pthread_cond_wait
+_pthread_cpu_number_np
 _pthread_create
 _pthread_detach
 _pthread_equal
@@ -338,6 +341,7 @@ _readlink
 _readv
 _realloc
 _realpath$DARWIN_EXTSN
+_recv
 _recvfrom
 _recvmsg
 _recvmsg_x
@@ -453,4 +457,3 @@ _wcslen
 _wmemchr
 _write
 _writev
-dyld_stub_binder

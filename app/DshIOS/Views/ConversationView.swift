@@ -764,6 +764,7 @@ struct ConversationView: View {
             HStack(spacing: 8) {
                 Button {
                     Haptics.tap()
+                    Telemetry.record("suggest.import-deepseek")
                     showDeepSeekImport = true
                 } label: {
                     Label("导入 DeepSeek 会话", systemImage: "square.and.arrow.down")
@@ -774,9 +775,12 @@ struct ConversationView: View {
                         .background(Palette.ink, in: Capsule())
                         .hitTarget()
                 }
-                ForEach(inChat(model) ? Self.chatSuggestions : Self.suggestions, id: \.self) { text in
+                let list = inChat(model) ? Self.chatSuggestions : Self.suggestions
+                ForEach(Array(list.enumerated()), id: \.element) { index, text in
                     Button {
                         Haptics.tap()
+                        // Which card, by its place in the list: the text is the app's own, but in any language.
+                        Telemetry.record("suggest.\(inChat(model) ? "chat" : "agent").\(index + 1)")
                         model.composer.text = text
                         model.composer.requestFocus()
                     } label: {
@@ -1332,7 +1336,7 @@ private struct TimelineList: View {
 
     var body: some View {
         // A Bot's chat leaves out the turns that answered another Bot (ds-bot draws none of them).
-        let items = bot.map { bot in model.items.filter { !bot.hides($0) } } ?? model.items
+        let items = bot.map { bot in model.items.filter { !bot.hides($0, turns: model.turnInfo) } } ?? model.items
         // A message just sent comes last, in the row its durable message takes over (`SessionModel.rowId`).
         let bubbles = model.composer.bubbles.map { TimelineItem.user(seq: .max, text: $0.text, attachments: $0.stored ?? [], requestId: $0.id) }
         let rows = (items + bubbles).enumerated().map { Row(id: model.rowId($0.element), index: $0.offset, item: $0.element) }
@@ -1425,10 +1429,13 @@ private struct TimelineList: View {
     }
 
     /// A message sent while the conversation is open rises into place; what a snapshot brought
-    /// (opening it, a kept one catching up, a reconnect) is already there.
+    /// (opening it, a kept one catching up, a reconnect) is already there. The bubble of one just
+    /// sent (`seq: .max`) always rises: a new conversation sent into at once (the chat mode's first
+    /// message, a prompt it opens with) shows it before its first snapshot is in.
     private func arrives(_ item: TimelineItem) -> Bool {
-        guard model.loaded, case .user(let seq, _, _, _) = item else { return false }
-        return seq > model.snapshotThrough
+        guard case .user(let seq, _, _, _) = item else { return false }
+        if seq == .max { return true }
+        return model.loaded && seq > model.snapshotThrough
     }
 
     private static func turn(of item: TimelineItem) -> Int? {
@@ -1746,7 +1753,9 @@ private struct UserBubble: View {
         // that empties the input. Faded in, it was nowhere for the first frames after the tap.
         .scaleEffect(arrives && !landed && !reduceMotion ? 0.9 : 1, anchor: .bottomTrailing)
         .offset(y: arrives && !landed && !reduceMotion ? 36 : 0)
-        .task {
+        // By `arrives`: turned on after the bubble showed, a plain `.task` never ran again and left it
+        // at the foot of its rise, over the reply below.
+        .task(id: arrives) {
             guard arrives, !landed else { return }
             // After the pass that laid the new row out: started inside it, the first of the rise is over before a frame is drawn.
             await Task.yield()

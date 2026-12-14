@@ -9,7 +9,8 @@
 | 组件 | 版本 | 许可证 | 版权方 | 用途 |
 |---|---|---|---|---|
 | [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（`@deepseek-ai/dsh` 及其插件包） | 0.2.2-rc.5 | MIT | Copyright (c) 2026 DeepSeek | 引擎 |
-| [nodejs-mobile](https://github.com/digidem/nodejs-mobile)（digidem 分支，上游为 [nodejs-mobile/nodejs-mobile](https://github.com/nodejs-mobile/nodejs-mobile)） | 24.20.0-0 | Node.js 许可证（MIT 及其捆绑组件的各自许可证） | Node.js 贡献者等 | 内嵌 Node 运行时，以预编译的 `NodeMobile.xcframework` 下载 |
+| [Node.js](https://github.com/nodejs/node)，带 [nodejs-mobile](https://github.com/digidem/nodejs-mobile) 的补丁（digidem 分支，上游为 [nodejs-mobile/nodejs-mobile](https://github.com/nodejs-mobile/nodejs-mobile)） | 24.24.0 | Node.js 许可证（MIT 及其捆绑组件的各自许可证），补丁同为 MIT | Node.js 贡献者、nodejs-mobile 贡献者等 | 内嵌 Node 运行时，从官方源码加补丁编译成动态框架 `NodeMobile.framework`，见下文 |
+| [polywasm](https://github.com/evanw/polywasm) | 0.2.0 | MIT | Copyright (c) 2024 Evan Wallace | 编进 Node 的 WebAssembly 替身：iOS 上的 V8 不能即时编译，自己没有 WebAssembly，`fetch` 等要靠它 |
 | [just-bash](https://github.com/vercel-labs/just-bash) | 3.6.2 | Apache-2.0 | Copyright 2025 Vercel Inc. | bash 解释器和内置命令 |
 | [CPython](https://github.com/python/cpython)（python.org 的 iOS 构建） | 3.15.2 | PSF 许可证第 2 版（及其捆绑组件的各自许可证） | Copyright (c) 2001 Python Software Foundation 等 | 内嵌 Python 运行时，以预编译的 `Python.xcframework` 下载，含标准库和 `ensurepip` 自带的 pip |
 | [numpy](https://numpy.org) | 2.5.5 | BSD-3-Clause（及其捆绑组件的 0BSD、MIT、Zlib、CC0-1.0） | Copyright (c) 2005-2025 NumPy Developers | 内嵌 Python 预装的库，从官方源码编译，见下文 |
@@ -48,6 +49,13 @@ React 和 Sucrase 同样不走 npm 包：`scripts/build-mini-app-runtime.sh` 把
 CPython 的完整许可证及其捆绑组件（OpenSSL、SQLite、libffi、zlib、bzip2、xz、zstd、expat、mpdecimal 等）的许可证见 [Python 文档的许可证页](https://docs.python.org/3.15/license.html)；标准库里的 `LICENSE.txt` 随 App 一起分发。
 
 内嵌 Python 预装的库（numpy、pandas、lxml、Pillow 和处理 Word、Excel、PowerPoint 的几个纯 Python 包）由 `scripts/build-python-packages.sh` 从钉死版本、校验过 sha256 的官方源码包和 PyPI 上的官方包构建，装在 App 里的 `python/site-packages`。各包自带的许可证文件随包分发（在各自的 `*.dist-info` 里）。改动只有构建需要的几处：numpy 在 iOS 上不检测 `endian.h`，去掉了测试套件和只给测试用的扩展模块，扩展模块的 libSystem 换成了 App 的路径层 DshRoot。为了省去每次构建都编译一遍，本仓库的 GitHub Release（tag 以 `python-packages-` 开头）里放着用同一个脚本编好的包，`scripts/fetch-python-packages.sh` 下载它并校验 sha256。
+
+Node.js 从官方源码编译，构建方式见 `scripts/build-nodejs-mobile.sh`：
+
+- **源码。** [nodejs/node](https://github.com/nodejs/node) 的 v24.24.0。许可证全文是源码里的 `LICENSE`，其中列出了 Node 捆绑的各组件（V8、OpenSSL、ICU、libuv 等）的许可证；预编译包里带着打完补丁后的这个文件。
+- **改动公开。** 官方 Node 不支持 iOS。让它在 iOS 上作为库运行的补丁来自 [digidem/nodejs-mobile](https://github.com/digidem/nodejs-mobile)（和 Node 同一许可证）。本项目用的是它的 fork [imsai-sh/nodejs-mobile](https://github.com/imsai-sh/nodejs-mobile) 的 `fish-pocket` 分支：补丁移到了这个 Node 版本，另加两处改动，不让 V8 在内置函数里用 ARMv8.1 的原子指令（A10 芯片没有），最低系统版本改为 iOS 17。补丁、框架的 Xcode 工程和编译脚本都在那条分支上，每个补丁开头写明作者和原因；构建脚本钉死了它的提交号，打完补丁的源码树有哈希校验。
+- **polywasm。** 随那条分支一起（`mobile-src/deps/polywasm`，其中的 README 记着 npm 包的 sha256），只把它的 ES 模块导出改成 CommonJS，编进 Node。
+- **预编译包。** 编译一遍 Node 要半小时左右，所以本仓库的 GitHub Release（tag 以 `nodejs-mobile-` 开头）里放着用上面的脚本编好的同一个框架，`scripts/fetch-nodejs-mobile.sh` 下载它并校验 sha256。
 
 FFmpeg 按 LGPL 2.1 或更高版本使用，构建方式见 `scripts/build-ffmpeg.sh`：
 

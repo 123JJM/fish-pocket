@@ -5,6 +5,10 @@
 // So these get real paths; all other fs calls reach libc from Node itself.
 // scripts/check-root-imports.sh notices a new std::filesystem entry point in Node.
 //
+// Real paths in means real paths out: cpSync points each link it copies at an
+// absolute target, and written as it is that would name the container on disk.
+// Those links are stored relative afterwards, as symlink() through the view does.
+//
 // Every thread needs this: main.mjs imports it, and each worker preloads it
 // (PRELOAD, added by worker-defaults.mjs and node-worker.mjs). Each worker also
 // requires self-signal.cjs: a Node child's signal to itself ends only the child.
@@ -53,12 +57,40 @@ export function installRealPaths(view) {
     if (!options?.recursive) return rmdirSync.call(this, target, options);
     return named(() => rmdirSync.call(this, real(target), options), target);
   };
+  /** Store the absolute links under the real path `copy` relative, where their targets are in the root. */
+  const relink = (copy) => {
+    const fix = (link) => {
+      const target = view.virtual(fs.readlinkSync(link));
+      if (!path.isAbsolute(target)) return;
+      // libc's realpath: the JavaScript one walks up through directories above the container, which the view does not show.
+      const directory = view.virtual(fs.realpathSync.native(path.dirname(link)));
+      const relative = path.relative(directory, target) || '.';
+      // The same step in the real tree: the target is in the root, not in the bundle or the system.
+      if ((path.relative(view.real(directory), view.real(target)) || '.') !== relative) return;
+      fs.unlinkSync(link);
+      fs.symlinkSync(relative, link);
+    };
+    const walk = (directory) => {
+      for (const entry of fs.readdirSync(directory, { withFileTypes: true })) {
+        const file = path.join(directory, entry.name);
+        if (entry.isSymbolicLink()) fix(file);
+        else if (entry.isDirectory()) walk(file);
+      }
+    };
+    const stats = fs.lstatSync(copy, { throwIfNoEntry: false });
+    if (stats?.isSymbolicLink()) fix(copy);
+    else if (stats?.isDirectory()) walk(copy);
+  };
   fs.cpSync = function (source, destination, options) {
     const filter = options?.filter;
     const given = typeof filter === 'function'
       ? { ...options, filter: (from, to) => filter(view.virtual(from), view.virtual(to)) }
       : options;
-    return named(() => cpSync.call(this, real(source), real(destination), given), source, destination);
+    return named(() => {
+      cpSync.call(this, real(source), real(destination), given);
+      // Copied verbatim, a link keeps the target it had.
+      if (!options?.verbatimSymlinks) relink(real(destination));
+    }, source, destination);
   };
   if (mkdtempDisposableSync) {
     fs.mkdtempDisposableSync = function (...args) {

@@ -6,7 +6,9 @@ import SwiftUI
 struct RemoteControlPage: View {
     @Environment(AppModel.self) private var app
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("remote") }
+
+    @ViewBuilder private var statsBody: some View {
         Group {
             if app.remote.signedIn { RemoteDevicesList() } else { RemoteSignInPage() }
         }

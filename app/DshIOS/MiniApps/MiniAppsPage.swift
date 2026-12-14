@@ -12,6 +12,10 @@ struct MiniAppsPage: View {
     @State private var addingToHome: AddToHomeScreenSheet.Target?
     /// An app's sessions or permissions, from its menu.
     @State private var details: Details?
+    /// 导出, asked first whether the data goes too.
+    @State private var exporting: MiniApp?
+    /// 导入: the system's file picker.
+    @State private var importing = false
 
     private struct Details: Identifiable {
         enum Kind { case sessions, permissions }
@@ -25,9 +29,12 @@ struct MiniAppsPage: View {
     /// An iPad or an open Duo: bigger icons, as on its home screen.
     @Environment(\.horizontalSizeClass) private var sizeClass
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("miniapps") }
+
+    @ViewBuilder private var statsBody: some View {
         let examples = MiniAppExamples.ids
         let mine = store.mine
+        let imported = store.imported
         let samples = store.apps.filter { examples.contains($0.id) }
         let grid = IconGrid(width: page.width, wide: sizeClass == .regular)
         ScrollView {
@@ -37,6 +44,14 @@ struct MiniAppsPage: View {
                         heading(String(localized: "我做的"), grid)
                         iconReviewNote(mine, grid)
                         icons(mine, grid)
+                    }
+                }
+                if !imported.isEmpty {
+                    // Someone else's, restricted until the user's Agent makes them theirs.
+                    VStack(alignment: .leading, spacing: 14) {
+                        heading(String(localized: "导入的"),
+                                note: String(localized: "在受限模式下运行，不能调用 Agent 和手机的本机能力。让 Agent 转成你自己的 Mini App 后就能完整使用。"), grid)
+                        icons(imported, grid)
                     }
                 }
                 if !samples.isEmpty {
@@ -86,6 +101,21 @@ struct MiniAppsPage: View {
         .conversationDock { MiniAppRequestBar(first: mine.isEmpty) }
         .navigationTitle(Self.tabTitle)
         .toolbarTitleDisplayMode(.inline)
+        .toolbar {
+            if MiniAppTransfer.available {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { importing = true } label: { Image(systemName: "square.and.arrow.down") }
+                        .accessibilityLabel("导入 Mini App")
+                }
+            }
+        }
+        // A file someone exported; one renamed to `.json` on the way is still taken (and refused
+        // with a word when it is not one).
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.fishApp, .json], allowsMultipleSelection: true) { result in
+            guard case .success(let urls) = result, !urls.isEmpty else { return }
+            Task { await MiniAppTransfer.importAndOpen(urls, model: model) }
+        }
+        .miniAppExport($exporting)
         .onAppear { store.loadIfNeeded() }
         .sheet(item: $addingToHome) { AddToHomeScreenSheet(target: $0) }
         .sheet(item: $details) { details in
@@ -213,9 +243,16 @@ struct MiniAppsPage: View {
     @ViewBuilder
     private func menu(_ app: MiniApp) -> some View {
         Button("打开", systemImage: "arrow.up.forward.app") { open(app) }
-        Button("让 Agent 修改", systemImage: "wand.and.stars") { ask(MiniAppPresenter.editDraft(app)) }
-        Button("miniapp.sessions", systemImage: "bubble.left.and.bubble.right") { details = Details(app: app, kind: .sessions) }
+        if app.imported {
+            Button("让 Agent 转成我的", systemImage: "wand.and.stars") { ask(MiniAppPresenter.adoptDraft(app)) }
+        } else {
+            Button("让 Agent 修改", systemImage: "wand.and.stars") { ask(MiniAppPresenter.editDraft(app)) }
+            Button("miniapp.sessions", systemImage: "bubble.left.and.bubble.right") { details = Details(app: app, kind: .sessions) }
+        }
         Button("miniapp.permissions", systemImage: "hand.raised") { details = Details(app: app, kind: .permissions) }
+        if MiniAppTransfer.available {
+            Button("导出", systemImage: "square.and.arrow.up") { exporting = app }
+        }
         Button("添加到主屏幕", systemImage: "plus.square.on.square") { addingToHome = .miniApp(app) }
         MiniAppPinButton(app: app)
         Divider()

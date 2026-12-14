@@ -65,6 +65,7 @@ final class MiniAppBackground {
 
     /// `fishpocket.background.start()`: from the user's app, after the card. Running already is fine.
     func start(_ app: MiniApp) throws {
+        guard !app.imported else { throw MiniAppSDKError.restricted("background.start") }
         guard let name = app.background else {
             throw MiniAppSDKError("not-declared", "Name the background script in app.json: \"background\": \"background.js\".")
         }
@@ -138,8 +139,10 @@ final class MiniAppBackground {
     }
 
     /// The app still declares a script and asks for `background`, and the user still allows it.
+    /// Never for an imported app: it runs restricted (`MiniApp.imported`), and a background script is
+    /// not something a web page has.
     private static func allowed(_ app: MiniApp) -> Bool {
-        app.background != nil && app.permissions[MiniAppPermission.background.rawValue] != nil
+        !app.imported && app.background != nil && app.permissions[MiniAppPermission.background.rawValue] != nil
             && MiniAppGrants.shared.answer(app.id, .background) == .allowed
     }
 

@@ -1,7 +1,7 @@
 import Foundation
 
 /// An app's own data (`fishpocket.storage`): one JSON file per key in the app's folder,
-/// `~/apps/<id>/.data/<key>.json`. Plain files on purpose: the agent reads and writes them as it
+/// `~/apps/<id>/.data/<key>.json` (an imported app's in `~/apps-imported/<id>`). Plain files on purpose: the agent reads and writes them as it
 /// does any file, with no command of its own, and git sees them. Hidden, so publishing (which skips
 /// hidden files) leaves them out of `.build`, and they never collide with an app's own `data/`.
 /// Deleting the app deletes them; nothing else ever does.
@@ -16,7 +16,7 @@ struct MiniAppData {
     static let maxValueBytes = 10 << 20
 
     static func of(_ appId: String) -> MiniAppData {
-        MiniAppData(directory: MiniAppStore.root.appending(path: appId, directoryHint: .isDirectory).appending(path: folderName, directoryHint: .isDirectory))
+        MiniAppData(directory: MiniAppStore.folder(of: appId).appending(path: folderName, directoryHint: .isDirectory))
     }
 
     /// The agent's browser's copy: taken from the user's data when that has changed since the last

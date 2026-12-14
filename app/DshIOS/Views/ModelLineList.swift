@@ -180,7 +180,7 @@ struct ModelSearchList: View {
                 VStack(alignment: .leading, spacing: 2) {
                     HStack(spacing: 6) {
                         Text(choice.name).foregroundStyle(Palette.ink).lineLimit(1)
-                        if ModelPicker.is1017(choice) { Badge1017() }
+                        if let badge = choice.badge { ModelBadgeTag(badge: badge) }
                         if line.isFishPocket, let percent = rate(choice)?.percentOfOfficial {
                             Text("官价的 \(percent)%")
                                 .font(.caption2.weight(.semibold)).foregroundStyle(Palette.spot)
@@ -356,7 +356,9 @@ struct CatalogModelPage: View {
     @Environment(AppModel.self) private var app
     @State private var context = ComposerContext()
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("model-picker") }
+
+    @ViewBuilder private var statsBody: some View {
         ModelSearchList(target: target, context: context)
             .task { await context.loadCatalog(app: app) }
     }

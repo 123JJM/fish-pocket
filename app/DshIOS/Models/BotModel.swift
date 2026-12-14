@@ -15,6 +15,9 @@ struct BotInfo: Identifiable, Hashable {
     /// Every Session of its own chat: the current part and the earlier ones. Parts a Bot opened
     /// while busy (ds-bot before 0.4) are earlier parts since ds-bot folded them in.
     var chatSessions: [String] { ([sessionId] + parts).filter { !$0.isEmpty } }
+    /// The current part was started clean (no handoff): its earlier parts are not drawn above
+    /// it but opened from the chat's menu, as ds-bot's web does (`followsCleanPart`).
+    var followsCleanPart: Bool { BotInfo.followsCleanPart(parts: parts, clean: json["cleanParts"]) }
     var colorKey: String? { json["color"].string }
     /// Holds its greeting until the user picks a model (web: the model picker).
     var waiting: Bool { json["waiting"].bool ?? false }
@@ -60,6 +63,13 @@ struct BotInfo: Identifiable, Hashable {
         guard let ms = value.double, ms > 0 else { return nil }
         return Date(timeIntervalSince1970: ms / 1000)
     }
+
+    /// ds-bot lists in `cleanParts` the earlier parts a clean part followed; the current part
+    /// is one when the part before it is listed.
+    static func followsCleanPart(parts: [String], clean: JSON) -> Bool {
+        guard let last = parts.last else { return false }
+        return clean.array.contains { $0.string == last }
+    }
 }
 
 /// One group chat.
@@ -102,6 +112,10 @@ struct RoomInfo: Identifiable, Hashable {
     var sessionId: String { json["sessionId"].string ?? "" }
     /// Every Session the group runs: its own earlier parts and the members' hidden ones.
     var sessions: [String] { json["parts"].array.compactMap(\.string) + json["ownParts"].array.compactMap(\.string) }
+    /// Earlier parts of the group's own Session.
+    var ownParts: [String] { json["ownParts"].array.compactMap(\.string) }
+    /// As a Bot's (`BotInfo.followsCleanPart`).
+    var followsCleanPart: Bool { BotInfo.followsCleanPart(parts: ownParts, clean: json["cleanParts"]) }
     /// The last line, `名字：内容` (the user's own lines bare).
     var preview: String? { json["preview"].string }
     /// When that last line landed.
@@ -663,19 +677,40 @@ final class BotModel {
         var errorDescription: String? { String(localized: "Bot 插件没有响应") }
     }
 
-    /// One endpoint call; returns `value`, throws the plugin's error.
+    /// The calls that are something the user did (made, joined, connected or removed a thing, or
+    /// answered the agent), each one in usage statistics; the rest (reading, refreshing) are not.
+    private static let counted: Set<String> = [
+        "create-bot", "create-room", "duplicate-bot", "delete-bot", "delete-room", "update-bot", "update-room",
+        "set-main", "avatar-import", "schedule-create", "schedule-delete", "schedule-pause",
+        "connector-add", "connector-connect", "connector-disconnect", "connector-remove",
+        "im-add", "im-pair", "im-unpair", "im-remove", "mail-account-add", "capability-save", "capability-delete",
+        "secret-set", "memory-forget", "approval-answer", "answer-question",
+    ]
+
+    /// One endpoint call; returns `value`, throws the plugin's error. `timeout` as in `EngineClient.call`.
     @discardableResult
-    func call(_ endpoint: String, _ payload: JSON = [:]) async throws -> JSON {
+    func call(_ endpoint: String, _ payload: JSON = [:], timeout: TimeInterval? = nil) async throws -> JSON {
         let client = app.client
         var request = client.request(client.origin.appendingPathComponent("api/bot"))
+        if let timeout { request.timeoutInterval = timeout }
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "content-type")
         request.httpBody = try JSONEncoder().encode(["endpoint": .string(endpoint), "payload": payload] as JSON)
-        let (data, response) = try await client.session.data(for: request)
+        let data: Data, response: URLResponse
+        do {
+            (data, response) = try await client.session.data(for: request)
+        } catch {
+            EngineClient.noteUnanswered("bot \(endpoint)", error, timeout: timeout)
+            throw error
+        }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard let reply = try? JSON.parse(data), reply["ok"].bool != nil else {
             if status == 404 { throw Unreachable() }
             throw EngineError(code: "HTTP_\(status)", message: String(localized: "Bot 插件返回了无法解析的响应（HTTP \(status)）"), detail: .null)
+        }
+        // What the user set up or changed through these pages, by the action's name only (`Telemetry`).
+        if Self.counted.contains(endpoint) {
+            Telemetry.record(reply["ok"].bool == true ? "bot.\(endpoint)" : "bot.\(endpoint).failed")
         }
         if reply["ok"].bool == true { return reply["value"] }
         let error = reply["error"]
@@ -989,18 +1024,20 @@ final class BotModel {
     func update(_ bot: BotInfo, _ patch: [String: JSON]) async -> Bool {
         var payload = patch
         payload["id"] = .string(bot.id)
-        return await run("update-bot", payload)
+        return await run("update-bot", payload, timeout: EngineClient.writeTimeout)
     }
 
+    /// `timeout`, for a change the user waits on (`EngineClient.writeTimeout`); other actions can
+    /// rightly take long (a sign-in, a summary) and keep the session's.
     @discardableResult
-    func run(_ endpoint: String, _ payload: [String: JSON]) async -> Bool {
+    func run(_ endpoint: String, _ payload: [String: JSON], timeout: TimeInterval? = nil) async -> Bool {
         do {
-            let value = try await call(endpoint, .object(payload))
+            let value = try await call(endpoint, .object(payload), timeout: timeout)
             if endpoint.hasPrefix("connector-") { applyConnectors(value) }
             await refreshState()
             return true
         } catch {
-            app.showToast(error.localizedDescription, tone: .warning)
+            app.showToast(EngineClient.unanswered(error) ? String(localized: "引擎没有响应，这次没有保存，请稍后再试") : error.localizedDescription, tone: .warning)
             return false
         }
     }

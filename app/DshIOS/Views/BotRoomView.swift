@@ -28,7 +28,8 @@ struct BotChatTools {
 struct BotTimeline: Equatable {
     var hiddenTurns: Set<Int> = []
     var room = false
-    /// The current part, when the chat has earlier ones: they are read with `earlier` from it.
+    /// The current part, when the chat has earlier ones it carries on from (a handoff): they are
+    /// read with `earlier` from it and drawn above it. After a clean part they open from the menu.
     var earlierFrom: String?
     /// Reasoning is drawn (ds-bot's `thinking` preference); off, a reply shows its steps without it.
     var showsThinking = false
@@ -47,11 +48,16 @@ struct BotTimeline: Equatable {
     static let handoffReply = "Noted. I have my handoff note and carry on from here."
 
     /// The handoff package and its fixed reply are the plugin's bookkeeping, not the conversation.
-    func hides(_ item: TimelineItem) -> Bool {
+    /// A turn that only thought, with no reply (`TurnInfo.silent`) or cut for the next one
+    /// (`mergedOnward`), is left to its notice while thinking is not shown: drawn, it would be an
+    /// empty reply. `turns` is the session's `turnInfo`.
+    func hides(_ item: TimelineItem, turns: [Int: TurnInfo] = [:]) -> Bool {
         switch item {
         case .trigger(let trigger): return trigger.handoff
         case .assistant(let turn, let blocks, _, _):
             if hiddenTurns.contains(turn) { return true }
+            if !showsThinking, let info = turns[turn], info.silent || info.mergedOnward,
+               blocks.allSatisfy({ if case .reasoning = $0 { true } else { false } }) { return true }
             let texts = blocks.compactMap { if case .text(_, let text) = $0 { text } else { nil } }
             return texts.count == 1 && texts[0].trimmingCharacters(in: .whitespacesAndNewlines) == Self.handoffReply
         default: return false
@@ -183,7 +189,7 @@ struct BotRoomView: View {
                 menu: { model, tools in AnyView(BotChatMenu(target: .room(room.id), model: model, tools: tools)) },
                 roomId: room.id
             ))
-            .environment(\.botTimeline, BotTimeline(room: true, earlierFrom: room.json["ownParts"].array.isEmpty ? nil : room.sessionId, showsThinking: team.showsThinking, sessionId: room.sessionId))
+            .environment(\.botTimeline, BotTimeline(room: true, earlierFrom: room.ownParts.isEmpty || room.followsCleanPart ? nil : room.sessionId, showsThinking: team.showsThinking, sessionId: room.sessionId))
             .environment(\.botComposer, .room(room.id))
             // The round's replies as each member speaks.
             .task(id: room.id) { await team.followRounds(of: room.id) }

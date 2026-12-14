@@ -29,7 +29,9 @@ struct ImageGenSettingsPage: View {
 
     private var choice: Choice { FishPocketImageGen.isChosen(value) ? .fishPocket : .provider(provider) }
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("image-gen") }
+
+    @ViewBuilder private var statsBody: some View {
         List {
             if !mirror.serves(ImageGenModel.namespace) {
                 Section {

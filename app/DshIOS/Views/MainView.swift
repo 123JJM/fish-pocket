@@ -8,7 +8,20 @@ import SwiftUI
 /// narrow and keep it beside the list where it is wide. On an iPhone the drawer slides in over it all.
 struct MainView: View {
     /// The phone's tabs. `pinned`: the Mini App pinned to the tab bar, when there is one (`MiniAppPin`).
-    enum HomeTab: Hashable { case sessions, bot, todo, explore, pinned }
+    enum HomeTab: Hashable {
+        case sessions, bot, todo, explore, pinned
+
+        /// The page's name in usage statistics (`Telemetry.view`).
+        var telemetryName: String {
+            switch self {
+            case .sessions: "sessions"
+            case .bot: "bots"
+            case .todo: "activity"
+            case .explore: "explore"
+            case .pinned: "miniapp"
+            }
+        }
+    }
 
     enum Sheet: String, Identifiable { case modelSettings, plugins, schedules, signIn, cordis, share, watch, capabilities, connectors, phoneControl, remote, fishPocket, deepSeekAccount, imageGen, callDial, dataExport, wellbeing; var id: String { rawValue } }
 
@@ -355,7 +368,12 @@ struct MainView: View {
         }
         // On the tab bar the Bot pages are its Bot tab. A conversation left pushed under another
         // tab is not on screen: what finishes there meanwhile is marked unread, and the watch told.
+        // Usage statistics: the page on screen when the window comes forward, and each one switched to.
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active { Telemetry.view(tab.telemetryName) }
+        }
         .onChange(of: tab) { _, tab in
+            Telemetry.view(tab.telemetryName)
             // Somewhere else, from a row of the drawer or the tab bar: the drawer goes.
             setDrawer(false)
             navigationMark += 1
@@ -656,7 +674,7 @@ struct MainView: View {
     }
 
     #if DEBUG
-    /// Screenshots and UI checks: `simctl launch … -dshOpen drawer|workbench|approval|question|timeline|settings|modelsettings|imagegen|plugins|store|schedules|signin|support|share|watch|connectors|whatsnew|globaledition|capabilities|phonecontrol|shortcuts|remote|remotenew|start|fishpocket|credits|topup|miniapps|miniapp|export|todo|deskpet|deskpetworkshop`.
+    /// Screenshots and UI checks: `simctl launch … -dshOpen drawer|workbench|approval|question|timeline|settings|modelsettings|imagegen|plugins|store|schedules|signin|support|share|watch|connectors|whatsnew|globaledition|capabilities|phonecontrol|shortcuts|remote|remotenew|start|fishpocket|credits|topup|miniapps|miniapp|miniappimport|export|todo|deskpet|deskpetworkshop`.
     /// `miniapp` opens the tool `-dshApp <id>` names.
     /// The conversation takes `workbench|filesearch|approval|question|timeline` itself; `filesearch` is the workbench's
     /// file search, with `-dshQuery <text>` to start it on a search.
@@ -702,6 +720,11 @@ struct MainView: View {
         case "miniapps": openMiniApps()
         case "todo": tab = .todo
         case "miniapp": MiniAppPresenter.open(UserDefaults.standard.string(forKey: "dshApp") ?? "")
+        // 导入 a Mini App file from the Mac (`-dshImportMiniApp <path>`, several joined by `|`), as the
+        // Mini Apps page's picker does; the simulator reads the Mac's paths.
+        case "miniappimport":
+            let files = (UserDefaults.standard.string(forKey: "dshImportMiniApp") ?? "").split(separator: "|").map { URL(fileURLWithPath: String($0)) }
+            Task { await MiniAppTransfer.importAndOpen(files, model: app) }
         // The call screen over whatever is open, without a conversation behind it (`call` is a real one).
         case "callscreen":
             Task {
@@ -1493,6 +1516,21 @@ struct MainView: View {
     /// What another app shared (the share extension): into the composer of the Bot, the group or
     /// the new conversation picked there, keyboard up, nothing sent.
     private func receive(_ shared: ShareInbox.Taken) async {
+        // Usage statistics: where it went, and what kind of thing it was; never what.
+        let into = switch shared.target {
+        case .newConversation: "new"
+        case .bot: "bot"
+        case .room: "group"
+        case .miniApp: "miniapp"
+        }
+        Telemetry.record("share.\(into)", ["files": .number(Double(shared.files.count))])
+        // Mini App files, in the edition that imports them (the extension offers it nowhere else);
+        // otherwise they are files like any other, for a new conversation.
+        if case .miniApp = shared.target, MiniAppTransfer.available {
+            await MiniAppTransfer.importAndOpen(shared.files, model: app)
+            try? FileManager.default.removeItem(at: shared.folder)
+            return
+        }
         let files = shared.files.isEmpty ? nil : SharedFiles(urls: shared.files, folder: shared.folder)
         if files == nil { try? FileManager.default.removeItem(at: shared.folder) }
         if case .bot(let botId) = shared.target {

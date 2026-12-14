@@ -22,7 +22,9 @@ import UserNotifications
 /// 没有文案的能力照样列出来（显示 id），所以原生加了能力而忘了加中文名时，页面会
 /// 少个名字，但不会漏掉它。
 struct NativeCapabilitiesView: View {
-    var body: some View {
+    var body: some View { statsBody.statsPage("device-capabilities") }
+
+    @ViewBuilder private var statsBody: some View {
         List { NativeCapabilitySections() }
             .listStyle(.insetGrouped)
             .navigationTitle("本机能力")

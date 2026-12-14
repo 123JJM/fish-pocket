@@ -8,7 +8,9 @@ struct DataExportPage: View {
     @State private var bots: Set<String> = []
     @State private var picked = false
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("export-bot") }
+
+    @ViewBuilder private var statsBody: some View {
         let team = app.botTeam
         Form {
             Section {

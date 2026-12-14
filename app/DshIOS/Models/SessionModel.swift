@@ -260,6 +260,11 @@ final class SessionModel {
                 default: break
                 }
             }
+            // A new user's first answer that came through, live only (`Telemetry.first`). What the agent
+            // does is counted in the engine, for every session (engine/plugins/ios-telemetry).
+            if event["type"].string == "turn/end", event["data"]["reason"]["kind"].string == "completed" {
+                Telemetry.first("reply")
+            }
             // Live only: recording what the agent does in other apps starts and stops with its turn.
             if subagentAddress == nil {
                 PhoneRecorder.shared.observe(event, session: sessionId, request: items.lastUserText)
@@ -611,7 +616,7 @@ final class SessionModel {
                 "delivery": .string(steer ? "steer" : "queue"),
                 "content": .array(content),
                 "clientTimeZone": .string(TimeZone.current.identifier),
-            ]])
+            ]], timeout: EngineClient.writeTimeout)
             return
         }
         // The list shows the conversation from its first message, before the engine says so.
@@ -622,7 +627,7 @@ final class SessionModel {
             "mode": .string(steer ? "steer" : "queue"),
             "content": .array(content),
             "clientTimeZone": .string(TimeZone.current.identifier),
-        ]])
+        ]], timeout: EngineClient.writeTimeout)
     }
 
     /// Whether the Host would run the failed turn that ended at `seq` again (`conversationContinuation`

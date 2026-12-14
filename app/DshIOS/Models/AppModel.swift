@@ -280,6 +280,72 @@ final class AppModel {
             // Icons Mini Apps drew that waited for the account.
             MiniAppIconWork.shared.accountChanged()
         }
+        // Usage statistics, once a day: how the app is set up, as counts and kinds only (`Telemetry`).
+        Telemetry.shared.describe = { [weak self] in
+            guard let self else { return [:] }
+            let provider = ModelCatalog.shared.defaultSelection?.provider
+            let model = switch provider {
+            case nil: "none"
+            // Fish Pocket credits, a DeepSeek account or a DeepSeek API key by name; any other service
+            // (a custom one has the name the user gave it) only as "other".
+            case FishPocketAPI.provider, "deepseek-account", "deepseek-official": provider ?? "none"
+            default: "other"
+            }
+            var props: [String: JSON] = [
+                "signed_in": .bool(self.fishPocket.signedIn),
+                "default_model": .string(model),
+                "miniapps": .number(Double(MiniAppStore.shared.mine.count)),
+            ]
+            if !self.botTeam.team.isNull {
+                props["bots"] = .number(Double(self.botTeam.bots.count))
+                props["groups"] = .number(Double(self.botTeam.rooms.count))
+                // Connected services by count only: a connector the user added has a name they chose.
+                props["connectors"] = .number(Double(self.botTeam.connectors.filter { $0["state"].string == "ready" }.count))
+                // Chat apps by platform (`wechat`, `telegram`), the names DS Bot gives them.
+                let platforms = Set(self.botTeam.team["im"]["connections"].array
+                    .filter { $0["enabled"].bool ?? true }
+                    .compactMap { $0["platform"].string?.lowercased() }
+                    .filter { $0.range(of: #"^[a-z0-9_-]{1,24}$"#, options: .regularExpression) != nil })
+                props["chat_apps"] = .string(platforms.sorted().joined(separator: ","))
+            }
+            props["install_days"] = .number(Double(Telemetry.installDays))
+            props["automations"] = .number(Double(self.scheduleCatalog.filter(ScheduleRule.isArmed).count))
+            // The device features the agent may use now (switched on in the app or allowed by iOS), by
+            // their fixed ids; those that need no permission are left out, they are always there.
+            props["device_on"] = .string(NativeCapability.all.filter { capability in
+                guard capability.appGated || capability.systemPermission != nil,
+                      case .allowed = CapabilityAccess.immediateStatus(of: capability) else { return false }
+                return true
+            }.map(\.id).sorted().joined(separator: ","))
+            props["voice_route"] = .string(VolcSpeech.shared.route.rawValue)
+            props["read_aloud"] = .string(VoicePreferences.shared.readingSource.rawValue)
+            props["desk_pet"] = .bool(PetDefaults.isEnabled)
+            props["keep_alive"] = .bool(UserDefaults.standard.object(forKey: BackgroundKeeper.enabledKey) as? Bool ?? true)
+            props["keep_alive_on_demand"] = .bool(UserDefaults.standard.object(forKey: BackgroundKeeper.onDemandKey) as? Bool ?? BackgroundKeeper.onDemandDefault)
+            props["remote_devices"] = .number(Double(self.remote.devices.count))
+            props["pinned_miniapp"] = .bool(UserDefaults.standard.string(forKey: "dsh.miniApp.pinned") != nil)
+            return props
+        }
+        // What the agent did in every session, counted in the engine (engine/plugins/ios-telemetry).
+        Telemetry.shared.engineCounts = { [weak self] on in
+            guard let self, self.connected else { return nil }
+            var components = URLComponents(url: self.client.origin.appendingPathComponent("api/ios-telemetry"), resolvingAgainstBaseURL: false)!
+            components.queryItems = [URLQueryItem(name: "enabled", value: on ? "1" : "0")]
+            var request = self.client.request(components.url!)
+            request.timeoutInterval = 10
+            guard let (data, _) = try? await self.client.session.data(for: request),
+                  let value = try? JSONDecoder().decode(JSON.self, from: data) else { return nil }
+            var counts: [String: Int] = [:]
+            for (name, amount) in value["counts"].object { if let amount = amount.int { counts[name] = amount } }
+            return counts
+        }
+        // While signed in, the service learns which account this install's statistics belong to.
+        Telemetry.shared.account = { [weak self] in
+            guard let account = self?.fishPocket, account.signedIn, let uid = account.user?.uid, !uid.isEmpty else { return nil }
+            return Telemetry.Account(uid: uid) { installId in
+                (try? await account.sendSignedIn("POST", "v1/telemetry/install", body: .object(["installId": .string(installId)]))) != nil
+            }
+        }
     }
 
     func connect() async {
@@ -956,6 +1022,8 @@ final class AppModel {
             generation += 1
             // Read before any page asks: a conversation opened now names its model in its first frame.
             Task { await ModelCatalog.shared.load(app: self) }
+            // The engine learns whether to count what the agent does (a fresh one does not know yet).
+            Task { await Telemetry.shared.engineConnected() }
             if reconnect { await refreshSessions() }
             await cordis.refresh(app: self)
         case "waterfall":

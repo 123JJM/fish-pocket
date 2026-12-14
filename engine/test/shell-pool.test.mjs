@@ -17,6 +17,14 @@ const LOOP = 'i=0; while [ $i -lt 30000 ]; do i=$((i+1)); done; echo $i';
 
 /** A pool whose engine commands are these, by name. */
 const poolWith = (commands, options) => new ShellPool({ engineCommands: () => new Map(commands.map((c) => [c.name, c])), ...options });
+/**
+ * Until `done()` holds, for at most `limit` ms. A worker the pool ends leaves
+ * the pool when it has exited, a few ms after the script it ran has settled,
+ * and over 50 ms on a busy machine.
+ */
+const until = async (done, limit = 2000) => {
+  for (const end = performance.now() + limit; !done() && performance.now() < end;) await new Promise((r) => setTimeout(r, 5));
+};
 
 test('a computing script holds neither this thread nor another script', async () => {
   const pool = new ShellPool();
@@ -51,7 +59,7 @@ test('stopping a computing script ends its worker; the next script gets a fresh 
     const result = await pool.exec(undefined, `${LOOP}; ${LOOP}; ${LOOP}`, opts({ signal: abort.signal }));
     assert.deepEqual(result, { stdout: '', stderr: 'bash: execution aborted\n', exitCode: 124 });
     assert.ok(performance.now() - started < 250, 'stopped without waiting for the loops');
-    await new Promise((r) => setTimeout(r, 50));
+    await until(() => pool.workers.size === 0);
     assert.equal(pool.workers.size, 0, 'its worker was ended');
     assert.equal((await pool.exec(undefined, 'echo next', opts())).stdout, 'next\n');
   } finally {
@@ -199,9 +207,12 @@ test('a worker that dies takes only its own script with it', async () => {
 test('one idle worker is kept; the others go after a while', async () => {
   const pool = new ShellPool({ idleMs: 30 });
   try {
-    await Promise.all([1, 2, 3].map(() => pool.exec(undefined, 'sleep 0.05', opts())));
-    assert.equal(pool.workers.size, 3);
+    const runs = [1, 2, 3].map(() => pool.exec(undefined, 'sleep 0.05', opts()));
+    // Counted now: on a busy machine one finishes more than idleMs before another and has already gone.
+    assert.equal(pool.workers.size, 3, 'a worker for each');
+    await Promise.all(runs);
     await new Promise((r) => setTimeout(r, 200));
+    await until(() => pool.workers.size <= 1);
     assert.equal(pool.workers.size, 1);
     assert.equal(pool.idle.length, 1);
   } finally {
@@ -215,7 +226,7 @@ test('a worker left with a large heap is ended, not kept; the next script gets a
   const pool = new ShellPool({ retireHeapMB: 1, log: (line) => lines.push(line) });
   try {
     assert.equal((await pool.exec(undefined, 'echo one', opts())).stdout, 'one\n');
-    await new Promise((r) => setTimeout(r, 50));
+    await until(() => pool.workers.size === 0);
     assert.equal(pool.workers.size, 0);
     assert.match(lines.at(-1), /^worker 1 ended \(heap \d+ MB; 0 left, rss \d+ MB\)$/);
     // Waiting scripts still run, each on a new worker.
@@ -253,16 +264,18 @@ test('the log says when a worker starts and ends and what ran long, never the sc
   const lines = [];
   const pool = new ShellPool({ log: (line) => lines.push(line), slowMs: 200, abortGraceMs: 20 });
   try {
+    // The first script also waits for the worker to start, over slowMs on a busy machine.
+    await pool.exec(undefined, 'true', opts());
     await pool.exec(undefined, 'echo secret-token-1 >/dev/null', opts());
     await pool.exec(undefined, `${LOOP} >/dev/null; echo secret-token-2`, opts());
     const abort = new AbortController();
     setTimeout(() => abort.abort(), 30);
     await pool.exec(undefined, `${LOOP}; ${LOOP}`, opts({ signal: abort.signal }));
-    await new Promise((r) => setTimeout(r, 50));
+    await until(() => pool.workers.size === 0);
     assert.match(lines[0], /^worker 1 ready in \d+ ms, heap \d+ MB \(1 workers, rss \d+ MB\)$/);
-    assert.ok(lines.some((l) => /^#1 i \d+ ms, exit 0 \(waited 0 ms, worker 1, heap \d+ MB\)$/.test(l)), lines.join('\n'));
-    assert.ok(!lines.some((l) => l.startsWith('#0')), 'a quick script is not logged');
-    assert.ok(lines.some((l) => /^#2 i still running 20 ms after stop: ending worker 1$/.test(l)), lines.join('\n'));
+    assert.ok(lines.some((l) => /^#2 i \d+ ms, exit 0 \(waited 0 ms, worker 1, heap \d+ MB\)$/.test(l)), lines.join('\n'));
+    assert.ok(!lines.some((l) => l.startsWith('#1 ')), 'a quick script is not logged');
+    assert.ok(lines.some((l) => /^#3 i still running 20 ms after stop: ending worker 1$/.test(l)), lines.join('\n'));
     assert.ok(lines.some((l) => /^worker 1 ended \(stopped mid-command; 0 left, rss \d+ MB\)$/.test(l)), lines.join('\n'));
     assert.ok(!lines.some((l) => l.includes('secret')), 'no script text');
   } finally {

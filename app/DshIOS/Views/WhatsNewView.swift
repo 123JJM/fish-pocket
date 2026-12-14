@@ -5,7 +5,9 @@ struct WhatsNewSheet: View {
     let release: WhatsNew.Release
     @Environment(\.dismiss) private var dismiss
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("whats-new") }
+
+    @ViewBuilder private var statsBody: some View {
         NavigationStack {
             WhatsNewContent(release: release)
                 .safeAreaInset(edge: .bottom) {

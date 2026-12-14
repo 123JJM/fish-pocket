@@ -18,7 +18,9 @@ struct DeskPetSettingsPage: View {
     /// `-dshOpen deskpetworkshop` (Debug): 从工坊添加 pushed on top, for screenshots.
     @State private var workshopForChecks = false
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("desk-pet") }
+
+    @ViewBuilder private var statsBody: some View {
         let selected = DeskPetStyle(id: style, library: .shared)
         let shown = enabled && selected != nil
         List {
@@ -31,7 +33,7 @@ struct DeskPetSettingsPage: View {
                 Toggle(isOn: $standbyEnabled) { Label("待机动作", systemImage: "moon.zzz").opacity(shown ? 1 : 0.4) }
                     .disabled(!shown)
             } footer: {
-                Text("桌宠显示在会话和 Bot 聊天里，跟着你打字、陪 AI 干活，拖动可以换位置。开着待机动作时，10 秒没有动静它会打个盹。")
+                Text("桌宠显示在会话和 Bot 聊天里，跟着你打字、陪 AI 干活，拖动可以换位置，长按可以关闭。开着待机动作时，10 秒没有动静它会打个盹。")
             }
 
             Section {
