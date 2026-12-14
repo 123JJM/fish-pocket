@@ -54,12 +54,14 @@
 # and with it the web UI's Office preview. The presets' office_* tools stay
 # registered and come on when any skill named `office` loads (DS Bot ships one),
 # so office-kit-ios, inserted below, stands in for the service: it renders PDF
-# pages with CoreGraphics, and everything else fails as unavailable. The stock
-# Office skills stay off for now, although the libraries they use (python-docx,
-# python-pptx, openpyxl, pandas) are bundled (scripts/fetch-python-packages.sh):
-# turning them on adds four skills to every session's catalog, a change to batch
-# with the next ones (CLAUDE.md, model context), and their `office` would meet DS
-# Bot's skill of the same name. 0.2.2-rc.3 renamed `office-to-pdf` to `office-kit`; a patch for an id
+# pages with CoreGraphics, has iOS's document viewer turn Word, Excel and
+# PowerPoint files into PDF first, and fails everything else as unavailable. The
+# stock Office skills stay off for now, although the libraries they use
+# (python-docx, python-pptx, openpyxl, pandas) are bundled
+# (scripts/fetch-python-packages.sh): turning them on adds four skills to every
+# session's catalog, a change to batch with the next ones (CLAUDE.md, model
+# context), and their `office` would meet DS Bot's skill of the same name.
+# 0.2.2-rc.3 renamed `office-to-pdf` to `office-kit`; a patch for an id
 # that no longer exists is skipped without a word at run time, so
 # test/ios-patch.test.mjs checks every id here against the composed profile.
 - id: office-kit
@@ -99,7 +101,8 @@
       name: ./plugins/subprocess-ios/index.mjs
     - id: sandbox-ios
       name: ./plugins/sandbox-ios/index.mjs
-    # ctx.officeKit for office_render, PDFs only (see office-kit above).
+    # ctx.officeKit for office_render and office_convert to PDF: PDFs, and Word, Excel and PowerPoint
+    # files through iOS's own document viewer (see office-kit above).
     - id: office-kit-ios
       name: ./plugins/office-kit-ios/index.mjs
     # Restarts the engine (main.mjs replaces its worker) when a plugin change

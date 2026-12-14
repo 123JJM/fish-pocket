@@ -25,7 +25,7 @@ Agent 能用的命令和本机工具，按「调用最后落到哪里」分成�
 - **内嵌运行时**：命令在 App 里自己跑完，不碰界面。`bash` 是 JavaScript 写的解释器，每个脚本在自己的 Worker 线程里解释，`node`、`pnpm` 是 Worker 线程，`python3` 和 `ffmpeg` 是链进 App 的框架、跑在自己的线程上，`git` 是静态链接的 libgit2。
 - **本机桥**：入口看上去和别的命令、工具一样，实现却在 iOS 系统框架或 App 里。`open`、`xdg-open` 把链接交给系统；日历、健康、照片这些本机能力是 `device` 命令，调系统框架；`browser` 命令直接驱动 App 里的浏览器；写日历时的确认框、闹钟、天气也由 App 实现。本机能力做成命令而不是工具，是为了让模型的工具列表在整个会话里不变（`docs/action-catalog.md`）。
 
-两种都算底层。分层看的是接口：DSH 调 `open` 和调 `git` 没有区别，它不知道、也不该知道后面是不是 Swift。本机桥背后用到的那部分 App 代码（`BrowserAgent`、写操作确认的 `NativeBridge`、`AlarmProvider`、`WeatherProvider`、`DeskPetAgent`）是 App 在给底层提供服务，所以总图里那条虚线是从底层回到上层的。
+两种都算底层。分层看的是接口：DSH 调 `open` 和调 `git` 没有区别，它不知道、也不该知道后面是不是 Swift。本机桥背后用到的那部分 App 代码（`BrowserAgent`、写操作确认的 `NativeBridge`、`AlarmProvider`、`WeatherProvider`、`DeskPetAgent`、看 Office 文件的 `OfficeAgent`）是 App 在给底层提供服务，所以总图里那条虚线是从底层回到上层的。
 
 | 例子 | Agent 看到的入口 | 实现落在哪 | 归类 |
 |---|---|---|---|
@@ -33,7 +33,8 @@ Agent 能用的命令和本机工具，按「调用最后落到哪里」分成�
 | `node`、`pnpm` | shell 命令 | Worker 线程（`engine/runtime/direct.mjs`） | 内嵌运行时 |
 | `python3`、`pip`、`ffmpeg` | shell 命令 | 链进 App 的框架，一个「进程」一个线程（`native/python`、`native/ffmpeg`）；用到 numpy、pandas、lxml、Pillow 的 Python 程序在一个常驻的共用解释器里排队跑 | 内嵌运行时 |
 | `git` | shell 命令 | libgit2，经 N-API（`native/git`） | 内嵌运行时 |
-| `office_render`（只认 PDF） | 官方工具，加载 `office` skill 后出现 | `office-kit-ios` 换掉 DSH 的 Office 服务，CoreGraphics 画 PDF 页，经 N-API（`native/image`） | 内嵌运行时 |
+| `office_render`（PDF） | 官方工具，加载 `office` skill 后出现 | `office-kit-ios` 换掉 DSH 的 Office 服务，CoreGraphics 画 PDF 页，经 N-API（`native/image`） | 内嵌运行时 |
+| `office_render`、`office_convert`（Word、Excel、PPT） | 同上 | `office-kit-ios` 经本机桥让 App 用 iOS 自带的文档预览把文件转成 PDF（`caps_office.m` → `OfficeRenderer`，一个看不见的 WKWebView），再像上一行那样画页；转成别的格式、重算公式没有 LibreOffice 做不了 | 本机桥 |
 | `open`、`xdg-open` | shell 命令 | 本机桥 → 系统打开链接（`caps_open.m`） | 本机桥 |
 | `device calendar`、`device health`、`device photos`… | shell 命令（定义由中层的 `ios-native` 插件登记，经 DSH 的工具流水线执行） | 本机桥 → 系统框架；写操作的确认框在 App | 本机桥 |
 | `notify` | 常驻工具 | 本机桥 → 系统通知 | 本机桥 |
