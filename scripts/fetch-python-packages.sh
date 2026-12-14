@@ -18,8 +18,8 @@
 #                                                the release tag and the zip's sha256;
 #   gh release create <tag> <zip> ...            (as for FFmpeg, see CLAUDE.md), then pin both below.
 set -euo pipefail
-inputs=""
-sha256=""
+inputs="74bd987e"
+sha256="c2a60809863a22b7d47c6c896ed22a0905f2ce45823afd52b4b40c5726c04355"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 dir="$root/vendor/python-packages"
 current="$(shasum -a 256 "$root/scripts/build-python-packages.sh" | cut -c1-8)"
