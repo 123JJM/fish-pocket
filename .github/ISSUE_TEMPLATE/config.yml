@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: 使用问题和交流 / Questions & community
+    url: https://discord.gg/VSzN4jUwWm
+    about: 怎么用、在哪设置这类问题，先到 Discord 社区问。
+  - name: 微信交流群 / WeChat group
+    url: https://github.com/imsai-sh/fish-pocket#%E4%BA%A4%E6%B5%81%E7%BE%A4
+    about: README 里有群二维码，微信扫码加入。
