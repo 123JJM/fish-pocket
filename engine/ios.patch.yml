@@ -50,12 +50,14 @@
   disabled: true
 
 # LibreOffice ships macOS/Windows binaries and a wasm build; neither runs here
-# (scripts/build-engine.sh prunes them), so Office rendering, conversion and
-# recalculation are off, in the web UI's preview and for the model: the presets'
-# office_* tools need this service and stay unregistered without it. The Office
-# skills go with it: they turn those tools on and write files with python-docx
-# and python-pptx, which need lxml, a compiled extension pip cannot install
-# here (skills/ios-environment says so). 0.2.2-rc.3 renamed `office-to-pdf` to `office-kit`; a patch for an id
+# (scripts/build-engine.sh prunes them), so the stock Office service is off,
+# and with it the web UI's Office preview. The presets' office_* tools stay
+# registered and come on when any skill named `office` loads (DS Bot ships one),
+# so office-kit-ios, inserted below, stands in for the service: it renders PDF
+# pages with CoreGraphics, and everything else fails as unavailable. The stock
+# Office skills stay off: they write files with python-docx and python-pptx,
+# which need lxml, a compiled extension pip cannot install here
+# (skills/ios-environment says so). 0.2.2-rc.3 renamed `office-to-pdf` to `office-kit`; a patch for an id
 # that no longer exists is skipped without a word at run time, so
 # test/ios-patch.test.mjs checks every id here against the composed profile.
 - id: office-kit
@@ -95,6 +97,9 @@
       name: ./plugins/subprocess-ios/index.mjs
     - id: sandbox-ios
       name: ./plugins/sandbox-ios/index.mjs
+    # ctx.officeKit for office_render, PDFs only (see office-kit above).
+    - id: office-kit-ios
+      name: ./plugins/office-kit-ios/index.mjs
     # Restarts the engine (main.mjs replaces its worker) when a plugin change
     # only applies at startup.
     - id: ios-host

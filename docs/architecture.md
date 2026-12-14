@@ -16,7 +16,7 @@ Fish Pocket 是一个 App 进程，里面分三层：上层是我们自己写的
 |---|---|---|
 | 上层 · App | SwiftUI 界面，以及 App 自己做的事：Mini Apps、内置浏览器、语音、远程控制、小组件、手表、Siri、分享扩展、Fish Pocket 账号。通过引擎的 HTTP 接口用引擎，和官方网页版用的是同一套接口；不少功能完全不经过引擎。 | `app/` |
 | 中层 · DSH 引擎和插件 | 官方 DSH 原样运行，源码一行不改，只用 `engine/ios.patch.yml` 关掉或换掉个别条目。插件分四类：官方插件、我们写的 iOS 插件、内置的第三方插件（DS Bot、生图、永久删除会话）、用户从插件市场装的。 | `engine/`（入口、补丁、我们的插件和 skill） |
-| 底层 · iOS 兼容层 | 让 DSH 以为自己在一台普通的 Unix 机器上：命令、「进程」、文件路径、原生模块都有。iOS 不允许起子进程、不允许运行下载的二进制，所以全部在 App 进程里实现。 | `engine/runtime/`、`engine/shims/`、`native/`；`engine/plugins/subprocess-ios` 和 `sandbox-ios` 虽然是插件，作用是把底层接到 DSH 的服务接缝上，也算这一层 |
+| 底层 · iOS 兼容层 | 让 DSH 以为自己在一台普通的 Unix 机器上：命令、「进程」、文件路径、原生模块都有。iOS 不允许起子进程、不允许运行下载的二进制，所以全部在 App 进程里实现。 | `engine/runtime/`、`engine/shims/`、`native/`；`engine/plugins/subprocess-ios`、`sandbox-ios` 和 `office-kit-ios` 虽然是插件，作用是把底层接到 DSH 的服务接缝上，也算这一层 |
 
 ## 内嵌 CLI 和本机桥：都在底层
 
@@ -33,6 +33,7 @@ Agent 能用的命令和本机工具，按「调用最后落到哪里」分成�
 | `node`、`pnpm` | shell 命令 | Worker 线程（`engine/runtime/direct.mjs`） | 内嵌运行时 |
 | `python3`、`pip`、`ffmpeg` | shell 命令 | 链进 App 的框架，一个「进程」一个线程（`native/python`、`native/ffmpeg`） | 内嵌运行时 |
 | `git` | shell 命令 | libgit2，经 N-API（`native/git`） | 内嵌运行时 |
+| `office_render`（只认 PDF） | 官方工具，加载 `office` skill 后出现 | `office-kit-ios` 换掉 DSH 的 Office 服务，CoreGraphics 画 PDF 页，经 N-API（`native/image`） | 内嵌运行时 |
 | `open`、`xdg-open` | shell 命令 | 本机桥 → 系统打开链接（`caps_open.m`） | 本机桥 |
 | `device calendar`、`device health`、`device photos`… | shell 命令（定义由中层的 `ios-native` 插件登记，经 DSH 的工具流水线执行） | 本机桥 → 系统框架；写操作的确认框在 App | 本机桥 |
 | `notify` | 常驻工具 | 本机桥 → 系统通知 | 本机桥 |

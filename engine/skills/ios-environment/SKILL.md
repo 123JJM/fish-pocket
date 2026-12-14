@@ -119,6 +119,11 @@ FFmpeg 9.0 is built into the app: `ffmpeg` and `ffprobe` work as on a desktop fo
 - **Only from the shell.** Python's `subprocess` cannot run it, so packages that call `ffmpeg` (`moviepy`, `pydub`) do not work. Run `ffmpeg` in a command instead.
 - Decoding runs on the CPU. For long or 4K videos, limit the work with `-ss`, `-t` and `fps=`.
 
+## PDF and Office files
+
+- **A PDF**, scanned or not: load the `office` skill, then call `office_render` with the PDF's path and the `pages` you need, and read the page images. This needs a model that accepts images. For the text alone, `pip install pypdf` works too.
+- **Word, Excel and PowerPoint files cannot be rendered, converted or recalculated here**: for them `office_render`, `office_convert` and `office_recalculate` report the operation unavailable. Read and edit them as files instead, with the `office-tools` skill or a pure-Python package.
+
 ## Packages
 
 - `pnpm add`, `pnpm install`, `pnpm run` and `pnpx` work, and pure JavaScript packages are fine. `pnpm add` creates `package.json` if there is none.
