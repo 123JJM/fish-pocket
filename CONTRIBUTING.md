@@ -6,19 +6,45 @@
 
 ## 开始之前
 
-构建和运行见 [README](README.md#快速开始)，代码怎么分层、一块功能在哪些目录，先看 [架构说明](docs/architecture.md)。提交 PR 前请运行测试，首次运行要先构建 git addon：
+构建和运行见 [README](README.md#快速开始)，代码怎么分层、一块功能在哪些目录，先看 [架构说明](docs/architecture.md)。需要 macOS 和 Xcode 27 或更高版本，版本要求和 README「快速开始」一致。
 
-```bash
-scripts/build-git-addon.sh
-```
+## 提 PR 前必须做完
 
-```bash
-(cd engine && npm ci && npm test)
-```
+**编译和测试由你在自己的 Mac 上做完再提交，不能交给维护者。** 仓库的编译检查不一定在每个 PR 上跑，跑了也只看能不能编译，不跑测试、不看界面，代替不了你自己的验证。没在本机编译、测试过的 PR 我们不会审，会请你补测后再提。
 
-测试在宿主机的 Node 24 上运行，git 测试会用系统的 git 对照输出。
+1. **本机编译通过。** 运行 `scripts/run-sim.sh`，它会准备依赖、组装引擎、用 Xcode 编译并装到模拟器上。没有 Mac 或 Xcode、编译不了，就先不要提 PR，可以在 issue 里描述问题和思路。
+2. **改了界面，在模拟器上实际跑过、看过。** 走一遍你改的流程，浅色和深色都看一眼；改的是 iPad 或 iPhone Duo 的布局，就在对应的模拟器上看。默认设备是 `iPhone 17 Pro`，用 `SIM_DEVICE` 换别的。模拟器能创建进程而真机不能，涉及进程的改动要确认走的是模拟层，不能只看模拟器结果。
+3. **动了 `engine/`，引擎测试全绿。** 首次运行要先构建 git addon，动了图片处理（`native/image`、`sharp` 替身）的再构建 image addon，否则对应的测试会报不存在或被跳过：
 
-iOS 部分的改动请至少在模拟器上跑一遍，并在 PR 里写明测过什么、没测什么。模拟器能创建进程而真机不能，涉及进程的改动要确认走的是模拟层，不能只看模拟器结果。
+   ```bash
+   scripts/build-git-addon.sh
+   ```
+
+   ```bash
+   scripts/build-image-addon.sh
+   ```
+
+   ```bash
+   (cd engine && npm ci && npm test)
+   ```
+
+   `npm test` 就是 `node --test test/*.test.mjs`，在宿主机的 Node 24 上运行，git 测试会用系统的 git 对照输出。
+
+4. **动了有单测的 Swift 代码，跑单测。** `app/UnitTests` 里的测试和它们用到的源文件列在 `scripts/test-swift-units.sh` 里，改到其中的文件就运行：
+
+   ```bash
+   scripts/test-swift-units.sh
+   ```
+
+5. **改了界面文案，翻译全覆盖。** 照下面「界面语言」一节补齐各语言的译文，再运行：
+
+   ```bash
+   node scripts/strings-coverage.mjs
+   ```
+
+6. **PR 描述里写清楚测了什么。** 在哪台设备或模拟器、哪个系统版本上，验证了哪些流程，跑了哪些命令、结果如何；没测的也写明。改了界面的附上截图（改前改后各一张更好）。
+
+PR 模板里有同样的勾选清单，提交时逐项勾上。
 
 ## 调试
 
@@ -53,6 +79,8 @@ iOS 部分的改动请至少在模拟器上跑一遍，并在 PR 里写明测过
 4. 运行 `node scripts/strings-coverage.mjs fr` 查漏翻的字符串。
 
 在 Xcode 里构建后，新写的界面文字会自动出现在 Catalog 里。不用 Xcode 时，在 Mac 上可以运行 `scripts/sync-strings.sh` 同步。
+
+只改翻译的 PR 也一样：提交前照「提 PR 前必须做完」在本机编译，在模拟器上切到改过的语言看一眼，文字没有截断或溢出。
 
 ## 许可证
 
