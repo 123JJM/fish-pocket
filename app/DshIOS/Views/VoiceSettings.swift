@@ -16,7 +16,9 @@ struct VoiceInputSettingsPage: View {
         case failed(String)
     }
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("voice-input") }
+
+    @ViewBuilder private var statsBody: some View {
         List {
             Section {
                 Text("按住输入栏说话，松手把识别出的文字发出去。")
@@ -483,7 +485,9 @@ struct ReadAloudSettingsPage: View {
     @State private var callVoice = CallVoice.chosen
     @State private var preview = VoicePreview.shared
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("read-aloud") }
+
+    @ViewBuilder private var statsBody: some View {
         List {
             Section {
                 CheckRows(items: VoiceService.offered, selected: VoiceService.current(preferences.readingSource),

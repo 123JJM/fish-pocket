@@ -95,11 +95,13 @@ struct FishPocketHTTP: Sendable {
         do {
             (data, response) = try await URLSession.shared.data(for: request)
         } catch {
+            Self.countFailure(path, "offline")
             throw FishPocketError.transport(error)
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         let reply = (try? JSONDecoder().decode(JSON.self, from: data)) ?? .null
         guard (200..<300).contains(status) else {
+            Self.countFailure(path, String(status))
             let error = reply["error"]
             let code = error["code"].string ?? "HTTP_\(status)"
             throw FishPocketError(
@@ -113,6 +115,15 @@ struct FishPocketHTTP: Sendable {
             )
         }
         return reply
+    }
+
+    /// A request the service did not answer, or answered with an error: counted in usage statistics
+    /// by the part of the service (`v1/me/phone` → `me`) and the status (`fp.fail.me.401`).
+    private static func countFailure(_ path: String, _ status: String) {
+        let parts = path.split(separator: "/").map(String.init)
+        let area = (parts.first == "v1" ? parts.dropFirst().first : parts.first) ?? "root"
+        let name = area.lowercased().filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
+        Telemetry.count("fp.fail.\(name.isEmpty ? "other" : String(name.prefix(24))).\(status)")
     }
 }
 

@@ -11,7 +11,9 @@ struct VoiceCallSettingsPage: View {
     @State private var voice = CallVoice.chosen
     @State private var preview = VoicePreview.shared
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("call-settings") }
+
+    @ViewBuilder private var statsBody: some View {
         List {
             Section {
                 Text("在会话和 Bot 的聊天里，输入框空着时点右边的波形按钮，就能像打电话一样和它说话：直接说，说完停一下它就回答；它说话时你一开口，它就停下来听你说。")

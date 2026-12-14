@@ -105,7 +105,9 @@ struct BotConnectorsPage: View {
     /// The user's own connectors, and DS Bot's that the list does not have a kind for.
     private static let custom = "custom"
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("connectors") }
+
+    @ViewBuilder private var statsBody: some View {
         let team = app.botTeam
         let list = ConnectorCatalog.shared.list
         let needle = query.trimmingCharacters(in: .whitespaces).lowercased()

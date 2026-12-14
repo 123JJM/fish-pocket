@@ -70,7 +70,9 @@ struct AppIconPage: View {
     @State private var current = AppIconChoice.current
     @State private var failure: String?
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("app-icon") }
+
+    @ViewBuilder private var statsBody: some View {
         List {
             Section("插画") {
                 ForEach(AppIconChoice.illustrated) { row($0) }

@@ -21,7 +21,9 @@ struct WatchSetupPage: View {
     @State private var channel: Channel = AppDistribution.channel == .testFlight ? .testFlight : .appStore
     @State private var pairing = WatchPairing.current
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("watch") }
+
+    @ViewBuilder private var statsBody: some View {
         ScrollView {
             VStack(spacing: 20) {
                 hero

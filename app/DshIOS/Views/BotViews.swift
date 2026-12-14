@@ -754,7 +754,9 @@ struct BotCreateSheet: View {
     /// The model picked was put back after 取消 on the line notice; that change asks nothing.
     @State private var reverting = false
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("new-bot") }
+
+    @ViewBuilder private var statsBody: some View {
         let team = app.botTeam
         let fallback = team.prefs["defaultBotModel"].string ?? team.team["defaultModel"].string
         NavigationStack {
@@ -924,7 +926,9 @@ struct RoomCreateSheet: View {
     /// The texts the service said cannot be used (`NameCheck`).
     @State private var refused: Set<NameCheck.Kind> = []
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("new-group") }
+
+    @ViewBuilder private var statsBody: some View {
         let team = app.botTeam
         NavigationStack {
             ScrollViewReader { scroller in

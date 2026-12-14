@@ -111,6 +111,10 @@
     # keeping the app running off screen while a dev server is up.
     - id: ios-jobs
       name: ./plugins/ios-jobs/index.mjs
+    # Usage statistics of what the agent does in every session (tools, how turns end, what started
+    # them), counted only while the app's statistics are on; the app takes the totals when it sends.
+    - id: ios-telemetry
+      name: ./plugins/ios-telemetry/index.mjs
     # Voice calls from the app's call screen: a session on a call gets a note for the
     # model each turn (answer briefly, aloud). The audio itself never reaches the engine.
     - id: ios-call

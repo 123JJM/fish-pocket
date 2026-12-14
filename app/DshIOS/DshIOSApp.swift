@@ -12,7 +12,10 @@ struct DshIOSApp: App {
         UIAlertController.useInk()
         WhatsNew.noteLaunch()
         // Siri, Shortcuts and the Control Center button: the window in front follows the link.
-        DshIntentBridge.open = { LinkInbox.shared.request = LinkRequest(link: $0) }
+        DshIntentBridge.open = { link in
+            Telemetry.record("open.shortcut.\(Telemetry.linkName(link))")
+            LinkInbox.shared.request = LinkRequest(link: link)
+        }
         // The phrases that name a Bot or a Mini App, from the lists the app last wrote.
         DshShortcuts.updateAppShortcutParameters()
         WatchLink.shared.activate()
@@ -120,6 +123,9 @@ struct RootView: View {
                     petFile = url
                     return
                 }
+                // Usage statistics: what a link from outside (a widget, a home-screen icon, an NFC tag,
+                // a Live Activity) opened, never the link itself.
+                if let link = DshLink(url: url) { Telemetry.record("open.link.\(Telemetry.linkName(link))") }
                 // The call's own link brings its screen back over whatever is open.
                 if DshLink(url: url) == .call { CallCenter.shared.expand(); return }
                 if let parsed = DshLink(url: url) { follow(LinkRequest(link: parsed)) }

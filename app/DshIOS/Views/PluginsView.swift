@@ -209,7 +209,9 @@ struct PluginsView: View {
     private var manager: PluginManagerModel { app.plugins }
     private var showingMarket: Bool { tab == "discover" && manager.marketEnabled }
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("plugins") }
+
+    @ViewBuilder private var statsBody: some View {
         content
             .navigationTitle("插件")
             .navigationBarTitleDisplayMode(.inline)

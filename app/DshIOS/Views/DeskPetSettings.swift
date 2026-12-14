@@ -18,7 +18,9 @@ struct DeskPetSettingsPage: View {
     /// `-dshOpen deskpetworkshop` (Debug): 从工坊添加 pushed on top, for screenshots.
     @State private var workshopForChecks = false
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("desk-pet") }
+
+    @ViewBuilder private var statsBody: some View {
         let selected = DeskPetStyle(id: style, library: .shared)
         let shown = enabled && selected != nil
         List {
