@@ -340,7 +340,9 @@ struct AccountPage: View {
 
     private var account: AccountModel { app.account }
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("deepseek-account") }
+
+    @ViewBuilder private var statsBody: some View {
         List {
             if !account.signedIn && !account.attemptActive {
                 signedOut

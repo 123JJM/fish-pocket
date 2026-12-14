@@ -677,6 +677,16 @@ final class BotModel {
         var errorDescription: String? { String(localized: "Bot 插件没有响应") }
     }
 
+    /// The calls that are something the user did (made, joined, connected or removed a thing, or
+    /// answered the agent), each one in usage statistics; the rest (reading, refreshing) are not.
+    private static let counted: Set<String> = [
+        "create-bot", "create-room", "duplicate-bot", "delete-bot", "delete-room", "update-bot", "update-room",
+        "set-main", "avatar-import", "schedule-create", "schedule-delete", "schedule-pause",
+        "connector-add", "connector-connect", "connector-disconnect", "connector-remove",
+        "im-add", "im-pair", "im-unpair", "im-remove", "mail-account-add", "capability-save", "capability-delete",
+        "secret-set", "memory-forget", "approval-answer", "answer-question",
+    ]
+
     /// One endpoint call; returns `value`, throws the plugin's error. `timeout` as in `EngineClient.call`.
     @discardableResult
     func call(_ endpoint: String, _ payload: JSON = [:], timeout: TimeInterval? = nil) async throws -> JSON {
@@ -697,6 +707,10 @@ final class BotModel {
         guard let reply = try? JSON.parse(data), reply["ok"].bool != nil else {
             if status == 404 { throw Unreachable() }
             throw EngineError(code: "HTTP_\(status)", message: String(localized: "Bot 插件返回了无法解析的响应（HTTP \(status)）"), detail: .null)
+        }
+        // What the user set up or changed through these pages, by the action's name only (`Telemetry`).
+        if Self.counted.contains(endpoint) {
+            Telemetry.record(reply["ok"].bool == true ? "bot.\(endpoint)" : "bot.\(endpoint).failed")
         }
         if reply["ok"].bool == true { return reply["value"] }
         let error = reply["error"]

@@ -29,7 +29,9 @@ struct MiniAppsPage: View {
     /// An iPad or an open Duo: bigger icons, as on its home screen.
     @Environment(\.horizontalSizeClass) private var sizeClass
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("miniapps") }
+
+    @ViewBuilder private var statsBody: some View {
         let examples = MiniAppExamples.ids
         let mine = store.mine
         let imported = store.imported

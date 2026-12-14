@@ -585,12 +585,24 @@ App 把使用统计直接发给 Fish Pocket 服务那边自己部署的 Umami（
 
 - **发到哪**：`<FISH_POCKET_STATS_URL>/api/batch`，用本版本在统计里的网站 ID。两个都是构建设置（`FISH_POCKET_STATS_URL`、`FISH_POCKET_STATS_WEBSITE`，写进 Info.plist 的 `FishPocketStatsURL`、`FishPocketStatsWebsite`；云端从工作流的环境变量读，本地从 `.env.local` 读，和服务地址一样）。统计地址和服务地址分开设，两个版本可以共用一套统计。有一个没带，构建就不发，设置里也没有这个开关。App 直接说 Umami 的格式，以后换统计服务要发版。
 - **默认关闭，用户自己打开**：登录页的登录按钮上面有一个「允许发送使用统计」的勾选框（`StatsConsent`，两个版本都有，不勾也能登录），和「设置 → 使用统计」是同一个开关。只有用户勾了、打开了才发，以后也别改成默认开。关掉时还没发的一起丢掉。大陆版同意隐私政策之前什么都不发（`PrivacyConsent`）。勾选框和设置里的说明都写明只记功能的使用和出错情况、不含聊天记录和用户写的内容。
-- **用户的操作一次一条，Agent 的合并计数**：用户自己做的事用 `Telemetry.record("功能.细分")`，一次一条、带它发生的时间；页面出现在屏幕上用 `Telemetry.view`（窗口回到前台时的当前 Tab 和每次切 Tab，记成 Umami 的页面浏览）。Agent 一轮里很多次的（工具调用 `tool.*`、命令 `cmd.*`、回合结果 `turn.*`）用 `Telemetry.count`，每次发送时一项一条，`count` 是用了几次，时间是这期间第一次（`TelemetryUpload.counted`，`record` 遇到这几类也会改成计数）。另有启动 `app.launch`、每天一次的概况 `config`（是否登录、默认模型是 Fish Pocket、DeepSeek 账号、DeepSeek API Key 还是其他，Bot、群聊、自己做的 Mini App 的个数，另带系统版本和机型）。
+- **用户的操作一次一条，Agent 的合并计数**：用户自己做的事用 `Telemetry.record("功能.细分")`，一次一条、带它发生的时间；页面出现在屏幕上用 `Telemetry.view`，记成 Umami 的页面浏览：窗口回到前台时的当前 Tab、每次切 Tab，以及主要页面每次出现（页面上加 `.statsPage("名字")`，名字是一个小写词，可以带 `-`）。Agent 做的事（工具调用 `tool.*`、工具出错 `tool.*.error`、命令 `cmd.*`、回合结果 `turn.*`、回合由什么开始 `turn.from.*`）在引擎里数（`engine/plugins/ios-telemetry`），见下一条。另有启动 `app.launch`、每天一次的概况 `config`（见「每天的概况」）。
+- **Agent 做的事在引擎里数**：定时任务、聊天软件发来的消息、群聊成员、Bot 的后台任务都在没人打开的会话里跑，App 看不到，所以 `ios-telemetry` 插件听所有会话的事件，按名字累计，存在 `$DSH_IOS_DATA/telemetry-counts.json`（引擎重启不丢）。App 每次发送前调 `GET /api/ios-telemetry?enabled=1` 取走总数、引擎清零，再按 `Telemetry.count` 发出去：一项一条，`count` 是次数，时间是取走的那一刻（`TelemetryUpload.counted`）。统计关着时 App 调 `?enabled=0`，引擎清掉总数、不再计数；引擎连上时也同步一次开关（`Telemetry.engineConnected`）。工具名和命令的规则只在插件里：连接器的工具一律记 `tool.mcp`，`bash` 只认插件 `COMMANDS` 里的命令和 `device` 的能力名（`engine/test/ios-telemetry.test.mjs` 查这份能力名和 `device` 的能力表一致），别的命令不记名字。`turn.from.*` 是开始这一轮的来源：`app`、`im`（聊天软件）、`api`（Bot API）、`web`（别的客户端）、`schedule`、`group`（群聊转给成员）、`team`（DS Bot 别的转交）、`subagent`、`call-idle`、`other`。
 - **什么时候发**：App 在前台时每 45 秒一次，攒满 30 条马上发，离开前台再发一次，一批最多 100 条；没网、服务停了、被限流（5xx、429）时留在手机上（Application Support 的 `telemetry-pending.json`，最多 1000 条）下次再发，别的错误（格式不对）丢掉不重发。
 - **统计里不放账号，不带 IP**：发给统计的不带运行时密钥，也不带任何账号信息，只带一个随机的安装 ID（UserDefaults 里，删 App 重装就换）。Umami 按 IP、User-Agent 和 `id` 算访客，所以 IP 和 User-Agent 都填固定值（`TelemetryUpload.ip`、`userAgent`），`id` 填安装 ID：同一个安装换网络、升级都是同一个访客，Umami 也不按 IP 查地区。Bundle ID 记在 hostname，版本和 build 记在 tag。
 - **按账号查靠服务端的对照表**：登录了 Fish Pocket 账号、统计开着时，App 每天最多一次（换了账号立刻）调 `POST /v1/telemetry/install`（带 session，`{installId}`），服务端记下这个安装 ID 属于哪个账号，注销账号时删掉（`Telemetry.linkToday`，账号由 `AppModel` 通过 `Telemetry.shared.account` 给）。失败了十分钟后再试。账号只进这张表，不进发给统计的事件。
-- **加事件**：名字是最多四段、点分的小写字母、数字和 `_` `-`，48 字以内，不合格的直接丢掉（`TelemetryNames.counter`）。现在有：发消息 `send.<会话类型>.<发送方式>`（在 `PromptRequest.id` 里，所有发消息的入口都经过它）、附件来源 `attach.*`、语音通话 `call.*`、朗读 `readaloud`、语音消息 `voicemsg.play`、Mini App（示例按 id，用户自己做的只记 `miniapp.mine`）；Agent 的工具调用和命令（`SessionModel` 只数实时事件，不数读历史）、回合结果。以后新加用户能感知的功能，在它的入口加一个 `record`。
-- **不能出现在事件名里的**：用户起的名字（Bot、群聊、Mini App、自定义的模型服务、连接器）、命令的参数、文件名、任何输入。工具名经 `TelemetryNames.tool`：连接器的工具一律记 `tool.mcp`，`bash` 只认 `TelemetryNames.commands` 里的命令和 `device` 的能力名，别的命令不记名字。
+- **加事件**：名字是最多四段、点分的小写字母、数字和 `_` `-`，48 字以内，不合格的直接丢掉（`TelemetryNames.counter`）。现在有：
+  - 发消息 `send.<会话类型>.<发送方式>`（在 `PromptRequest.id` 里，所有发消息的入口都经过它）、附件来源 `attach.*`、新会话页的建议卡片 `suggest.<agent|chat>.<第几张>` 和 `suggest.import-deepseek`。
+  - 新用户走到哪一步：统计打开以后第一次发消息 `first.send`、第一次收到完整回复 `first.reply`（`Telemetry.first`，每个安装各一次）。
+  - Fish Pocket 账号：登录 `account.signin.<apple|phone>`、绑定手机号 `account.bind-phone`、注销 `account.delete`（失败的加 `.failed`，带服务端的错误码，不带提示文字）、退出 `account.signout`；购买 `buy.start`、`buy.paid`、`buy.pending`、`buy.cancel`、`buy.failed`、`buy.credited`、`buy.credit-failed`（带 App Store 的商品 ID）、`buy.restore`。打开购买页另记页面浏览（`fishpocket-signin`、`fishpocket`、积分用完时的 `fishpocket-topup`）。
+  - DS Bot 的操作：经 `BotModel.call` 的那几个用户操作（新建、删除、编辑 Bot 和群聊，定时任务，连接器，聊天软件，回答审批和提问等，名单在 `BotModel.counted`）记 `bot.<操作名>`，失败的 `bot.<操作名>.failed`。
+  - 语音：发起通话 `call.<session|bot>`、结束 `call.end`（`by`：用户、对方挂断、没人说话、被系统打断；`seconds`）、失败 `call.failed`（`kind`：没设置好、麦克风、识别、合成被拒、音频）；朗读 `readaloud`、语音消息 `voicemsg.play`。
+  - Mini App（示例按 id，用户自己做的只记 `miniapp.mine`）、插件安装和更新的结果 `plugin.<install|update>.<done|failed|cancel>`、操控手机 `phone-control.<start|stop>`。
+  - 出错：引擎启动 `engine.ready`（`ms`：启动用了多久）、`engine.restart`、`engine.stalled`、`engine.exited`、`engine.install-failed`、`engine.unsupported`；连 Fish Pocket 服务失败按接口和状态计数 `fp.fail.<接口>.<状态码或 offline>`。
+  - 从 App 外面进来：链接 `open.link.<打开的东西>`（小组件、主屏幕图标、NFC、灵动岛）、快捷指令和 Siri `open.shortcut.<打开的东西>`、系统分享 `share.<去处>`（带文件个数）。点通知打开的分不出来，没记。
+
+  以后新加用户能感知的功能，在它的入口加一个 `record`；新加主要页面，加 `.statsPage`。
+- **每天的概况 `config`**：是否登录、默认模型是 Fish Pocket、DeepSeek 账号、DeepSeek API Key 还是其他，Bot、群聊、自己做的 Mini App、连着的连接器、开着的定时任务的个数，连着的聊天软件（平台名）、App 里打开的本机能力（能力名）、语音的接入方式、朗读用哪家、桌宠和后台保活的开关、远程控制配了几台电脑、有没有固定的 Mini App、装了几天（`install_days`），另带系统版本和机型。只放个数、开关和 App 自己定的名字。
+- **不能出现在事件名里的**：用户起的名字（Bot、群聊、Mini App、自定义的模型服务、连接器）、命令的参数、文件名、插件的包名、任何输入和服务端给的提示文字。
 - **改了发出去的内容就改隐私政策**：新的事件名、`config` 里新的字段、新的一类事件（不只是同类里多一个功能），要同时改官网隐私政策和 `PRIVACY.md` 的「使用统计」一节，写清发什么、不发什么。
 
 ## 未成年人模式

@@ -260,23 +260,10 @@ final class SessionModel {
                 default: break
                 }
             }
-            // Live only: the tools the agent used and the turns that failed, as counters (`Telemetry`).
-            switch event["type"].string {
-            case "assistant/message":
-                for part in event["data"]["message"]["content"].array where part["type"].string == "tool-call" {
-                    let raw = part["arguments"].string ?? ""
-                    let arguments = (try? JSONDecoder().decode(JSON.self, from: Data(raw.utf8))) ?? part["arguments"]
-                    Telemetry.countTool(part["name"].string ?? "", arguments: arguments)
-                }
-            case "turn/end":
-                if let failure = TurnFailure(reason: event["data"]["reason"]) {
-                    Telemetry.count("turn.failed.\(failure.code?.lowercased() ?? "unknown")")
-                } else {
-                    Telemetry.count("turn.\(event["data"]["reason"]["kind"].string ?? "ended")")
-                    if let turn = event["data"]["turn"].int, timeline.turnInfo[turn]?.silent == true { Telemetry.count("turn.silent") }
-                }
-            default:
-                break
+            // A new user's first answer that came through, live only (`Telemetry.first`). What the agent
+            // does is counted in the engine, for every session (engine/plugins/ios-telemetry).
+            if event["type"].string == "turn/end", event["data"]["reason"]["kind"].string == "completed" {
+                Telemetry.first("reply")
             }
             // Live only: recording what the agent does in other apps starts and stops with its turn.
             if subagentAddress == nil {

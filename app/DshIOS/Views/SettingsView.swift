@@ -12,7 +12,7 @@ import WatchConnectivity
 /// shows here only while the engine is not running. Every page reads the shared settings mirror, so
 /// a write anywhere shows everywhere.
 struct SettingsView: View {
-    var body: some View { SettingsList() }
+    var body: some View { SettingsList().statsPage("settings") }
 }
 
 extension SettingsView {
@@ -195,7 +195,9 @@ private struct AdvancedSettingsPage: View {
     @State private var showWeb = false
     @State private var showCordis = false
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("advanced") }
+
+    @ViewBuilder private var statsBody: some View {
         List {
             Section {
                 NavigationLink("内置插件") { PluginInventoryPage() }
@@ -256,7 +258,9 @@ private struct AboutPage: View {
     @EnvironmentObject private var engine: NodeEngine
     let engineVersion: String?
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("about") }
+
+    @ViewBuilder private var statsBody: some View {
         List {
             Section { EngineCard() }
             Section {

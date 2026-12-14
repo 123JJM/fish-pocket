@@ -395,7 +395,7 @@ final class VoiceCall {
 
     func start() async {
         guard let credential = VolcSpeech.shared.credential else {
-            fail(CallError.noKey.localizedDescription)
+            fail(CallError.noKey.localizedDescription, kind: "no-key")
             return
         }
         ReadAloud.shared.stop()
@@ -439,9 +439,10 @@ final class VoiceCall {
                 switch halt {
                 case .interrupted:
                     self?.app.showToast(String(localized: "通话被系统打断，已挂断"))
+                    self?.endedBy = "interrupted"
                     self?.hangUp()
                 case .failed(let message):
-                    self?.fail(message)
+                    self?.fail(message, kind: "audio")
                 }
             }
         }
@@ -450,7 +451,7 @@ final class VoiceCall {
         do {
             try await audio.start()
         } catch {
-            fail(CallError.microphone(error.localizedDescription).localizedDescription)
+            fail(CallError.microphone(error.localizedDescription).localizedDescription, kind: "microphone")
             return
         }
         guard !ended else { return }
@@ -466,6 +467,7 @@ final class VoiceCall {
         guard !ended else { return }
         ended = true
         endedAt = Date()
+        Telemetry.record("call.end", ["by": .string(endedBy), "seconds": .number(talked)])
         Haptics.tap()
         teardown()
         CallCenter.shared.finished(self)
@@ -491,13 +493,21 @@ final class VoiceCall {
         if let session, session.running { Task { await session.cancel() } }
         let reason = String(localized: "对方已挂断")
         endReason = reason
+        endedBy = "agent"
         app.showToast(reason)
         hangUp()
     }
 
-    private func fail(_ message: String) {
+    /// Who ended the call, for usage statistics: the user unless something else did.
+    private var endedBy = "user"
+    /// Whole seconds since the call connected (0 if it never did).
+    private var talked: Double { startedAt.map { Date().timeIntervalSince($0).rounded() } ?? 0 }
+
+    /// The call cannot go on: `message` is shown, `kind` (`microphone`, `recognition`…) goes in usage statistics.
+    private func fail(_ message: String, kind: String) {
         guard !ended else { return }
         log("failed: \(message)")
+        Telemetry.record("call.failed", ["kind": .string(kind), "seconds": .number(talked)])
         failure = message
         Haptics.error()
         teardown()
@@ -683,6 +693,7 @@ final class VoiceCall {
             log("nobody talked: hanging up")
             let reason = String(localized: "很久没听到你说话，已自动挂断")
             endReason = reason
+            endedBy = "idle"
             app.showToast(reason)
             hangUp()
             return
@@ -782,7 +793,7 @@ final class VoiceCall {
             reconnectNotice?.cancel()
             if notice == .reconnecting { notice = nil }
         case .failed(let error):
-            fail(error.localizedDescription)
+            fail(error.localizedDescription, kind: "recognition")
         }
     }
 
@@ -920,7 +931,7 @@ final class VoiceCall {
             log("synthesis failed (\(String(describing: id))): \(error.localizedDescription)")
             // Refusals: every reply of the call would fail the same way.
             if let refusal = error as? CallError, [.synthesisRefused, .synthesis3Refused, .customVoiceRefused, .customVoiceMismatch, .customVoiceNeedsOwnKey].contains(refusal) {
-                fail(error.localizedDescription)
+                fail(error.localizedDescription, kind: "synthesis-refused")
                 return
             }
             show(.problem(String(localized: "语音合成出错：\(error.localizedDescription)")))

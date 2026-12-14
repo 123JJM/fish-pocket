@@ -7,7 +7,9 @@ struct BotIMPage: View {
     @Environment(AppModel.self) private var app
     @State private var adding: IMPlatform?
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("chat-apps") }
+
+    @ViewBuilder private var statsBody: some View {
         let team = app.botTeam
         let connections = team.team["im"]["connections"].array
         List {
