@@ -67,6 +67,7 @@ final class AgentPresetCatalog {
     nonisolated static func ownCopy(_ id: String) -> (name: String, description: String)? {
         switch id {
         case "chat": (String(localized: "聊天模式"), String(localized: "聊天、联网搜索和画图，也能看你发的图片和文本文件。默认关闭思考，回复更快。读不了 PDF 和 Word，也用不了本机能力、浏览器和 Mini Apps，需要时换成标准模式。"))
+        case BotModel.botPreset: (String(localized: "助理模式"), String(localized: "给 Bot 用。能力和标准模式一样，但不把它设定成编程 Agent，而是你的全能个人助理，聊天更自然。"))
         default: nil
         }
     }
@@ -246,8 +247,8 @@ private struct AgentPresetSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                // Chat has its own switch on the new conversation.
-                ForEach(catalog.visible.filter { $0.id != AgentPresetCatalog.chat }) { option in
+                // Chat has its own switch on the new conversation; the bot preset is for Bots.
+                ForEach(catalog.visible.filter { $0.id != AgentPresetCatalog.chat && $0.id != BotModel.botPreset }) { option in
                     Button { pick(option) } label: {
                         HStack(spacing: 12) {
                             VStack(alignment: .leading, spacing: 3) {

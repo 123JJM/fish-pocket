@@ -780,6 +780,7 @@ final class BotModel {
             }
             revision = value["revision"].double
             liveKey = value["liveKey"].string
+            Task { await settleBotPreset() }
         } catch is Unreachable {
             if reachable { reachable = false }
             revision = nil
