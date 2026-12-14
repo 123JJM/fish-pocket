@@ -83,9 +83,15 @@ test('a cap this thread\'s own limit is already under is not watched', async () 
   }
 });
 
-// A look interrupts the child. One that waits has not run, and is left alone: a look for its start at most.
+// A look interrupts the child, so one is taken for each 100 ms it has run (LOOK_AFTER_MS in node-worker.mjs),
+// and none for the time it waits. Its start is running too: loading this runtime, and what that goes on
+// loading after the child's own code has begun (just-bash's fetch); on a busy machine, several looks. So the
+// child says how long it ran, and is looked at no more often than that pays for: one look more at most, for
+// the 100 ms it may be crossing as it says so, as read here from another thread.
 test('a capped child that waits is not interrupted', async () => {
-  const result = await run('spawn', `--max-old-space-size=${CAP}`, '-e', 'setTimeout(() => console.log("done"), 1500)');
-  assert.deepEqual({ ...ended(result), stdout: result.stdout }, { process: 0, code: 0, signal: null, stdout: 'done\n' });
-  assert.ok(result.looks <= 1, `${result.looks} looks`);
+  const result = await run('spawn', `--max-old-space-size=${CAP}`, '-e', 'setTimeout(() => console.log(performance.eventLoopUtilization().active), 1500)');
+  assert.deepEqual(ended(result), { process: 0, code: 0, signal: null }, JSON.stringify(result).slice(0, 400));
+  const ran = Number(result.stdout);
+  assert.ok(ran > 0 && ran < 1500, `ran ${result.stdout}`);
+  assert.ok(result.looks <= Math.floor(ran / 100) + 1, `${result.looks} looks for ${ran.toFixed(0)} ms run`);
 });
