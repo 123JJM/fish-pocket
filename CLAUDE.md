@@ -100,7 +100,7 @@ App Store 上有两个 App：大陆版（`com.wsw.dsh-ios`）和国际版「Fish
 
 ### 注意
 
-- **升级 nodejs-mobile、Python、libgit2、FFmpeg 的版本后**（`scripts/fetch-nodejs-mobile.sh`、`scripts/fetch-python.sh`、`scripts/build-libgit2.sh`、`scripts/build-ffmpeg.sh`），本地从零跑一遍 `app/ci_scripts/ci_post_clone.sh`。升级 FFmpeg 还要确认 `native/ffmpeg/ffmpeg.patch` 能打上，并在模拟器里实测一遍 `ffmpeg`、`ffprobe`。云端每次都重新下载和编译，下载地址或 sha256 写错会直接失败。
+- **升级 Node、Python、libgit2、FFmpeg 的版本后**（`scripts/build-nodejs-mobile.sh`、`scripts/fetch-python.sh`、`scripts/build-libgit2.sh`、`scripts/build-ffmpeg.sh`），本地从零跑一遍 `app/ci_scripts/ci_post_clone.sh`。升级 FFmpeg 还要确认 `native/ffmpeg/ffmpeg.patch` 能打上，并在模拟器里实测一遍 `ffmpeg`、`ffprobe`。云端每次都重新下载和编译，下载地址或 sha256 写错会直接失败。
 - **FFmpeg 用本仓库 GitHub Release 里预编译好的包。** `scripts/fetch-ffmpeg.sh` 下载 `FFmpeg.xcframework.zip` 并校验 sha256，不再每次从源码编译。Release 的 tag 形如 `ffmpeg-9.0.2-c79aea98`，末尾是构建输入的指纹，构建输入指 `scripts/build-ffmpeg.sh` 和 `native/ffmpeg` 里除 `binding.c` 以外的文件。改了这些文件或升级 FFmpeg 后，指纹对不上，下载脚本会自动改为从源码编译，构建不会坏，只是慢一两分钟。这时补发一个新包：
   1. 跑 `scripts/fetch-ffmpeg.sh --package`，它从源码编译、打包，并打印 tag、zip 路径和 sha256。
   2. 照常扫一遍隐私，`strings` 查二进制里有没有家目录等本机路径。
@@ -108,6 +108,13 @@ App Store 上有两个 App：大陆版（`com.wsw.dsh-ios`）和国际版「Fish
   4. 把 tag 末尾的指纹和 sha256 填进 `fetch-ffmpeg.sh` 开头的 `inputs`、`sha256`，和改动一起提交。
 
   旧的 Release 不要删，旧提交构建时还要下载它。
+- **Node 是自己从官方源码编的，同样用本仓库 GitHub Release 里预编译好的包。** nodejs-mobile（digidem 分支）的发布跟不上 Node 的安全更新，所以不再下载它的包。配方放在它的 fork [imsai-sh/nodejs-mobile](https://github.com/imsai-sh/nodejs-mobile) 的 `fish-pocket` 分支上，`scripts/build-nodejs-mobile.sh` 钉死其中一个提交号，取下来编出 `NodeMobile.xcframework`：
+  - 配方是 digidem 的做法：一个 Node 官方 tag（`upstream-base.txt`）、一组补丁（`patches/`）、Node 没有的文件（`mobile-src/`：框架的 Xcode 工程、编译脚本、polywasm），以及它们合成的源码树的哈希（`expected-tree.txt`）。配方自带的 `scripts/prepare.sh` 从 nodejs/node 取源码、打补丁、叠上文件，哈希对不上就停下，所以一个提交号钉死了参与编译的全部内容。本仓库里不放补丁。
+  - `fish-pocket` 分支在 digidem 的配方之上有我们的提交：补丁移到当前的 Node 版本；A10 芯片没有的 ARMv8.1 原子指令不进 V8 的内置函数；最低系统 iOS 17；版本号。**这条分支只往前加提交，不改写历史**：旧的 fish-pocket 提交构建时还要按提交号取它。它是公开仓库，推送同样要用户明确同意。要给上游提 PR 时从这些提交另开分支，不直接用这条分支。
+  - 构建选项就是 digidem 的 full 版，引擎依赖其中几样：small-icu、内置的 WebAssembly 替身 polywasm（`fetch` 靠它）、`node:sqlite`、TypeScript 剥离。
+  - 两个切片各编一遍 Node，M5 Pro 上约 25 分钟，所以 `scripts/fetch-nodejs-mobile.sh` 平时下载 Release 里的包。tag 形如 `nodejs-mobile-24.24.0-xxxxxxxx`，末尾是 `scripts/build-nodejs-mobile.sh` 这个文件的指纹，配方的提交号就写在它里面。指纹对不上时，本机改为从源码编译；Xcode Cloud 和 GitHub 上直接报错停下，不在云端编 Node。所以**改了这个脚本，要先发新包再合并**，步骤和 FFmpeg 一样：`scripts/fetch-nodejs-mobile.sh --package`、扫隐私、`gh release create`、把指纹和 sha256 填进 `fetch-nodejs-mobile.sh`。
+  - 构建固定在 `/private/tmp/nodejs-mobile-build` 下进行，同一时间只能跑一个，编完自己删掉（三十多 G），中途失败的留着连同日志供排查：构建目录会写进二进制两千多处（OpenSSL 的模块目录、符号表里的源文件和目标文件路径），放在家目录下就会带出用户名。构建脚本最后会检查二进制里没有家目录，以及真机切片里没有 ARMv8.1 原子指令，有就报错。同一版 Xcode 下重编出来的二进制逐字节相同，可以拿来核对 Release 里的包。
+  - **升级 Node**（24 这条线内）：先在 fork 里照它的 `docs/UPGRADING.md` 做。改 `upstream-base.txt`，跑 `scripts/prepare.sh`，在 `out/` 里解决冲突（第一次停下多半是缺旧版本的文件，照文档先取旧 tag），给新增的、会起子进程的测试补上跳过项，`scripts/regenerate-patches.py out` 重新生成补丁，把它报出的哈希填进 `expected-tree.txt`；再把 `mobile-src/src/node_mobile_version.h` 的版本号跟上，同样更新哈希。上游新增了静态库时，`mobile-src/tools/ios_framework_prepare.sh` 的清单和 Xcode 工程要跟着加，漏了链接时会报找不到符号。digidem 的 `recipe` 分支有更新就合进 `fish-pocket`，冲突的补丁用同一个脚本重新生成。然后改本仓库构建脚本里的 `version` 和 `commit` 再跑；推到 fork 之前想先试编，用 `NODEJS_MOBILE_RECIPE=<本机的 fork 目录>` 指过去。编完跑 `scripts/check-root-imports.sh` 看 Node 导入的系统函数有没有变，再照「引擎或插件升级后的回归」走一遍。
 - **云端构建只在推 `release` 时跑**，不在分支上手动触发。改构建脚本或 `app/project.yml` 的工程结构时，本地跑通 `ci_post_clone.sh` 并编译一遍就可以合并；云端的签名和上传等下次推 `release` 时再验证。
 - **触发规则按提交看，不按净差异看。** 推到 `release` 的这一批提交里，只要有一个改到上面四个目录就会出包，哪怕后面的提交又把它改回去了。
 - **连续推送 `release` 只跑最新一次**，前一次会被自动取消。但被取消的那次如果已经导出完，包照样会上传并占一个 build 号，所以 build 列表里的号不一定连续，也可能多出包。
@@ -168,7 +175,7 @@ Debug 构建共用一份编译缓存（`app/project.yml` 的 `configs: Debug`）
 - git：`engine/runtime/git` 里增减子命令或改了限制（同时对齐 `MISSING` 里的替代建议）。
 - Python：`engine/runtime/python`、`scripts/fetch-python.sh`（版本、pip/venv、subprocess 的能力）。
 - FFmpeg：`engine/runtime/ffmpeg`、`native/ffmpeg`、`scripts/build-ffmpeg.sh`（版本、开了哪些编码器和封装格式、同一时间只跑一个）。
-- Node 和包管理：`scripts/fetch-nodejs-mobile.sh` 的 Node 版本、pnpm 版本、`engine/runtime/node-worker.mjs`、`engine/shims`（比如 `sharp` 替身支持的方法）。
+- Node 和包管理：`scripts/build-nodejs-mobile.sh` 的 Node 版本和构建选项、pnpm 版本、`engine/runtime/node-worker.mjs`、`engine/shims`（比如 `sharp` 替身支持的方法）。
 - 文件系统布局：`native/root`、`app/DshIOS/EnginePaths.swift`、`engine/main.mjs` 里的 `HOME`、`TMPDIR`、工作区位置。
 - 插件在原生界面和网页版里的可见范围，以及设置里相关入口的名字（`references/plugins.md`，主文件里的摘要也要对得上）。
 - 本机能力增减、改名或行为变化（`engine/skills/device/` 的能力表和 `references/device-capabilities.md`）。
