@@ -56,10 +56,49 @@ final class EngineClient: NSObject, @unchecked Sendable, URLSessionTaskDelegate 
         return request
     }
 
-    /// One RPC call; returns `result.value`, throws `result.error`.
+    /// How long a write the user waits on (a message, a Bot's model and level) may go unanswered.
+    /// The engine takes these at once; one that has not answered by now is stuck or restarting,
+    /// and the page says so rather than waiting out the session's ten minutes, by which time the
+    /// app has often been closed and the message with it.
+    static var writeTimeout: TimeInterval {
+        #if DEBUG
+        // `-dshEngineTimeout 0.01`: every such write times out, to see what the user is told.
+        let override = UserDefaults.standard.double(forKey: "dshEngineTimeout")
+        if override > 0 { return override }
+        #endif
+        return 30
+    }
+
+    /// The engine did not answer: it timed out, or was not there to connect to (restarting).
+    static func unanswered(_ error: Error) -> Bool {
+        guard let error = error as? URLError else { return false }
+        return [.timedOut, .cannotConnectToHost, .networkConnectionLost, .cannotFindHost].contains(error.code)
+    }
+
+    /// A line in `engine.log` from the app's side, for what only the app sees (a call the engine
+    /// never answered). The engine writes the file too; a line is one small append.
+    static func note(_ text: String) {
+        let formatter = DateFormatter()
+        formatter.dateFormat = "HH:mm:ss.SSS"
+        let line = "\(formatter.string(from: Date())) [app] \(text)\n"
+        guard let handle = try? FileHandle(forWritingTo: EnginePaths.real(EnginePaths.shared + "/engine.log")) else { return }
+        defer { try? handle.close() }
+        _ = try? handle.seekToEnd()
+        try? handle.write(contentsOf: Data(line.utf8))
+    }
+
+    /// `note` for a write with a `timeout` that the engine did not answer.
+    static func noteUnanswered(_ what: String, _ error: Error, timeout: TimeInterval?) {
+        guard let timeout, unanswered(error) else { return }
+        note("\(what): no answer (\((error as? URLError)?.code == .timedOut ? "timed out after \(timeout) s" : "engine not reachable"))")
+    }
+
+    /// One RPC call; returns `result.value`, throws `result.error`. `timeout`, for a write the user
+    /// waits on (`writeTimeout`), replaces the session's ten minutes.
     @discardableResult
-    func call(_ method: String, _ args: JSON = [:]) async throws -> JSON {
+    func call(_ method: String, _ args: JSON = [:], timeout: TimeInterval? = nil) async throws -> JSON {
         var request = self.request(origin.appendingPathComponent("api/\(method)"))
+        if let timeout { request.timeoutInterval = timeout }
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "content-type")
         let envelope: JSON = [
@@ -69,7 +108,13 @@ final class EngineClient: NSObject, @unchecked Sendable, URLSessionTaskDelegate 
             "payload": ["args": args],
         ]
         request.httpBody = try JSONEncoder().encode(envelope)
-        let (data, response) = try await session.data(for: request)
+        let data: Data, response: URLResponse
+        do {
+            (data, response) = try await session.data(for: request)
+        } catch {
+            Self.noteUnanswered(method, error, timeout: timeout)
+            throw error
+        }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard let reply = try? JSON.parse(data) else {
             throw EngineError(code: "HTTP_\(status)", message: String(localized: "\(method) 返回了无法解析的响应（HTTP \(status)）"), detail: .null)

@@ -616,7 +616,7 @@ final class SessionModel {
                 "delivery": .string(steer ? "steer" : "queue"),
                 "content": .array(content),
                 "clientTimeZone": .string(TimeZone.current.identifier),
-            ]])
+            ]], timeout: EngineClient.writeTimeout)
             return
         }
         // The list shows the conversation from its first message, before the engine says so.
@@ -627,7 +627,7 @@ final class SessionModel {
             "mode": .string(steer ? "steer" : "queue"),
             "content": .array(content),
             "clientTimeZone": .string(TimeZone.current.identifier),
-        ]])
+        ]], timeout: EngineClient.writeTimeout)
     }
 
     /// Whether the Host would run the failed turn that ended at `seq` again (`conversationContinuation`

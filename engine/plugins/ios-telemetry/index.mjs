@@ -156,12 +156,13 @@ export default class IosTelemetry {
   constructor(ctx, config = {}) {
     const dir = config.dataDir ?? process.env.DSH_IOS_DATA;
     const counts = createCounts(dir ? path.join(dir, FILE) : undefined);
-    /** Per session: what started its turn now, and the tool calls not yet answered. */
+    /** Per session: what started its turn now, the tool calls not yet answered, and whether the
+     * user's own message is in the turn and the model has answered anything but thinking. */
     const sessions = new WeakMap();
     const stateOf = (session) => {
       let state = sessions.get(session);
       if (!state) {
-        state = { from: undefined, calls: new Map() };
+        state = { from: undefined, calls: new Map(), asked: false, answered: false };
         sessions.set(session, state);
       }
       return state;
@@ -175,9 +176,16 @@ export default class IosTelemetry {
         case 'agent/inbox/spliced': {
           const messages = event.type === 'user/message' ? [event.data] : event.data?.inserted ?? [];
           for (const message of messages) state.from = starter(message?.source) ?? state.from;
+          if (event.type === 'user/message' && event.data?.source?.kind === 'user' && (event.surfaceOp ?? 'append') === 'append') state.asked = true;
+          break;
+        }
+        case 'assistant/message': {
+          const parts = event.data?.message?.content ?? [];
+          if (parts.some((part) => part?.type === 'text' ? String(part.text ?? '').trim() !== '' : part?.type !== 'reasoning')) state.answered = true;
           break;
         }
         case 'tool/call': {
+          state.answered = true;
           const keys = toolCounters(event.data?.name, event.data?.arguments);
           for (const key of keys) counts.add(key);
           if (event.data?.callId) state.calls.set(event.data.callId, keys[0]);
@@ -193,8 +201,13 @@ export default class IosTelemetry {
         }
         case 'turn/end': {
           const key = turnCounter(event.data?.reason);
+          const silent = key === 'turn.completed' && state.asked && !state.answered;
+          state.asked = false;
+          state.answered = false;
           if (!key) break;
           counts.add(key);
+          // The user asked and the model only thought: no words, nothing done (the app says so under it).
+          if (silent) counts.add('turn.silent');
           const from = session.header?.origin === 'subagent' ? 'subagent' : state.from ?? 'other';
           counts.add(`turn.from.${from}`);
           state.calls.clear();
