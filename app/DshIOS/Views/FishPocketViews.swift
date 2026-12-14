@@ -161,6 +161,15 @@ struct FishPocketPage: View {
     }
 
     var body: some View {
+        // The sign-in page, the account, and the page opened when the credits ran out (`topUp`),
+        // each a page of its own in usage statistics: a sign-in that brings the account in counts both.
+        statsBody.statsPage(account.signedIn ? (topUp ? "fishpocket-topup" : "fishpocket") : "fishpocket-signin")
+            .onChange(of: account.signedIn) { _, signedIn in
+                if signedIn { Telemetry.view(topUp ? "fishpocket-topup" : "fishpocket") }
+            }
+    }
+
+    @ViewBuilder private var statsBody: some View {
         ScrollView {
             VStack(spacing: 24) {
                 if account.signedIn {

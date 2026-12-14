@@ -29,6 +29,7 @@ enum PromptRequest {
         // Usage statistics count the kind of chat and how it was sent, never the words (`Telemetry`).
         Telemetry.record("send.\(chat).\(form.rawValue)")
         for origin in origins { Telemetry.record("attach.\(origin.rawValue)") }
+        Telemetry.first("send")
         return "fp:\(chat):\(form.rawValue):\(origins.map(\.rawValue).joined(separator: ",")):\(UUID().uuidString.lowercased())"
     }
 

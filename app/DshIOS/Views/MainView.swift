@@ -1516,6 +1516,14 @@ struct MainView: View {
     /// What another app shared (the share extension): into the composer of the Bot, the group or
     /// the new conversation picked there, keyboard up, nothing sent.
     private func receive(_ shared: ShareInbox.Taken) async {
+        // Usage statistics: where it went, and what kind of thing it was; never what.
+        let into = switch shared.target {
+        case .newConversation: "new"
+        case .bot: "bot"
+        case .room: "group"
+        case .miniApp: "miniapp"
+        }
+        Telemetry.record("share.\(into)", ["files": .number(Double(shared.files.count))])
         // Mini App files, in the edition that imports them (the extension offers it nowhere else);
         // otherwise they are files like any other, for a new conversation.
         if case .miniApp = shared.target, MiniAppTransfer.available {

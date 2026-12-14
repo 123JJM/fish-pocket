@@ -12,7 +12,9 @@ struct PhoneControlView: View {
     @AppStorage(PhoneRecorder.enabledKey) private var recording = true
     @Environment(\.scenePhase) private var scenePhase
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("phone-control") }
+
+    @ViewBuilder private var statsBody: some View {
         List {
             Section {
                 LabeledContent {
@@ -147,6 +149,7 @@ final class PhoneControlService {
 
     /// Opens the runner the same way iCTRL's own 启动服务 does; it hands control back through the callback.
     func start() {
+        Telemetry.record("phone-control.start")
         open("ictrl://start?callback=\(DshLink.scheme)://")
         Task {
             // The runner needs a few seconds; we are usually back by then.
@@ -159,6 +162,7 @@ final class PhoneControlService {
 
     /// Any app may ask; iCTRL then asks the user to confirm with a notification.
     func stop() {
+        Telemetry.record("phone-control.stop")
         open("ictrl://stop?callback=\(DshLink.scheme)://")
     }
 

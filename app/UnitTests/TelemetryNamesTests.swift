@@ -1,6 +1,6 @@
 import Foundation
 
-// What usage statistics count a tool call, a counter and a page as (`app/DshIOS/Core/TelemetryNames.swift`),
+// What usage statistics take as a counter's and a page's name (`app/DshIOS/Core/TelemetryNames.swift`),
 // and what they send (`app/DshIOS/Core/TelemetryUpload.swift`).
 // Run with `scripts/test-swift-units.sh`.
 
@@ -11,16 +11,6 @@ enum TelemetryNamesTests {
         func expect(_ ok: Bool, _ what: String) {
             if ok { print("ok   \(what)") } else { failures += 1; print("FAIL \(what)") }
         }
-
-        expect(TelemetryNames.tool("bash", command: "node -e \"console.log(6*7)\"") == ["tool.bash", "cmd.node"], "a runtime is counted by name")
-        expect(TelemetryNames.tool("vault_shell", command: "device calendar list --days 3") == ["tool.bash", "cmd.device.calendar"], "device commands by capability")
-        expect(TelemetryNames.tool("bash", command: "device secret-thing") == ["tool.bash", "cmd.device"], "an unknown capability only as device")
-        expect(TelemetryNames.tool("bash", command: "/usr/bin/python3 my script.py") == ["tool.bash", "cmd.python3"], "a path is counted by its program")
-        expect(TelemetryNames.tool("bash", command: "cat diary-of-my-life.txt") == ["tool.bash"], "other commands are not named")
-        expect(TelemetryNames.tool("bash", command: nil) == ["tool.bash"], "no command, just the tool")
-        expect(TelemetryNames.tool("mcp__my-company-crm__list_deals", command: nil) == ["tool.mcp"], "a connector's tool hides its name")
-        expect(TelemetryNames.tool("dsh__schedule_create", command: nil) == ["tool.schedule_create"], "a namespaced tool by its own name")
-        expect(TelemetryNames.tool("Weird Tool!", command: nil) == ["tool.other"], "a name out of shape")
 
         expect(TelemetryNames.counter("Send.Bot.Typed") == "send.bot.typed", "counters are lowercased")
         expect(TelemetryNames.counter("miniapp.example.fruit-flip") == "miniapp.example.fruit-flip", "hyphens are kept")

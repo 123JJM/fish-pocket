@@ -593,12 +593,16 @@ final class PluginInstallTask {
         switch result["application"].string {
         case "cancelled":
             let updating = update != nil
+            // Usage statistics: how installs and updates end, never which package.
+            Telemetry.record(updating ? "plugin.update.cancel" : "plugin.install.cancel")
             backToSpec()
             app.showToast(updating ? String(localized: "已取消更新，仍是原来的版本") : String(localized: "已取消安装，插件未启用，下载的文件可能保留"))
         case "failed":
             let package = result["packageResult"]
             settleRuns(package["exitCode"].int)
             phase = .failed
+            Telemetry.record(update != nil ? "plugin.update.failed" : "plugin.install.failed",
+                             ["code": .string(String((result["error"]["code"].string ?? "unknown").prefix(40)))])
             failure = InstallFailure(
                 reason: result["error"]["diagnostic"].string ?? "",
                 code: result["error"]["code"].string,
@@ -612,6 +616,7 @@ final class PluginInstallTask {
         default:
             settleRuns(0)
             phase = .done
+            Telemetry.record(update != nil ? "plugin.update.done" : "plugin.install.done")
             failure = nil
             installed = result["bundle"].string
             installedVersion = result["version"].string

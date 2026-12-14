@@ -8,7 +8,9 @@ struct ShortcutsGuidePage: View {
     @Environment(AppModel.self) private var app
     @Environment(\.openURL) private var openURL
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("shortcuts") }
+
+    @ViewBuilder private var statsBody: some View {
         ScrollView {
             VStack(spacing: 20) {
                 hero

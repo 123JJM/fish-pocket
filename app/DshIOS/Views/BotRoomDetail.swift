@@ -19,7 +19,9 @@ struct RoomDetailView: View {
         _schedules = State(initialValue: BotSchedules(target: .room(roomId)))
     }
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("group-profile") }
+
+    @ViewBuilder private var statsBody: some View {
         let team = app.botTeam
         NavigationStack {
             Group {

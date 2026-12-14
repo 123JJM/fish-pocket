@@ -16,7 +16,9 @@ struct ModelSettingsPage: View {
 
     private var mirror: SettingsMirror { app.settings }
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("model-settings") }
+
+    @ViewBuilder private var statsBody: some View {
         List {
             Section {
                 if app.fishPocket.available {

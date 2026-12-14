@@ -155,7 +155,9 @@ struct ModelProvidersPage: View {
     @State private var deleting = false
     @State private var adding = false
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("model-providers") }
+
+    @ViewBuilder private var statsBody: some View {
         List {
             if app.settings.loaded, !app.settings.writable {
                 Section { Text("设置当前为只读。").font(.footnote).foregroundStyle(Palette.waiting) }.groupedRow()

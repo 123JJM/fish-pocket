@@ -764,6 +764,7 @@ struct ConversationView: View {
             HStack(spacing: 8) {
                 Button {
                     Haptics.tap()
+                    Telemetry.record("suggest.import-deepseek")
                     showDeepSeekImport = true
                 } label: {
                     Label("导入 DeepSeek 会话", systemImage: "square.and.arrow.down")
@@ -774,9 +775,12 @@ struct ConversationView: View {
                         .background(Palette.ink, in: Capsule())
                         .hitTarget()
                 }
-                ForEach(inChat(model) ? Self.chatSuggestions : Self.suggestions, id: \.self) { text in
+                let list = inChat(model) ? Self.chatSuggestions : Self.suggestions
+                ForEach(Array(list.enumerated()), id: \.element) { index, text in
                     Button {
                         Haptics.tap()
+                        // Which card, by its place in the list: the text is the app's own, but in any language.
+                        Telemetry.record("suggest.\(inChat(model) ? "chat" : "agent").\(index + 1)")
                         model.composer.text = text
                         model.composer.requestFocus()
                     } label: {

@@ -72,6 +72,10 @@ final class Telemetry: @unchecked Sendable {
         let link: (String) async -> Bool
     }
     @MainActor var account: (() -> Account?)?
+    /// What the agent did in every session since the last look, counted by the engine
+    /// (engine/plugins/ios-telemetry): handed over and cleared when on, dropped and no longer
+    /// counted when off; nil when the engine could not be asked. `AppModel` sets it.
+    @MainActor var engineCounts: ((_ on: Bool) async -> [String: Int]?)?
     @MainActor private var lastLinkTry = Date.distantPast
 
     private init() {
@@ -91,6 +95,8 @@ final class Telemetry: @unchecked Sendable {
     static func setEnabled(_ on: Bool) {
         UserDefaults.standard.set(on, forKey: enabledKey)
         if !on { shared.discard() }
+        // The engine counts what the agent does only while they are on.
+        Task { @MainActor in _ = await shared.engineCounts?(on) }
     }
 
     // MARK: - Recording
@@ -186,6 +192,9 @@ final class Telemetry: @unchecked Sendable {
         // The mainland edition sends nothing before the user agrees to its privacy policy.
         guard !PrivacyConsent.shared.needed else { return }
         await linkToday()
+        if let counts = await engineCounts?(true) {
+            for (name, amount) in counts where amount > 0 { Self.count(name, by: amount) }
+        }
         let config = configToday()
         lock.withLock {
             if let config { append(TelemetryUpload.event("config", config, at: Date(), tag: Self.tag)) }
@@ -224,6 +233,14 @@ final class Telemetry: @unchecked Sendable {
         guard let (_, response) = try? await URLSession.shared.data(for: request),
               let status = (response as? HTTPURLResponse)?.statusCode else { return false }
         return status != 429 && status < 500
+    }
+
+    /// The engine (re)connected: it learns whether to count what the agent does, and what it
+    /// counted while the app was away comes over.
+    @MainActor
+    func engineConnected() async {
+        guard let counts = await engineCounts?(Self.enabled), Self.enabled else { return }
+        for (name, amount) in counts where amount > 0 { Self.count(name, by: amount) }
     }
 
     /// Off: what was counted and kept goes, unsent.
@@ -327,8 +344,48 @@ final class Telemetry: @unchecked Sendable {
 }
 
 extension Telemetry {
-    /// A tool call the agent made, as counters (`TelemetryNames.tool`).
-    static func countTool(_ name: String, arguments: JSON) {
-        for key in TelemetryNames.tool(name, command: arguments["command"].string) { count(key) }
+    /// The first time this install did something since its statistics were turned on (`first.send`,
+    /// `first.reply`), once: how far new users get. Not while they are off, so it waits for one
+    /// that happens with them on.
+    static func first(_ step: String) {
+        guard enabled else { return }
+        let key = "dsh.telemetry.first.\(step)"
+        guard !UserDefaults.standard.bool(forKey: key) else { return }
+        UserDefaults.standard.set(true, forKey: key)
+        record("first.\(step)")
+    }
+
+    /// What a `fishpocket://` link opens, for usage statistics: its kind, never the id or text in it.
+    static func linkName(_ link: DshLink) -> String {
+        switch link {
+        case .session: "session"
+        case .new: "new"
+        case .share: "share"
+        case .app: "miniapp"
+        case .web: "web"
+        case .bot: "bot"
+        case .balance: "balance"
+        case .call: "call"
+        }
+    }
+
+    /// Whole days since this install's statistics began (its id was made), for the daily `config`.
+    static var installDays: Int {
+        _ = installId
+        let start = UserDefaults.standard.object(forKey: installedAtKey) as? Date ?? {
+            let now = Date()
+            UserDefaults.standard.set(now, forKey: installedAtKey)
+            return now
+        }()
+        return max(0, Int(Date().timeIntervalSince(start) / 86400))
+    }
+    private static let installedAtKey = "dsh.telemetry.installedAt"
+}
+
+extension View {
+    /// Counts this page in usage statistics each time it comes on screen (`Telemetry.view`); the
+    /// name as `TelemetryNames.screen` takes it (`connectors`, `model-settings`).
+    func statsPage(_ name: String) -> some View {
+        onAppear { Telemetry.view(name) }
     }
 }
