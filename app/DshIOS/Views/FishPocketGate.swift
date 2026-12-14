@@ -9,7 +9,7 @@ import UIKit
 @MainActor
 enum FishPocketGate {
     enum Reason {
-        case report, name, text, content, avatar
+        case report, name, text, content, avatar, miniAppIcon
 
         var title: String {
             switch self {
@@ -17,6 +17,7 @@ enum FishPocketGate {
             case .name: String(localized: "登录后才能保存名字")
             case .text, .content: String(localized: "登录后才能保存")
             case .avatar: String(localized: "登录后才能使用照片")
+            case .miniAppIcon: String(localized: "登录后显示 Agent 画的图标")
             }
         }
 
@@ -27,6 +28,7 @@ enum FishPocketGate {
             case .text: String(localized: "Bot 和群聊的资料要先经过 Fish Pocket 的内容审核，需要登录 Fish Pocket 账号。")
             case .content: String(localized: "你填写的内容要先经过 Fish Pocket 的内容审核，需要登录 Fish Pocket 账号。")
             case .avatar: String(localized: "照片头像要先经过 Fish Pocket 的内容审核，需要登录 Fish Pocket 账号。")
+            case .miniAppIcon: String(localized: "Agent 给 Mini App 画的图标要先经过 Fish Pocket 的内容审核，需要登录 Fish Pocket 账号。之前 Tab 栏显示默认图标。")
             }
         }
     }
@@ -40,12 +42,12 @@ enum FishPocketGate {
             title: reason.title,
             points: [.init(symbol: "person.crop.circle", text: reason.line)],
             confirm: String(localized: "登录")) else { return false }
-        await signIn(app)
+        await signInPage(app)
         return account.signedIn
     }
 
     /// The Fish Pocket page, until it is closed.
-    private static func signIn(_ app: AppModel) async {
+    static func signInPage(_ app: AppModel) async {
         guard let top = Wellbeing.topController() else { return }
         await withCheckedContinuation { (continuation: CheckedContinuation<Void, Never>) in
             let host = ClosingHost(rootView: AnyView(EmptyView()))

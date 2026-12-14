@@ -109,6 +109,9 @@ struct MainView: View {
     @State private var misplacedPrompt: MisplacedPrompt?
     /// What the user agreed to move, sent once the ask has gone.
     @State private var misplacedAgreed: [String]?
+    /// The engine connection the recovery report was last looked for on: each engine that comes up
+    /// has a new `AppModel`. Nil until the first, whose report the announcement queue takes.
+    @State private var reportConnection: ObjectIdentifier?
     /// It was shown: no update toast on top of it this time.
     @State private var newsShown = false
     @State private var globalEdition = false
@@ -119,8 +122,9 @@ struct MainView: View {
     @State private var placeRestored: Bool
     /// The launch's blank conversation (`launched`) is not made yet: the engine restarting as it was
     /// asked for (the first launch of an update installs its plugins and restarts twice) cut the
-    /// request, and it is asked for again once the engine is back.
-    @State private var launchConversationOwed = false
+    /// request, and it is asked for again once the engine is back. Nil until the list is read: an
+    /// unread list is empty whether or not there are conversations.
+    @State private var launchConversationOwed: Bool?
 
     /// A `fishpocket://` link this window received (`RootView`), until it is followed.
     @Binding private var link: LinkRequest?
@@ -239,10 +243,12 @@ struct MainView: View {
     @State private var openSessionBox = OpenSessionAction.Box()
     private var layoutWidth: UserInterfaceSizeClass? { settledWidth ?? sizeClass }
 
-    /// Announcements are made once, so never under a sheet.
+    /// Announcements are made once, so never under a sheet, nor over the recovery report: a sheet
+    /// raised while that alert was up (session folders found misplaced on the launch that told of
+    /// an earlier move) took the alert down and did not show itself.
     private var canAnnounce: Bool {
         scenePhase == .active && onboarding == nil && sheet == nil && whatsNew == nil && !globalEdition
-            && !app.fishPocket.phonePrompt && appNotice == nil && misplacedPrompt == nil
+            && !app.fishPocket.phonePrompt && appNotice == nil && misplacedPrompt == nil && recovered == nil
     }
 
     /// The report's title: moving sessions aside is done on an engine that was up.
@@ -266,7 +272,10 @@ struct MainView: View {
         }
         // The drawer's button on each tab's first page, where the drawer is (`TabDrawerButton`).
         .environment(\.tabDrawer, tabDrawerOn ? tabDrawer : nil)
-        .onAppear { tabDrawer.open = { setDrawer(true) } }
+        .onAppear {
+            tabDrawer.open = { setDrawer(true) }
+            MiniAppPresenter.model = app
+        }
         .onChange(of: tabDrawerOn) { _, on in if !on { drawerOpen = false } }
     }
 
@@ -409,7 +418,8 @@ struct MainView: View {
                 botPath = old
             }
         }
-        .task(id: app.workspaces.map(\.id)) { launched() }
+        // Again once the list is read: the workspaces can come first (`AppModel.sessionListRead`).
+        .task(id: LaunchInputs(workspaces: app.workspaces.map(\.id), listRead: app.sessionListRead)) { launched() }
         .onChange(of: place) { _, place in
             if placeRestored, let place { UserDefaults.standard.set(place, forKey: Self.placeKey) }
         }
@@ -561,23 +571,28 @@ struct MainView: View {
         #endif
     }
 
-    /// The workspaces are known, and with them which sessions there are: back to the page the
-    /// app was last on, or a blank conversation.
+    /// The workspaces are known: back to the page the app was last on; and once the list is read,
+    /// which sessions there are: a blank conversation for someone with none.
     private func launched() {
         guard !app.workspaces.isEmpty else { return }
         if !placeRestored {
             placeRestored = true
             restorePlace()
-            // On the tab bar someone with no conversation yet has nothing to see in the list: the
-            // new conversation page is where they start. Back from it is the (empty) list.
+            LaunchTrace.log("launch place: \(selection.map { "session \($0)" } ?? (botOpen ? "bots" : "sessions list"))")
+        }
+        // Someone with no conversation yet has nothing to see in the list: the new conversation
+        // page is where they start. Back from it is the (empty) list. Not judged from a list not
+        // read yet: misplaced session folders keep it empty, and the engine restarted to move them
+        // aside sends its workspaces before its list.
+        if launchConversationOwed == nil, app.sessionListRead {
             launchConversationOwed = selection == nil && tab == .sessions && !hasConversations
-            LaunchTrace.log("launch place: \(selection.map { "session \($0)" } ?? (botOpen ? "bots" : "sessions list")), new conversation owed: \(launchConversationOwed)")
+            LaunchTrace.log("new conversation owed: \(launchConversationOwed == true)")
         }
         // Asked for again with each engine that comes up (a new `AppModel`, so new workspaces here)
         // until it is made, while the list is still where they are; quietly: the failure is the
         // restart's, not theirs. Not while one is being made: it is shown when it is, and this one
         // would only follow it.
-        if launchConversationOwed, !app.startingSession {
+        if launchConversationOwed == true, app.sessionListRead, !app.startingSession {
             if selection == nil, tab == .sessions, !hasConversations { newConversation(in: workspace, quietly: true) }
             else { launchConversationOwed = false }
         }
@@ -659,7 +674,7 @@ struct MainView: View {
     }
 
     #if DEBUG
-    /// Screenshots and UI checks: `simctl launch … -dshOpen drawer|workbench|approval|question|timeline|settings|modelsettings|imagegen|plugins|store|schedules|signin|support|share|watch|connectors|whatsnew|globaledition|capabilities|phonecontrol|shortcuts|remote|remotenew|start|fishpocket|credits|topup|miniapps|miniapp|export|todo|deskpet|deskpetworkshop`.
+    /// Screenshots and UI checks: `simctl launch … -dshOpen drawer|workbench|approval|question|timeline|settings|modelsettings|imagegen|plugins|store|schedules|signin|support|share|watch|connectors|whatsnew|globaledition|capabilities|phonecontrol|shortcuts|remote|remotenew|start|fishpocket|credits|topup|miniapps|miniapp|miniappimport|export|todo|deskpet|deskpetworkshop`.
     /// `miniapp` opens the tool `-dshApp <id>` names.
     /// The conversation takes `workbench|filesearch|approval|question|timeline` itself; `filesearch` is the workbench's
     /// file search, with `-dshQuery <text>` to start it on a search.
@@ -705,6 +720,11 @@ struct MainView: View {
         case "miniapps": openMiniApps()
         case "todo": tab = .todo
         case "miniapp": MiniAppPresenter.open(UserDefaults.standard.string(forKey: "dshApp") ?? "")
+        // 导入 a Mini App file from the Mac (`-dshImportMiniApp <path>`, several joined by `|`), as the
+        // Mini Apps page's picker does; the simulator reads the Mac's paths.
+        case "miniappimport":
+            let files = (UserDefaults.standard.string(forKey: "dshImportMiniApp") ?? "").split(separator: "|").map { URL(fileURLWithPath: String($0)) }
+            Task { await MiniAppTransfer.importAndOpen(files, model: app) }
         // The call screen over whatever is open, without a conversation behind it (`call` is a real one).
         case "callscreen":
             Task {
@@ -809,8 +829,16 @@ struct MainView: View {
         }
         // A step asked for while the engine runs (moving misplaced sessions aside) is told once
         // the engine it restarted is connected; the first connection's report the queue above takes.
-        .task(id: app.generation) {
-            guard app.generation > 1, canAnnounce, let actions = NodeEngine.shared.takeRecoveryReport() else { return }
+        // The restarted engine is a new `AppModel`, whose `generation` counts from 1 again.
+        .task(id: ObjectIdentifier(app)) {
+            let first = reportConnection == nil
+            reportConnection = ObjectIdentifier(app)
+            guard !first else { return }
+            // The new engine puts back the place last open (`launched`) as it connects, in this
+            // same update. On iOS 18 an alert raised with that push drops it: the path held the
+            // conversation, the list stayed on screen, and 新会话 then did nothing. Told a moment on.
+            try? await Task.sleep(for: .milliseconds(600))
+            guard !Task.isCancelled, canAnnounce, let actions = NodeEngine.shared.takeRecoveryReport() else { return }
             recovered = actions
         }
         .sheet(item: $misplacedPrompt, onDismiss: {
@@ -1094,12 +1122,13 @@ struct MainView: View {
                 Tab(value: HomeTab.pinned) {
                     pinnedApp(app)
                 } label: {
-                    tabLabel(Text(app.name), "fp.miniapp", custom: true)
+                    pinnedTabLabel(app)
                 }
             }
         }
         .tabViewStyle(.sidebarAdaptable)
         .background(TabBarAppearanceFollower())
+        .background(TabBarInkTint())
         .background(SidebarFocusFill())
         // iPhone Duo open keeps a column at its trailing edge for the bar buttons and the tab bar. The
         // system settles what goes there when the tab view is made: made folded, then opened, the
@@ -1135,7 +1164,7 @@ struct MainView: View {
                 .tag(HomeTab.explore)
             if let app = pin.app {
                 pinnedApp(app)
-                    .tabItem { tabLabel(Text(app.name), "fp.miniapp", custom: true) }
+                    .tabItem { pinnedTabLabel(app) }
                     .tag(HomeTab.pinned)
             }
         }
@@ -1245,6 +1274,22 @@ struct MainView: View {
         } else {
             Label { title } icon: { icon }
                 .environment(\.symbolVariants, .none)
+        }
+    }
+
+    /// The pinned Mini App's tab: the mark its icon draws for the tab bar, as chosen or not
+    /// (`MiniAppTabArt`; light and dark the tab bar picks itself), else the one mark for every app.
+    @ViewBuilder
+    private func pinnedTabLabel(_ app: MiniApp) -> some View {
+        if let picture = app.tabArt?.image(selected: tab == .pinned) {
+            let icon = Image(uiImage: picture)
+            if UIDevice.current.userInterfaceIdiom == .phone {
+                icon.accessibilityLabel(Text(app.name))
+            } else {
+                Label { Text(app.name) } icon: { icon }
+            }
+        } else {
+            tabLabel(Text(app.name), "fp.miniapp", custom: true)
         }
     }
 
@@ -1471,6 +1516,13 @@ struct MainView: View {
     /// What another app shared (the share extension): into the composer of the Bot, the group or
     /// the new conversation picked there, keyboard up, nothing sent.
     private func receive(_ shared: ShareInbox.Taken) async {
+        // Mini App files, in the edition that imports them (the extension offers it nowhere else);
+        // otherwise they are files like any other, for a new conversation.
+        if case .miniApp = shared.target, MiniAppTransfer.available {
+            await MiniAppTransfer.importAndOpen(shared.files, model: app)
+            try? FileManager.default.removeItem(at: shared.folder)
+            return
+        }
         let files = shared.files.isEmpty ? nil : SharedFiles(urls: shared.files, folder: shared.folder)
         if files == nil { try? FileManager.default.removeItem(at: shared.folder) }
         if case .bot(let botId) = shared.target {
@@ -1643,15 +1695,7 @@ private struct TabBarAppearanceFollower: UIViewRepresentable {
         @available(*, unavailable)
         required init?(coder: NSCoder) { fatalError("not used from a nib") }
 
-        /// The tab bar of this window: the tab view's controller is beside this view, not above it.
-        private var bar: UITabBar? {
-            var pending = [window?.rootViewController].compactMap { $0 }
-            while let next = pending.popLast() {
-                if let tabs = next as? UITabBarController { return tabs.tabBar }
-                pending.append(contentsOf: next.children)
-            }
-            return nil
-        }
+        private var bar: UITabBar? { tabBarController(in: window)?.tabBar }
 
         private func refresh() {
             guard let bar, bar.overrideUserInterfaceStyle == .unspecified else { return }
@@ -1661,6 +1705,60 @@ private struct TabBarAppearanceFollower: UIViewRepresentable {
             bar.layoutIfNeeded()
             bar.overrideUserInterfaceStyle = .unspecified
             bar.layoutIfNeeded()
+        }
+    }
+}
+
+/// From iOS 26 the tab bar is glass, and what is drawn on it takes the appearance of the page under
+/// it, not the app's: in dark mode over a light page (a pinned Mini App on white, a photo scrolled
+/// under the bar) the glass turns light, and its unselected items, drawn in the label colour, turn
+/// black. The selected one is drawn in the tint, and SwiftUI gives the tab view the accent resolved
+/// for the app's appearance (on the view it hosts the tab bar controller's in): dark mode's ink,
+/// near white, stayed on the light glass, nothing to read (light mode over a dark page the same, near
+/// black on dark glass). Seen on iOS 26 on the iPhone's bar at the bottom and the iPad's floating at
+/// the top, whose items take the glass's appearance as their own. The accent as the asset catalog
+/// has it holds both inks and is resolved in the traits of the view it is drawn in, so the tab bar
+/// controller's view, and the tab bar in it, get that instead, again each time something sets the
+/// resolved ink on them; inside, the tab bar, the iPad's floating one and its sidebar take it from
+/// there. Only the ink is put back: a tint given on purpose stays. In the app's own appearance it is
+/// the same ink as before. Before iOS 26 the bar is opaque and has the app's appearance.
+private struct TabBarInkTint: UIViewRepresentable {
+    func makeUIView(context: Context) -> Keeper { Keeper() }
+    func updateUIView(_ view: Keeper, context: Context) { view.attach() }
+
+    final class Keeper: UIView {
+        private weak var controller: UITabBarController?
+        private var watches: [NSKeyValueObservation] = []
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError("not used from a nib") }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            // The tab view's controller is set up after this view is in the window.
+            DispatchQueue.main.async { [weak self] in self?.attach() }
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            attach()
+        }
+
+        /// Watches the tint of the tab bar controller's view and its tab bar, those of another tab
+        /// view if this one has made a new one.
+        func attach() {
+            guard #available(iOS 26.0, *), let tabs = tabBarController(in: window), tabs !== controller else { return }
+            controller = tabs
+            watches = [tabs.view, tabs.tabBar].compactMap { $0 }.map { view in
+                view.observe(\.tintColor, options: [.initial]) { view, _ in
+                    MainActor.assumeIsolated { Ink.unresolve(view) }
+                }
+            }
         }
     }
 }
@@ -1712,20 +1810,10 @@ private struct SidebarFocusFill: UIViewRepresentable {
         /// In front of SwiftUI's delegate, again if SwiftUI has set its own since. The rows the
         /// sidebar has already made are made again, through it.
         func install() {
-            guard let tabs = controller, let current = tabs.sidebar.delegate, current !== rows else { return }
+            guard let tabs = tabBarController(in: window), let current = tabs.sidebar.delegate, current !== rows else { return }
             rows.inner = current
             tabs.sidebar.delegate = rows
             for tab in tabs.tabs { tabs.sidebar.reconfigureItem(for: tab) }
-        }
-
-        /// The tab bar controller of this window: the tab view's controller is beside this view.
-        private var controller: UITabBarController? {
-            var pending = [window?.rootViewController].compactMap { $0 }
-            while let next = pending.popLast() {
-                if let tabs = next as? UITabBarController { return tabs }
-                pending.append(contentsOf: next.children)
-            }
-            return nil
         }
     }
 
@@ -1766,25 +1854,57 @@ private struct SidebarFocusFill: UIViewRepresentable {
         private static let fill = UIConfigurationColorTransformer { color in
             UIColor { traits in
                 let resolved = color.resolvedColor(with: traits)
-                return inks.contains { same(resolved, $0) } ? grey : resolved
+                return Ink.isOne(resolved) ? grey : resolved
             }
-        }
-
-        private static let inks = [UIUserInterfaceStyle.light, .dark].compactMap {
-            UIColor(named: "AccentColor")?.resolvedColor(with: UITraitCollection(userInterfaceStyle: $0))
         }
 
         /// #767676: white reads on it at 4.54:1 and black at 4.62:1, both past the 4.5 that text needs.
         private static let grey = UIColor(red: 0x76 / 255.0, green: 0x76 / 255.0, blue: 0x76 / 255.0, alpha: 1)
+    }
+}
 
-        private static func same(_ color: UIColor, _ other: UIColor) -> Bool {
-            var a: (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
-            var b = a
-            guard color.getRed(&a.0, green: &a.1, blue: &a.2, alpha: &a.3),
-                  other.getRed(&b.0, green: &b.1, blue: &b.2, alpha: &b.3) else { return false }
-            let near = { (x: CGFloat, y: CGFloat) in abs(x - y) < 0.5 / 255 }
-            return near(a.0, b.0) && near(a.1, b.1) && near(a.2, b.2) && near(a.3, b.3)
-        }
+/// The tab bar controller of `window`. The tab view's controller is beside the views that look for
+/// it (in its background), not above them.
+private func tabBarController(in window: UIWindow?) -> UITabBarController? {
+    var pending = [window?.rootViewController].compactMap { $0 }
+    while let next = pending.popLast() {
+        if let tabs = next as? UITabBarController { return tabs }
+        pending.append(contentsOf: next.children)
+    }
+    return nil
+}
+
+/// The accent, the ink: near black in light mode, near white in dark mode. UIKit and SwiftUI hand it
+/// over resolved, one ink or the other, so it is told apart by its value.
+private enum Ink {
+    /// As the asset catalog has it: both inks, resolved where it is drawn.
+    static let accent = UIColor(named: "AccentColor")
+
+    private static let light = UITraitCollection(userInterfaceStyle: .light)
+    private static let dark = UITraitCollection(userInterfaceStyle: .dark)
+    private static let inks = [light, dark].compactMap { accent?.resolvedColor(with: $0) }
+
+    /// One of the two inks, resolved already.
+    static func isOne(_ color: UIColor) -> Bool {
+        inks.contains { same(color, $0) }
+    }
+
+    /// The view's tint, where it is an ink resolved already, made the accent again
+    /// (`TabBarInkTint`). The accent itself is left as it is: it resolves to one ink or the other as
+    /// well, but differently in each appearance.
+    static func unresolve(_ view: UIView) {
+        guard let accent, let tint = view.tintColor,
+              same(tint.resolvedColor(with: light), tint.resolvedColor(with: dark)), isOne(tint) else { return }
+        view.tintColor = accent
+    }
+
+    private static func same(_ color: UIColor, _ other: UIColor) -> Bool {
+        var a: (CGFloat, CGFloat, CGFloat, CGFloat) = (0, 0, 0, 0)
+        var b = a
+        guard color.getRed(&a.0, green: &a.1, blue: &a.2, alpha: &a.3),
+              other.getRed(&b.0, green: &b.1, blue: &b.2, alpha: &b.3) else { return false }
+        let near = { (x: CGFloat, y: CGFloat) in abs(x - y) < 0.5 / 255 }
+        return near(a.0, b.0) && near(a.1, b.1) && near(a.2, b.2) && near(a.3, b.3)
     }
 }
 
@@ -2015,6 +2135,12 @@ private struct DetailPath<Route: Hashable, Content: View>: View {
 private struct NarrowedStacks {
     var sessions = false
     var bots = false
+}
+
+/// What the launch waits on (`MainView.launched`): the workspaces, and whether the list is read.
+private struct LaunchInputs: Equatable {
+    let workspaces: [String]
+    let listRead: Bool
 }
 
 /// A split view's list as the workbench beside the conversation borrows its room (`WorkbenchRoom`).

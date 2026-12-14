@@ -151,6 +151,11 @@ final class AppModel {
     /// turn's first frames as the message just sent settles. Every other change to `sessions` is
     /// followed by `syncListed()`.
     private(set) var listed: [String: SessionSummary] = [:]
+    /// Whether the list has been read whole from this engine. Until it has, an empty list says
+    /// nothing about whether there are conversations: misplaced session folders keep it from
+    /// reading (`RecoveryState.misplacedSessions`), and the engine restarted to move them aside
+    /// can send its workspaces to this client before its list.
+    private(set) var sessionListRead = false
     /// Live per-session projections from `session/control` (title, todos, inbox…), read through
     /// `control(_:_:)`. Each value is observed by itself: the Host sends a frame for every event
     /// it commits, a dozen in a turn's first second, and as one dictionary each of them redrew
@@ -272,6 +277,8 @@ final class AppModel {
         fishPocket.onRuntimeKeyChange = { [weak self] in
             guard let self else { return }
             Task { await FishPocketImageGen.sync(in: self.settings) }
+            // Icons Mini Apps drew that waited for the account.
+            MiniAppIconWork.shared.accountChanged()
         }
         // Usage statistics, once a day: how the app is set up, as counts and kinds only (`Telemetry`).
         Telemetry.shared.describe = { [weak self] in
@@ -521,11 +528,16 @@ final class AppModel {
             // Assigned, not changed in place: an equal value assigned redraws nothing.
             completionUnread = completionUnread.intersection(next.keys)
             sessions = next
+            if !sessionListRead { sessionListRead = true }
             sessionsChanged()
         } catch is CancellationError {
         } catch let error as URLError where error.code == .cancelled {
         } catch {
-            showToast(error.localizedDescription, tone: .warning)
+            // Session folders the engine found misplaced keep the list from reading; the app asks
+            // about them (MisplacedSessionsSheet), so the engine's own words would only repeat it.
+            if NodeEngine.shared.recovery?.misplacedSessions?.isEmpty ?? true {
+                showToast(error.localizedDescription, tone: .warning)
+            }
         }
         listSyncTask?.cancel()
         syncListed()

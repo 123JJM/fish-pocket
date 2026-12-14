@@ -35,6 +35,14 @@ final class MiniAppPin {
         reload()
     }
 
+    /// Pinned by the person. An icon the agent drew that waits for the content review (the mainland
+    /// edition) asks for the account then; pinned either way, with the default mark until it passes.
+    func pin(_ app: MiniApp, asking model: AppModel?) {
+        pin(app.id)
+        guard app.iconReview == .waiting, let model else { return }
+        Task { _ = await FishPocketGate.signedIn(model, for: .miniAppIcon) }
+    }
+
     func unpin() {
         id = nil
         app = nil

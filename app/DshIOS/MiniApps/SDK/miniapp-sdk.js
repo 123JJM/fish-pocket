@@ -378,18 +378,20 @@
   }
 
   // The web's own way to ask for the position goes through the same card as location.getCurrent.
+  // Marked as the web's (`web`), so an app imported from a file, restricted to what a page in
+  // Safari has, still gets it.
   if (boot.geolocation && navigator.geolocation) {
     var watches = 0;
     var geolocation = {
       getCurrentPosition: function (success, failure, options) {
-        fishpocket.location.getCurrent({ accuracy: options && options.enableHighAccuracy ? 'precise' : 'approximate' }).then(function (p) {
+        call('location.getCurrent', { accuracy: options && options.enableHighAccuracy ? 'precise' : 'approximate', web: true }).then(function (p) {
           success({
             coords: { latitude: p.latitude, longitude: p.longitude, accuracy: p.accuracy, altitude: p.altitude == null ? null : p.altitude, altitudeAccuracy: null, heading: null, speed: null },
             timestamp: p.timestamp,
           });
         }, function (error) {
           if (typeof failure !== 'function') return;
-          var denied = error && (error.code === 'denied' || error.code === 'not-declared' || error.code === 'unavailable');
+          var denied = error && (error.code === 'denied' || error.code === 'not-declared' || error.code === 'unavailable' || error.code === 'restricted');
           failure({ code: denied ? 1 : 2, message: String((error && error.message) || error), PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 });
         });
       },

@@ -55,6 +55,40 @@ test('syntax errors, missing files, packages and a bad manifest are reported', (
   assert.match(broken.out, /App\.jsx: .*JSX/);
 });
 
+test('icon.svg is checked as the app draws it', () => {
+  const entry = { 'app.json': manifest, 'App.jsx': 'export default function App() { return <p>x</p>; }\n' };
+  const good = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><style>.tab .bg{display:none}</style><rect class="bg" width="24" height="24"/></svg>';
+  assert.equal(check(app({ ...entry, 'icon.svg': good })).code, 0);
+
+  const { code, out } = check(app({
+    ...entry,
+    'icon.svg': '<svg viewBox="0 0 32 24" onload="x()"><script>x()</script><image href="https://example.com/a.png"/></svg>',
+    'icon.png': 'x',
+  }));
+  assert.equal(code, 1);
+  assert.match(out, /icon\.svg: its viewBox is 32×24: make it square/);
+  assert.match(out, /icon\.svg: has a script/);
+  assert.match(out, /icon\.svg: loads something from the network/);
+  assert.match(out, /warning: icon\.png: left over/);
+  assert.match(check(app({ ...entry, 'icon.svg': '<svg><rect/></svg>' })).out, /needs a square viewBox/);
+  assert.match(check(app({ ...entry, 'icon.svg': 'PNG' })).out, /not an SVG/);
+});
+
+test('"tabIcon" says the tab bar mark is there, and how its chosen look shows', () => {
+  const jsx = { 'App.jsx': 'export default function App() { return <p>x</p>; }\n' };
+  const withTab = (tabIcon, svg) => app({ ...jsx, 'app.json': JSON.stringify({ name: '示例', icon: '🧪', tabIcon }), ...(svg ? { 'icon.svg': svg } : {}) });
+  const drawn = '<svg viewBox="0 0 24 24"><style>.tab .bg{display:none}</style><rect class="bg" width="24" height="24"/></svg>';
+  const plain = '<svg viewBox="0 0 24 24"><rect width="24" height="24"/></svg>';
+  assert.equal(check(withTab('tint', drawn)).code, 0);
+  assert.equal(check(withTab('color', drawn)).code, 0);
+  assert.match(check(withTab('blue', drawn)).out, /"tabIcon" should be "tint" or "color"/);
+  assert.match(check(withTab('tint', plain)).out, /icon\.svg: app\.json has "tabIcon" but icon\.svg has no \.tab rules/);
+  assert.match(check(withTab('tint')).out, /"tabIcon" needs an icon\.svg/);
+  const unsaid = check(withTab(undefined, drawn));
+  assert.equal(unsaid.code, 0);
+  assert.match(unsaid.out, /warning: icon\.svg draws a \.tab look but app\.json has no "tabIcon"/);
+});
+
 test('an app needs an entry with a default export', () => {
   assert.match(check(app({ 'app.json': manifest })).out, /no entry/);
   assert.match(check(app({ 'app.json': manifest, 'App.jsx': 'export function App() { return null; }\n' })).out, /default export/);

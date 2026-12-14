@@ -1,7 +1,7 @@
 import Foundation
 
-/// `AvatarCheck`: only a plain answer that a photo cannot be used stops it; an error or no answer
-/// lets it through. A photo being saved is asked about every time, per kind; its answer is kept by
+/// `AvatarCheck`: only an answer that a photo cannot be used, or to wait, stops it; an error or no
+/// answer lets it through. A photo being saved is asked about every time, per kind; its answer is kept by
 /// a hash, and holds when the service cannot be asked.
 @main
 enum AvatarCheckTests {
@@ -29,7 +29,8 @@ enum AvatarCheckTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         let file = folder.appending(path: "avatar-checks.json")
         let bad = "data:image/jpeg;base64,BAD", good = "data:image/jpeg;base64,GOOD"
-        let service = Service([bad: .usable(false), "data:image/jpeg;base64,ERR": .failed, "data:image/jpeg;base64,NONE": .unavailable])
+        let service = Service([bad: .usable(false), "data:image/jpeg;base64,ERR": .failed, "data:image/jpeg;base64,NONE": .unavailable,
+                               "data:image/jpeg;base64,MANY": .limited])
         func checker() -> AvatarCheck { AvatarCheck(file: file) { kind, picture, scene in await service.ask(kind, picture, scene) } }
         let check = checker()
 
@@ -40,6 +41,11 @@ enum AvatarCheckTests {
         // Not kept: asked again the next time.
         expect(await check.usable("data:image/jpeg;base64,ERR", kind: .bot, scene: .botAvatar))
         expect(await service.asked.filter { $0 == "bot:data:image/jpeg;base64,ERR" }.count == 2)
+
+        // Asked to wait: not used, nothing kept, asked again the next time.
+        expect(await !check.usable("data:image/jpeg;base64,MANY", kind: .bot, scene: .botAvatar))
+        expect(await check.decide("data:image/jpeg;base64,MANY", kind: .miniapp, scene: .miniAppIcon) == .tooMany)
+        expect(await check.decide("data:image/jpeg;base64,ERR", kind: .miniapp, scene: .miniAppIcon) == .unknown)
 
         // A plain no stops the photo. Saving asks every time, per kind.
         expect(await !check.usable(bad, kind: .bot, scene: .botAvatar))
@@ -64,7 +70,14 @@ enum AvatarCheckTests {
         // What it says now wins: a photo let through before (the review off) is stopped once it is on.
         await service.set(good, .usable(false))
         expect(await !reopened.usable(good, kind: .group, scene: .groupAvatar))
+        // Asked to wait about a picture said no to before: still not used, and the no is kept.
+        await service.set(bad, .limited)
+        expect(await reopened.decide(bad, kind: .bot, scene: .botAvatar) == .tooMany)
+        await service.set(bad, .failed)
+        expect(await reopened.decide(bad, kind: .bot, scene: .botAvatar) == .usable(false))
+        let kept = (try? String(contentsOf: file, encoding: .utf8)) ?? ""
+        expect(!kept.contains("MANY"))
 
-        print("let through, a plain no, asked on every save, kept by hash per kind passed")
+        print("let through, a plain no, asked to wait, asked on every save, kept by hash per kind passed")
     }
 }

@@ -329,7 +329,8 @@ struct ConversationView: View {
                 )
                 .deskPetObstacle()
                 if let notice = model.subagentReadOnly(parentAvailable: parentAvailable(model)) {
-                    SubagentReadOnlyNotice(title: notice.title, detail: notice.detail)
+                    // The desk pet stays off it, as off the composer it stands in for.
+                    SubagentReadOnlyNotice(title: notice.title, detail: notice.detail).deskPetObstacle()
                 } else {
                     ComposerView(
                         model: model, context: context, pendingDraft: app.pendingDrafts[sessionId],
@@ -1424,10 +1425,13 @@ private struct TimelineList: View {
     }
 
     /// A message sent while the conversation is open rises into place; what a snapshot brought
-    /// (opening it, a kept one catching up, a reconnect) is already there.
+    /// (opening it, a kept one catching up, a reconnect) is already there. The bubble of one just
+    /// sent (`seq: .max`) always rises: a new conversation sent into at once (the chat mode's first
+    /// message, a prompt it opens with) shows it before its first snapshot is in.
     private func arrives(_ item: TimelineItem) -> Bool {
-        guard model.loaded, case .user(let seq, _, _, _) = item else { return false }
-        return seq > model.snapshotThrough
+        guard case .user(let seq, _, _, _) = item else { return false }
+        if seq == .max { return true }
+        return model.loaded && seq > model.snapshotThrough
     }
 
     private static func turn(of item: TimelineItem) -> Int? {
@@ -1745,7 +1749,9 @@ private struct UserBubble: View {
         // that empties the input. Faded in, it was nowhere for the first frames after the tap.
         .scaleEffect(arrives && !landed && !reduceMotion ? 0.9 : 1, anchor: .bottomTrailing)
         .offset(y: arrives && !landed && !reduceMotion ? 36 : 0)
-        .task {
+        // By `arrives`: turned on after the bubble showed, a plain `.task` never ran again and left it
+        // at the foot of its rise, over the reply below.
+        .task(id: arrives) {
             guard arrives, !landed else { return }
             // After the pass that laid the new row out: started inside it, the first of the rise is over before a frame is drawn.
             await Task.yield()

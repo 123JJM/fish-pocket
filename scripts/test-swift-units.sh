@@ -32,6 +32,7 @@ run CallFarewellTests app/DshIOS/Call/CallFarewell.swift
 run ThinkingLevelTests app/DshIOS/Models/ThinkingLevel.swift
 run DeviceOutcomeTests app/DshIOS/Core/JSON.swift app/DshIOS/Models/DeviceOutcome.swift
 run ZipAppendTests app/DshIOS/Core/ZipAppend.swift
+run MiniAppArchiveTests app/DshIOS/MiniApps/MiniAppArchive.swift
 run MarkdownListTests app/DshIOS/Core/MarkdownList.swift
 run MarkdownTableTests app/DshIOS/Core/MarkdownTable.swift
 run NameCheckTests app/DshIOS/Core/NameCheck.swift

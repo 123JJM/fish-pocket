@@ -37,6 +37,8 @@ enum ReviewScene: String, Sendable, CaseIterable {
     case voiceMessageRule = "voice_message_rule"
     /// A custom voice added, renamed; a desk pet renamed.
     case customVoiceAdd = "custom_voice_add", customVoiceRename = "custom_voice_rename", petRename = "pet_rename"
+    /// A Mini App's icon the agent drew, new or changed (`MiniAppIconWork`).
+    case miniAppIcon = "mini_app_icon"
 }
 
 actor NameCheck {

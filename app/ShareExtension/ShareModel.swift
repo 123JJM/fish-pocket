@@ -56,8 +56,20 @@ final class ShareModel {
                 }
             }
             phase = texts.isEmpty && files.isEmpty ? .empty : .ready
+            // Mini App files alone, in the edition that imports them: nothing to pick, imported at once.
+            if phase == .ready, preset == nil, Self.importsMiniApps, texts.isEmpty,
+               files.allSatisfy({ ($0 as NSString).pathExtension.lowercased() == "fishapp" }) {
+                let app = Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? ""
+                preset = (.miniApp, app)
+            }
             if phase == .ready, let preset { send(to: preset.target) }
         }
+    }
+
+    /// The international edition (`DshEdition` `global`): it imports Mini App files; an unmarked
+    /// build is the mainland edition, as the app reads it (Core/Edition.swift).
+    private static var importsMiniApps: Bool {
+        (Bundle.main.object(forInfoDictionaryKey: "DshEdition") as? String)?.trimmingCharacters(in: .whitespaces).lowercased() == "global"
     }
 
     func send(to target: ShareInbox.Target) {
