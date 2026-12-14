@@ -128,6 +128,8 @@ struct MiniAppScreen: View {
                 else if ready, !locked { MiniAppWebView(page: page, app: app) } else { Color(uiColor: .systemBackground) }
             }
                 .task {
+                    // The examples by their shipped id; the person's own only as a count.
+                    Telemetry.record(MiniAppExamples.ids.contains(app.id) ? "miniapp.example.\(app.id)" : "miniapp.mine")
                     MiniAppSDK.prepare()
                     guard !tooNew else { page.loaded = true; return }
                     await MiniAppPublisher.shared.prepare(app, agentBusy: MiniAppPublisher.agentBusy)

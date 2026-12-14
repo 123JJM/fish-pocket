@@ -22,6 +22,8 @@ struct DshIOSApp: App {
         NowPlaying.shared.start()
         // Mini Apps' background scripts that ran before go on.
         MiniAppBackground.shared.resume()
+        // Usage statistics: the launch, and what an earlier run left unsent.
+        Telemetry.shared.launched()
     }
 
     var body: some Scene {
@@ -44,6 +46,7 @@ struct DshIOSApp: App {
             WatchLink.shared.scenePhaseChanged(to: phase)
             PhoneRecorder.shared.scenePhaseChanged(to: phase)
             Wellbeing.shared.scene(active: phase == .active)
+            Telemetry.shared.scene(phase)
         }
     }
 }

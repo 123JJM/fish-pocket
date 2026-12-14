@@ -81,6 +81,10 @@
 	<string>$(FISH_POCKET_API_URL)</string>
 	<key>FishPocketContentProducer</key>
 	<string>$(FISH_POCKET_CONTENT_PRODUCER)</string>
+	<key>FishPocketStatsURL</key>
+	<string>$(FISH_POCKET_STATS_URL)</string>
+	<key>FishPocketStatsWebsite</key>
+	<string>$(FISH_POCKET_STATS_WEBSITE)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>LSApplicationQueriesSchemes</key>

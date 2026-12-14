@@ -261,6 +261,7 @@ final class VoiceMessagePlayer {
     }
 
     private func play(id: String, text: String, owner: VoiceOwner?) async {
+        Telemetry.record("voicemsg.play")
         do {
             try await Self.activateSession()
             try Task.checkCancellation()

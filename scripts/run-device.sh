@@ -30,6 +30,12 @@ fi
 if [ -n "${FISH_POCKET_CONTENT_PRODUCER:-}" ]; then
   fish+=(FISH_POCKET_CONTENT_PRODUCER="$FISH_POCKET_CONTENT_PRODUCER")
 fi
+if [ -n "${FISH_POCKET_STATS_URL:-}" ]; then
+  fish+=(FISH_POCKET_STATS_URL="$FISH_POCKET_STATS_URL")
+fi
+if [ -n "${FISH_POCKET_STATS_WEBSITE:-}" ]; then
+  fish+=(FISH_POCKET_STATS_WEBSITE="$FISH_POCKET_STATS_WEBSITE")
+fi
 xcodebuild -project DshIOS.xcodeproj -scheme DshIOS -configuration Debug -destination "id=$udid" \
   -derivedDataPath build/DerivedData -skipPackagePluginValidation -allowProvisioningUpdates DEVELOPMENT_TEAM="$DEVELOPMENT_TEAM" ${fish[@]+"${fish[@]}"} build -quiet
 app="build/DerivedData/Build/Products/Debug-iphoneos/DshIOS.app"

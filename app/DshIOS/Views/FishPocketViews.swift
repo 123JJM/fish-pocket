@@ -51,6 +51,40 @@ struct SignInConsent: View {
     static var missing: String { String(localized: "请先阅读并勾选同意《用户服务协议》和《隐私政策》。") }
 }
 
+/// 「允许发送使用统计」 by the sign-in buttons, in both editions: the same switch as 设置 → 使用统计
+/// (`Telemetry`), so unticked unless the user turned it on. Optional: signing in never waits for it.
+/// Only in builds that can send statistics.
+struct StatsConsent: View {
+    @State private var on = Telemetry.enabled
+
+    var body: some View {
+        if Telemetry.available {
+            HStack(alignment: .firstTextBaseline, spacing: 6) {
+                Button {
+                    on.toggle()
+                    Telemetry.setEnabled(on)
+                    Haptics.select()
+                } label: {
+                    Image(systemName: on ? "checkmark.circle.fill" : "circle")
+                        .font(.body)
+                        .foregroundStyle(on ? Palette.ink : Palette.secondary)
+                        .frame(minWidth: 30, minHeight: 30)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(Text("允许发送使用统计"))
+                .accessibilityAddTraits(on ? .isSelected : [])
+                Text("允许发送使用统计：只记录功能的使用和出错情况，用来改进 App 和排查问题，不包含聊天记录、文件和你写的任何内容。")
+                    .font(.footnote)
+                    .foregroundStyle(Palette.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .onAppear { on = Telemetry.enabled }
+        }
+    }
+}
+
 /// The mainland edition, where signing in or binding a number asks for what someone outside
 /// mainland China may not have: a line linking Fish Pocket Global's App Store page. The same line
 /// on the sign-in page and the binding page; nothing in the other edition.
@@ -505,6 +539,7 @@ struct FishPocketPage: View {
                 Text(failure).font(.footnote).foregroundStyle(Palette.removed).multilineTextAlignment(.center)
             }
             if Edition.isMainland { SignInConsent(nudge: consentNudge) }
+            StatsConsent()
             AppleSignInButton { failure = $0 }
                 // Unticked, a tap on it asks for the box instead of signing in.
                 .overlay {
