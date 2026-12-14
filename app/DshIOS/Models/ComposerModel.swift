@@ -262,7 +262,9 @@ final class ComposerModel {
     /// Cleared here; hidden until the projection catches up.
     private var clearedGoalId: String?
 
-    @ObservationIgnored private var failedDrafts: [(seq: Int, text: String, quotes: [String])] = []
+    /// Messages that did not go, put back in the input. Each keeps its request id: one the engine
+    /// did not answer may still have reached it, and sent again under the same id it is not taken twice.
+    @ObservationIgnored private var failedDrafts: [(seq: Int, text: String, quotes: [String], requestId: String, attachments: [UUID])] = []
     @ObservationIgnored private var restoredText: String?
     @ObservationIgnored private var restoredQuotes: [String] = []
     @ObservationIgnored private var sendSeq = 0
@@ -535,7 +537,10 @@ final class ComposerModel {
         // Words of hurting oneself or of a scam bring up the help lines (Bots and calls).
         Wellbeing.shared.heard(draft, in: sessionId, app: app)
         let sent = attachments
-        let requestId = PromptRequest.id(chat: PromptRequest.chat(of: session, app: app), form: form ?? (spoken ? .voice : .typed), origins: sent.map(\.origin))
+        // The one message put back, sent again as it was, keeps its request id (`failedDrafts`).
+        let again = failedDrafts.count == 1 && failedDrafts[0].text == draft && failedDrafts[0].quotes == sentQuotes
+            && failedDrafts[0].attachments == sent.map(\.id) ? failedDrafts[0].requestId : nil
+        let requestId = again ?? PromptRequest.id(chat: PromptRequest.chat(of: session, app: app), form: form ?? (spoken ? .voice : .typed), origins: sent.map(\.origin))
         spoken = false
         let stored = sent.compactMap(\.stored)
         let submission = PendingSubmission(
@@ -582,18 +587,18 @@ final class ComposerModel {
                 retire(requestId)
             } catch {
                 retire(requestId)
-                restoreFailed(seq: seq, draft: draft, quotes: sentQuotes, attachments: sent)
+                restoreFailed(seq: seq, draft: draft, quotes: sentQuotes, attachments: sent, requestId: requestId)
                 Haptics.error()
-                app.showToast(errorText(error))
+                app.showToast(EngineClient.unanswered(error) ? String(localized: "引擎没有响应，消息没发出去，已放回输入框") : errorText(error))
             }
         }
     }
 
     /// Failed drafts come back in send order, joined by blank lines, only into an
     /// empty input (or one still holding the last restore); attachments always return.
-    private func restoreFailed(seq: Int, draft: String, quotes failed: [String], attachments sent: [DraftAttachment]) {
+    private func restoreFailed(seq: Int, draft: String, quotes failed: [String], attachments sent: [DraftAttachment], requestId: String) {
         attachments = sent + attachments
-        failedDrafts.append((seq, draft, failed))
+        failedDrafts.append((seq, draft, failed, requestId, sent.map(\.id)))
         guard text.isEmpty || text == restoredText, quotes.isEmpty || quotes == restoredQuotes else { return }
         let ordered = failedDrafts.sorted { $0.seq < $1.seq }
         let joined = ordered.map(\.text).filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.joined(separator: "\n\n")

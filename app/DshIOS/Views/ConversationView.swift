@@ -1332,7 +1332,7 @@ private struct TimelineList: View {
 
     var body: some View {
         // A Bot's chat leaves out the turns that answered another Bot (ds-bot draws none of them).
-        let items = bot.map { bot in model.items.filter { !bot.hides($0) } } ?? model.items
+        let items = bot.map { bot in model.items.filter { !bot.hides($0, turns: model.turnInfo) } } ?? model.items
         // A message just sent comes last, in the row its durable message takes over (`SessionModel.rowId`).
         let bubbles = model.composer.bubbles.map { TimelineItem.user(seq: .max, text: $0.text, attachments: $0.stored ?? [], requestId: $0.id) }
         let rows = (items + bubbles).enumerated().map { Row(id: model.rowId($0.element), index: $0.offset, item: $0.element) }
