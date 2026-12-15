@@ -93,19 +93,6 @@ body:
       required: false
 
   - type: textarea
-    id: logs
-    attributes:
-      label: 引擎日志 / Engine log
-      description: |
-        强烈建议附上，闪退、卡住、报错时尤其有用。
-        - 导出：「探索」→ 右上角齿轮（设置）→「高级」→「引擎日志」→ 右上角分享，存成文件后拖进来。引擎起不来时，启动失败的页面上有「分享日志」。
-        - 只和某个会话有关的，也可以在会话标题菜单里「导出日志」，它会带上这个会话的全部对话内容。
-        - **必须脱敏后再发**：日志里可能有你的对话内容、手机号、邮箱、账号、密钥和 token、文件路径，上传前逐项删掉或换成 `***`。issue 是公开的，所有人都看得到，发出去就收不回来。
-        - 直接贴文字的，前后各加一行 ``` 包起来。
-    validations:
-      required: false
-
-  - type: textarea
     id: extra
     attributes:
       label: 补充信息 / Anything else
