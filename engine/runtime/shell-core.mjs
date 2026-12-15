@@ -39,33 +39,39 @@ const READ_LIMIT = 10 * 1024 * 1024;
 const tooLarge = new AsyncLocalStorage();
 
 /**
- * An rg result with the files over READ_LIMIT that it found under a searched
- * directory turned from errors into notes; with no other error left, an exit
- * status of 2 becomes the one for its matches. A file the caller named stays
- * an error, saying why.
+ * The regular files over READ_LIMIT that rg sized while it ran, by path, with
+ * their size (rgCommand runs it with a map of its own; ShellFs.stat fills it).
+ * rg is given --max-filesize at READ_LIMIT, so these are the ones it skipped.
  */
-async function skipLargeFiles({ stdout, stderr, exitCode }, args, ctx) {
-  const cwd = path.resolve('/', ctx.cwd);
-  let failed = false;
-  const lines = [];
-  for (const line of stderr.split('\n').filter(Boolean)) {
-    const unread = /^rg: (.+): Unable to read file$/.exec(line);
-    let size = 0;
-    if (unread) {
-      try { size = (await ctx.fs.stat(path.resolve(cwd, unread[1]))).size; } catch { /* gone: an error as reported */ }
+const rgSkipped = new AsyncLocalStorage();
+
+/**
+ * What rg's stderr ends with for the files it skipped for size (rgSkipped):
+ * one the caller named is an error, saying why; one found under a searched
+ * directory is a note when the search's globs take it in (rg sizes a file
+ * before it applies them) and no --type narrows the search, three named and
+ * the rest counted. ripgrep itself would have searched them.
+ */
+function skippedNotes(skipped, args, cwd, { matchers, typed, roots }) {
+  const decide = globDecider(matchers);
+  const including = matchers.some((m) => !m.glob.startsWith('!'));
+  const errors = [];
+  const notes = [];
+  for (const file of skipped.keys()) {
+    const given = args.find((a) => !a.startsWith('-') && path.resolve(cwd, a) === file);
+    if (given !== undefined) {
+      errors.push(`rg: ${given}: over 10 MB, more than shell commands read; search it with Node or Python\n`);
+      continue;
     }
-    if (size <= READ_LIMIT) {
-      lines.push(line);
-      failed = true;
-    } else if (args.includes(unread[1])) {
-      lines.push(`rg: ${unread[1]}: over 10 MB, more than shell commands read; search it with Node or Python`);
-      failed = true;
-    } else {
-      lines.push(`rg: ${unread[1]}: skipped, over 10 MB`);
-    }
+    // As rg prints it: under the searched path as written, else from here.
+    const root = roots.find((r) => file.startsWith(`${path.resolve(cwd, r)}/`));
+    const shown = root === undefined ? path.relative(cwd, file) : `${root.replace(/\/+$/, '')}/${path.relative(path.resolve(cwd, root), file)}`;
+    const by = typed ? undefined : decide(shown, false);
+    if (!typed && (by ? !by.not : !including)) notes.push(`rg: ${shown}: skipped, over 10 MB\n`);
   }
-  const matched = args.includes('--json') ? stdout.includes('"type":"match"') : stdout.length > 0;
-  return { stderr: lines.map((line) => `${line}\n`).join(''), exitCode: exitCode !== 2 || failed ? exitCode : matched ? 0 : 1 };
+  const more = notes.length - 3;
+  const stderr = errors.join('') + notes.slice(0, 3).join('') + (more > 0 ? `rg: ${more} more file${more === 1 ? '' : 's'} skipped, over 10 MB\n` : '');
+  return { stderr, named: errors.length > 0 };
 }
 
 /** Where the character class opening at `start` closes (its `]`), or -1. */
@@ -185,22 +191,31 @@ function globRegex(glob, ignoreCase) {
 }
 
 /**
- * A `--files` listing without the files that only a directory glob (one
- * that ended in '/', see ripgrepGlob) let in: ripgrep never matches a file
- * with one. Decided the way just-bash's rg does: the last glob that matches
- * the path or its name, `--iglob`s after `--glob`s.
+ * The glob (of rgCommand's matchers) that decides a path printed by rg, the
+ * way just-bash's rg decides it: the last that matches the path or its name,
+ * `--iglob`s after `--glob`s; undefined for none. `skipDirectories` passes
+ * over directory globs (see ripgrepGlob).
  */
-function directoriesOnly({ stdout, exitCode }, matchers, nul) {
+function globDecider(matchers) {
   const ordered = [...matchers.filter((m) => !m.iglob), ...matchers.filter((m) => m.iglob)].map((m) => {
     const not = m.glob.startsWith('!');
     const body = not ? m.glob.slice(1) : m.glob;
     return { not, directories: m.directories, rooted: body.startsWith('/'), re: globRegex(body.startsWith('/') ? body.slice(1) : body, m.ignoreCase) };
   });
-  const decide = (file, skipDirectories) => {
+  return (file, skipDirectories) => {
     const relative = file.replace(/^\.\//, '');
     const name = relative.split('/').pop() || relative;
     return ordered.findLast((m) => !(skipDirectories && m.directories) && (m.rooted ? m.re.test(relative) : m.re.test(name) || m.re.test(relative)));
   };
+}
+
+/**
+ * A `--files` listing without the files that only a directory glob (one
+ * that ended in '/', see ripgrepGlob) let in: ripgrep never matches a file
+ * with one.
+ */
+function directoriesOnly({ stdout, exitCode }, matchers, nul) {
+  const decide = globDecider(matchers);
   const separator = nul ? '\0' : '\n';
   const files = stdout.split(separator).filter(Boolean).filter((file) => {
     const by = decide(file, false);
@@ -388,10 +403,11 @@ async function rgTextStart(args, ctx, cwd) {
  * (dsh-api-workspace-files passes it for the file search; paths here use no
  * other separator), and flags like `(?i)` at the start of a pattern, which
  * it drops: the grep tool has no other way to ignore case. Its default is
- * smart case; ripgrep's is case-sensitive. A file over READ_LIMIT found
- * under a searched directory is skipped with a note, not reported as
- * unreadable: ripgrep would search it, and DSH's tools fail the whole search
- * on that exit status (2).
+ * smart case; ripgrep's is case-sensitive. Files over READ_LIMIT are
+ * skipped (--max-filesize, no larger than the caller's), with a note
+ * (skippedNotes): the read would be refused anyway, and just-bash's rg sets
+ * aside twice a file's size before reading it, 50 files at a time, within
+ * 512 MB, so one video in the workspace failed the whole search (exit 126).
  */
 function rgCommand() {
   return defineCommand('rg', async (args, ctx) => {
@@ -419,6 +435,7 @@ function rgCommand() {
     // value that is a number. With any other it stays, and just-bash's rg ends
     // the search over an option it does not know, as ripgrep does over the value.
     let maxColumns = 0;
+    let maxFilesize = READ_LIMIT;
     const kept = [];
     for (let i = 0; i < options.length; i++) {
       const valued = rgValued(options[i]);
@@ -426,9 +443,12 @@ function rgCommand() {
       const apart = valued !== undefined && valued.value === undefined;
       // After its letter the value may follow an equals sign: -M=30.
       const value = apart ? options[i + 1] : valued?.name === 'M' ? valued.value.replace(/^=/, '') : valued?.value;
+      const size = valued?.name === 'max-filesize' ? /^(\d+)([KMG]?)$/i.exec(value ?? '') : null;
       if ((valued?.name === 'M' || valued?.name === 'max-columns') && /^\d+$/.test(value ?? '')) {
         maxColumns = Number(value);
         if (valued.before) kept.push(`-${valued.before}`);
+      } else if (size) {
+        maxFilesize = Math.min(maxFilesize, Number(size[1]) * 1024 ** ' KMG'.indexOf(size[2].toUpperCase() || ' '));
       } else {
         kept.push(...options.slice(i, i + 1 + Number(apart)));
       }
@@ -460,10 +480,17 @@ function rgCommand() {
         return `--${glob[1]}=${form.glob}`;
       });
     });
-    const forRg = [...globs, ...(paths.length > 0 ? ['--', ...paths] : [])];
-    // rg says itself which files were too large (skipLargeFiles): none for the script's note.
-    let result = await tooLarge.run(undefined, () => ctx.origCommand(forRg));
-    if (result.stderr.includes(': Unable to read file')) result = { ...result, ...(await skipLargeFiles(result, args, ctx)) };
+    // A listing reads no file, and lists the large ones too.
+    const reading = !options.includes('--files');
+    const forRg = [...(reading ? [`--max-filesize=${maxFilesize}`] : []), ...globs, ...(paths.length > 0 ? ['--', ...paths] : [])];
+    // rg says itself which files were too large (skippedNotes): none for the script's note.
+    const skipped = new Map();
+    let result = await tooLarge.run(undefined, () => rgSkipped.run(skipped, () => ctx.origCommand(forRg)));
+    if (reading && skipped.size > 0 && maxFilesize === READ_LIMIT) {
+      const typed = options.some((a) => ['t', 'T', 'type', 'type-not'].includes(rgValued(a)?.name));
+      const { stderr, named } = skippedNotes(skipped, args, cwd, { matchers, typed, roots });
+      result = { ...result, stderr: result.stderr + stderr, exitCode: named ? 2 : result.exitCode };
+    }
     if (options.includes('--files') && matchers.some((m) => m.directories && !m.glob.startsWith('!'))) {
       result = { ...result, ...directoriesOnly(result, matchers, options.includes('--null') || options.includes('-0')) };
     }
@@ -527,6 +554,13 @@ class ShellFs extends MountableFs {
   readFile(file, options) { return this.#noting(file, () => super.readFile(file, options)); }
   readFileBytes(file) { return this.#noting(file, () => super.readFileBytes(file)); }
   readFileBuffer(file) { return this.#noting(file, () => super.readFileBuffer(file)); }
+
+  /** A file over READ_LIMIT that rg sizes is one it skips (rgSkipped). */
+  async stat(file) {
+    const stat = await super.stat(file);
+    if (stat.isFile && stat.size > READ_LIMIT) rgSkipped.getStore()?.set(file, stat.size);
+    return stat;
+  }
 
   /**
    * MountableFs's copy of one entry between two mounts (cp and mv across the

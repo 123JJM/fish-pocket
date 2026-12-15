@@ -321,6 +321,37 @@ test('rg skips a file too large for the shell to read instead of failing the sea
   assert.equal(named.code, 2);
   assert.match(named.err, /big\.log: over 10 MB.*Node or Python/);
   assert.doesNotMatch(named.err, /read limit/);
+  // The grep tool's glob leaves it out, and so does the note.
+  const globbed = await run(['--json', '--regexp=MARKER', '--glob=*.ts']);
+  assert.equal(globbed.code, 0, globbed.err);
+  assert.equal(globbed.err, '');
+  assert.equal((await run(['-l', '-t', 'ts', 'MARKER'])).err, '');
+
+  // A video in the workspace, or many large files: just-bash's rg set aside
+  // twice each one's size before reading it, and the search failed (126).
+  const video = path.join(dir, 'video.mov');
+  fs.writeFileSync(video, 'MARKER\n');
+  fs.truncateSync(video, 300 * 1024 * 1024);
+  for (let n = 0; n < 60; n++) {
+    fs.mkdirSync(path.join(dir, 'frames'), { recursive: true });
+    fs.writeFileSync(path.join(dir, `frames/${n}.raw`), 'MARKER\n');
+    fs.truncateSync(path.join(dir, `frames/${n}.raw`), 11 * 1024 * 1024);
+  }
+  const many = await run(['-l', 'MARKER', '.']);
+  assert.equal(many.code, 0, many.err);
+  assert.equal(many.out, './src/a.ts\n');
+  assert.deepEqual(many.err.split('\n').filter(Boolean),
+    ['./big.log', './frames/0.raw', './frames/1.raw'].map((f) => `rg: ${f}: skipped, over 10 MB`).concat('rg: 59 more files skipped, over 10 MB'));
+  // A listing reads nothing and still has them all.
+  const listed = await run(['--files']);
+  assert.equal(listed.code, 0, listed.err);
+  assert.equal(listed.out.split('\n').filter(Boolean).length, 63);
+  assert.equal(listed.err, '');
+  // Asking for a smaller limit is the caller's own choice: no notes.
+  const small = await run(['-l', '--max-filesize', '1K', 'MARKER']);
+  assert.equal(small.code, 0, small.err);
+  assert.equal(small.err, '');
+  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test('a file too large for shell commands is named at the end, not left reading as missing', async (t) => {
