@@ -507,8 +507,6 @@ struct FileContentView: View {
     @State private var observed: String?
     @State private var absent = false
     @State private var wrap = true
-    /// 允许脚本 for `.html`: the page is the user's own, but what it does in a preview is their call.
-    @State private var allowsScripts = false
     @State private var preview: URL?
     /// Bumped by 重新读取: renderers that hold decoded bytes start over.
     @State private var revision = 0
@@ -536,11 +534,6 @@ struct FileContentView: View {
                 case .image: if let localURL { ZoomableImage(url: localURL).id(revision) }
                 case .webImage: if let localURL { InlineImageWebView(url: localURL).id(revision) }
                 case .pdf: if let localURL { PDFPreview(url: localURL).id(revision) }
-                case .html:
-                    if let localURL {
-                        // Rebuilt when the script switch moves: WebKit keeps the setting it was made with.
-                        HTMLPreview(url: localURL, allowsScripts: allowsScripts).id("\(revision)-\(allowsScripts)")
-                    }
                 case .unsupported:
                     // Office documents, spreadsheets, audio, video: shown in place by the system's
                     // own viewer when it knows the format.
@@ -594,9 +587,6 @@ struct FileContentView: View {
             }
             if renderer == .text {
                 Toggle("自动换行", isOn: $wrap)
-            }
-            if renderer == .html {
-                Toggle("允许脚本", isOn: $allowsScripts)
             }
             Button { reload() } label: { Label("重新读取文件", systemImage: "arrow.clockwise") }
             if let localURL {
@@ -874,7 +864,7 @@ struct FileContentView: View {
 
 /// How a file can be shown, picked by name as the web's preview registry does.
 enum FileRenderer: Hashable {
-    case text, markdown, image, webImage, pdf, html, unsupported
+    case text, markdown, image, webImage, pdf, unsupported
 
     var pagesText: Bool { self == .text || self == .markdown }
 
@@ -884,7 +874,6 @@ enum FileRenderer: Hashable {
         case .markdown: "Markdown"
         case .image, .webImage: "图片"
         case .pdf: "PDF"
-        case .html: "网页"
         case .unsupported: "快速查看"
         }
     }
@@ -914,7 +903,9 @@ enum FileRenderer: Hashable {
         if ext == "gif" { return [.webImage] }
         if images.contains(ext) { return [.image] }
         if ext == "pdf" { return [.pdf] }
-        if ext == "html" || ext == "htm" { return [.html, .text] }
+        // The system's viewer draws the page with its scripts off and nothing fetched from the
+        // network, and still shows pictures next to the file.
+        if ext == "html" || ext == "htm" { return [.unsupported, .text] }
         if binary.contains(ext) { return [.unsupported] }
         return [.text]
     }
@@ -1098,55 +1089,6 @@ struct InlineImageWebView: UIViewRepresentable {
     }
 
     func updateUIView(_ view: WKWebView, context: Context) {}
-}
-
-/// A local `.html` file drawn in a web view. Scripts run only when asked for, and a policy is put
-/// in front of the markup either way: nothing remote, relative files, or form posts gets out, so a
-/// page that depends on a CDN shows as its plain content.
-struct HTMLPreview: UIViewRepresentable {
-    let url: URL
-    let allowsScripts: Bool
-
-    func makeCoordinator() -> Coordinator { Coordinator() }
-
-    func makeUIView(context: Context) -> WKWebView {
-        let configuration = WKWebViewConfiguration()
-        configuration.websiteDataStore = .nonPersistent()
-        configuration.defaultWebpagePreferences.allowsContentJavaScript = allowsScripts
-        let view = WKWebView(frame: .zero, configuration: configuration)
-        view.navigationDelegate = context.coordinator
-        view.isOpaque = false
-        view.backgroundColor = .clear
-        view.scrollView.backgroundColor = .clear
-        if let data = try? Data(contentsOf: url) {
-            let html = String(decoding: data, as: UTF8.self)
-            view.loadHTMLString(Self.sealed(html, allowsScripts: allowsScripts), baseURL: nil)
-        }
-        return view
-    }
-
-    func updateUIView(_ view: WKWebView, context: Context) {}
-
-    /// A policy in front of the page: nothing remote, inline styles, and inline scripts only when
-    /// the reader turned them on.
-    static func sealed(_ html: String, allowsScripts: Bool) -> String {
-        let scripts = allowsScripts ? "script-src 'unsafe-inline'" : "script-src 'none'"
-        let policy = "default-src 'none'; style-src 'unsafe-inline'; \(scripts); img-src data:; font-src data:; media-src data:; form-action 'none'; base-uri 'none'"
-        let meta = "<meta http-equiv=\"Content-Security-Policy\" content=\"\(policy)\">"
-        if let head = html.range(of: "<head", options: [.caseInsensitive]), let close = html[head.upperBound...].firstIndex(of: ">") {
-            var out = html
-            out.insert(contentsOf: meta, at: out.index(after: close))
-            return out
-        }
-        return meta + html
-    }
-
-    final class Coordinator: NSObject, WKNavigationDelegate {
-        /// Only the page itself loads; a link or a form that tries to go elsewhere is stopped.
-        func webView(_ webView: WKWebView, decidePolicyFor action: WKNavigationAction, decisionHandler: @escaping (WKNavigationActionPolicy) -> Void) {
-            decisionHandler(action.navigationType == .other && action.request.url?.absoluteString == "about:blank" ? .allow : .cancel)
-        }
-    }
 }
 
 /// PDFKit: selectable text, pinch zoom, continuous pages.

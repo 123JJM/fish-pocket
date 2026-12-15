@@ -151,9 +151,6 @@ struct RemoteFileView: View {
                 case .image: if let localURL { ZoomableImage(url: localURL).id(revision) }
                 case .webImage: if let localURL { InlineImageWebView(url: localURL).id(revision) }
                 case .pdf: if let localURL { PDFPreview(url: localURL).id(revision) }
-                case .html:
-                    // A page from another computer: drawn the same way, with its scripts off.
-                    if let localURL { HTMLPreview(url: localURL, allowsScripts: false).id(revision) }
                 case .unsupported:
                     if let localURL, QLPreviewController.canPreview(localURL as NSURL) {
                         QuickLookView(url: localURL).id(revision).ignoresSafeArea(edges: .bottom)
