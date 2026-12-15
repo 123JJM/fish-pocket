@@ -31,16 +31,18 @@ enum MiniAppPresenter {
             current = controller
             top.present(controller, animated: true)
         }
-        if let current, current.presentingViewController != nil {
-            current.dismiss(animated: false) { present() }
+        if let current, let presenting = current.presentingViewController {
+            // From what presented it: called on the page itself, it would take down only what
+            // stands on it (a card over it, `cardSheet`).
+            presenting.dismiss(animated: false) { present() }
         } else {
             present()
         }
     }
 
     static func close(then next: (() -> Void)? = nil) {
-        guard let current, current.presentingViewController != nil else { next?(); return }
-        current.dismiss(animated: true, completion: next)
+        guard let current, let presenting = current.presentingViewController else { next?(); return }
+        presenting.dismiss(animated: true, completion: next)
     }
 
     /// Close the app and start a new conversation with `draft` in the composer.
