@@ -190,7 +190,10 @@ struct RemoteFileView: View {
             if let path = file.path {
                 Button { copyToPasteboard(path) } label: { Label("复制路径", systemImage: "doc.on.doc") }
             }
-            Button { withCopy { preview = $0 } } label: { Label("快速查看", systemImage: "eye") }
+            // Not when 打开方式 already offers it: iOS 17 garbles a menu holding two items of one name.
+            if !(renderers.count > 1 && renderers.contains(.unsupported)) {
+                Button { withCopy { preview = $0 } } label: { Label("快速查看", systemImage: "eye") }
+            }
             Button { withCopy { presentShareSheet([$0]) } } label: { Label("分享", systemImage: "square.and.arrow.up") }
         } label: {
             if fetching { ProgressView().controlSize(.small) } else { Image(systemName: "ellipsis") }
