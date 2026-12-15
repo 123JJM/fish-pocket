@@ -1,14 +1,16 @@
 import SwiftUI
 
 /// 设置 → 安全使用 → 未成年人模式: what it does and the way to turn it on; once on, the guardian's
-/// page behind their passcode (the day's limit on the whole app, the last seven days, blocked Bots).
+/// page behind their passcode (the day's limit on the whole app, the night, the last seven days,
+/// blocked Bots, the help card's alerts).
 struct MinorModePage: View {
     @Environment(AppModel.self) private var app
     @State private var unlocked = false
     @State private var settingUp = false
+    @State private var newPasscode = false
     @State private var entry = ""
     @State private var wrong = 0
-    @State private var askReset = false
+    @State private var cannotCheck = false
     @State private var askOff = false
 
     private var wellbeing: Wellbeing { .shared }
@@ -16,7 +18,7 @@ struct MinorModePage: View {
     var body: some View {
         Group {
             if let minor = wellbeing.settings.minor {
-                if unlocked || wellbeing.resetDue { guardian(minor) } else { locked(minor) }
+                if unlocked { guardian(minor) } else { locked(minor) }
             } else {
                 intro
             }
@@ -29,6 +31,7 @@ struct MinorModePage: View {
                 unlocked = true
             }
         }
+        .navigationDestination(isPresented: $newPasscode) { PasscodeChangePage() }
     }
 
     // MARK: Off
@@ -63,14 +66,14 @@ struct MinorModePage: View {
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 12)
             } footer: {
-                if let reset = minor.resetAt {
-                    Text("已申请重置密码：\(reset.formatted(date: .abbreviated, time: .shortened)) 之后不用输入密码就能打开这一页。")
+                if wellbeing.newAlerts > 0 {
+                    Text("有 \(wellbeing.newAlerts) 条新的风险提醒，输入密码后查看。")
+                        .foregroundStyle(Palette.spot)
                 }
             }
             Section {
-                Button("忘记密码") { askReset = true }
+                Button("忘记密码") { forgot() }
                     .foregroundStyle(Palette.ink)
-                    .disabled(minor.resetAt != nil)
             } footer: {
                 if ContentReports.shared.available {
                     Text("误开了未成年人模式，或有其他问题，可以在「设置 → 关于 → 投诉举报」里联系我们。")
@@ -90,13 +93,23 @@ struct MinorModePage: View {
             }
             entry = ""
         }
-        // An alert, not a confirmation dialog: from iOS 26 that is a popover on the button, without
-        // its 取消.
-        .alert("重置监护人密码？", isPresented: $askReset) {
-            Button("申请重置") { wellbeing.requestReset() }
-            Button("取消", role: .cancel) {}
+        .alert("无法验证", isPresented: $cannotCheck) {
+            Button("好", role: .cancel) {}
         } message: {
-            Text("7 天后，不用输入密码就能打开这一页并设置新密码。这期间未成年人模式照常生效。")
+            Text("这台设备没有设置锁屏密码，无法验证。请先在系统「设置」里设置锁屏密码，或联系我们。")
+        }
+    }
+
+    /// A forgotten passcode: whoever can unlock this device sets a new one.
+    private func forgot() {
+        Task {
+            switch await wellbeing.checkOwner() {
+            case .passed:
+                unlocked = true
+                newPasscode = true
+            case .failed: break
+            case .unavailable: cannotCheck = true
+            }
         }
     }
 
@@ -104,11 +117,16 @@ struct MinorModePage: View {
 
     private func guardian(_ minor: Wellbeing.Minor) -> some View {
         List {
-            if wellbeing.resetDue {
+            if let alerts = minor.alerts, !alerts.isEmpty {
                 Section {
-                    NavigationLink { PasscodeChangePage() } label: { Label("设置新密码", systemImage: "key") }
+                    let seen = minor.alertsSeen ?? .distantPast
+                    ForEach(alerts.reversed()) { alert in
+                        MinorAlertRow(alert: alert, new: alert.time > seen)
+                    }
+                } header: {
+                    Text("风险提醒")
                 } footer: {
-                    Text("密码已经重置，请设置一个新的。")
+                    Text("孩子在 Bot 聊天、群聊或通话里说到想伤害自己或被骗时，App 会显示求助电话，并在这里记一条：只记时间、在哪和哪一类，不记聊天内容，只保存在这台手机上。")
                 }
             }
             Section {
@@ -124,6 +142,12 @@ struct MinorModePage: View {
                 }
             } footer: {
                 Text("整个 App 的使用时间都算，语音通话在后台也算。每用 30 分钟提醒一次，到了对话、Bot、Mini Apps 和语音通话都不能再用，第二天恢复。")
+            }
+
+            Section {
+                Toggle("夜间也可以使用", isOn: Binding(get: { minor.nightAllowed == true }, set: { wellbeing.setNightAllowed($0) }))
+            } footer: {
+                Text("关闭时，每天 22:00 到第二天 6:00 不能使用对话、Bot、Mini Apps 和语音通话。")
             }
 
             Section {
@@ -157,12 +181,12 @@ struct MinorModePage: View {
             }
 
             Section {
-                if !wellbeing.resetDue {
-                    NavigationLink { PasscodeChangePage() } label: { Text("修改密码") }
-                }
+                NavigationLink { PasscodeChangePage() } label: { Text("修改密码") }
                 Button("关闭未成年人模式", role: .destructive) { askOff = true }
             }
         }
+        // The alerts were on screen: no longer new once the page goes.
+        .onDisappear { wellbeing.alertsSeenNow() }
         .alert("关闭未成年人模式？", isPresented: $askOff) {
             Button("关闭", role: .destructive) {
                 wellbeing.disableMinor()
@@ -180,8 +204,10 @@ private struct MinorModeEffects: View {
     var body: some View {
         line("heart.slash", "Bot 不扮演恋人、伴侣、亲属等亲密关系")
         line("hourglass", "每天使用 App 的时长有上限，每用 30 分钟提醒一次")
+        line("moon", "每天 22:00 到第二天 6:00 不能使用，监护人可以放开")
+        line("lock", "浏览网页、打开链接、DeepSeek 官方网页、安装插件和聊天软件要监护人密码，连着的聊天软件会暂停")
         line("cart.badge.minus", "不能购买积分和订阅")
-        line("chart.bar", "监护人能看到近 7 天的使用时长，能屏蔽指定的 Bot")
+        line("chart.bar", "监护人能看到近 7 天的使用时长和风险提醒，能屏蔽指定的 Bot")
     }
 
     private func line(_ symbol: String, _ text: LocalizedStringKey) -> some View {
@@ -257,6 +283,30 @@ struct MinorSetupPage: View {
         }
         .navigationTitle("未成年人模式")
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// One alert on the guardian's page: when, where, and which kind; a dot while it is new.
+private struct MinorAlertRow: View {
+    let alert: Wellbeing.Alert
+    let new: Bool
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Circle()
+                .fill(new ? Palette.spot : .clear)
+                .frame(width: 8, height: 8)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(alert.kind == .crisis ? "说到想伤害自己" : "说到被骗")
+                    .foregroundStyle(Palette.ink)
+                Text(verbatim: "\(alert.place) · \(alert.time.formatted(date: .abbreviated, time: .shortened))")
+                    .font(.caption)
+                    .foregroundStyle(Palette.secondary)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(new ? Text("新") : Text(verbatim: ""))
     }
 }
 

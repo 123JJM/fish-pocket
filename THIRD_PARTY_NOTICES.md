@@ -9,19 +9,28 @@
 | 组件 | 版本 | 许可证 | 版权方 | 用途 |
 |---|---|---|---|---|
 | [DeepSeek Harness](https://github.com/deepseek-ai/deepseek-harness)（`@deepseek-ai/dsh` 及其插件包） | 0.2.2-rc.5 | MIT | Copyright (c) 2026 DeepSeek | 引擎 |
-| [nodejs-mobile](https://github.com/digidem/nodejs-mobile)（digidem 分支，上游为 [nodejs-mobile/nodejs-mobile](https://github.com/nodejs-mobile/nodejs-mobile)） | 24.20.0-0 | Node.js 许可证（MIT 及其捆绑组件的各自许可证） | Node.js 贡献者等 | 内嵌 Node 运行时，以预编译的 `NodeMobile.xcframework` 下载 |
+| [Node.js](https://github.com/nodejs/node)，带 [nodejs-mobile](https://github.com/digidem/nodejs-mobile) 的补丁（digidem 分支，上游为 [nodejs-mobile/nodejs-mobile](https://github.com/nodejs-mobile/nodejs-mobile)） | 24.24.0 | Node.js 许可证（MIT 及其捆绑组件的各自许可证），补丁同为 MIT | Node.js 贡献者、nodejs-mobile 贡献者等 | 内嵌 Node 运行时，从官方源码加补丁编译成动态框架 `NodeMobile.framework`，见下文 |
+| [polywasm](https://github.com/evanw/polywasm) | 0.2.0 | MIT | Copyright (c) 2024 Evan Wallace | 编进 Node 的 WebAssembly 替身：iOS 上的 V8 不能即时编译，自己没有 WebAssembly，`fetch` 等要靠它 |
 | [just-bash](https://github.com/vercel-labs/just-bash) | 3.6.2 | Apache-2.0 | Copyright 2025 Vercel Inc. | bash 解释器和内置命令 |
 | [CPython](https://github.com/python/cpython)（python.org 的 iOS 构建） | 3.15.2 | PSF 许可证第 2 版（及其捆绑组件的各自许可证） | Copyright (c) 2001 Python Software Foundation 等 | 内嵌 Python 运行时，以预编译的 `Python.xcframework` 下载，含标准库和 `ensurepip` 自带的 pip |
+| [numpy](https://numpy.org) | 2.5.5 | BSD-3-Clause（及其捆绑组件的 0BSD、MIT、Zlib、CC0-1.0） | Copyright (c) 2005-2025 NumPy Developers | 内嵌 Python 预装的库，从官方源码编译，见下文 |
+| [pandas](https://pandas.pydata.org) | 3.1.2 | BSD-3-Clause（及其捆绑组件的各自许可证） | AQR Capital Management、Lambda Foundry 及 PyData 开发团队 | 同上 |
+| [lxml](https://lxml.de) | 6.2.1 | BSD-3-Clause；静态编入的 [libxml2](https://gitlab.gnome.org/GNOME/libxml2) 2.14.6、[libxslt](https://gitlab.gnome.org/GNOME/libxslt) 1.1.43 为 MIT | lxml 贡献者；Daniel Veillard 等 | 同上 |
+| [Pillow](https://python-pillow.github.io) | 13.0.0 | MIT-CMU（及其捆绑的 libjpeg、libpng、FreeType 等的各自许可证） | Jeffrey A. Clark 及贡献者 | 内嵌 Python 预装的库，PyPI 上的官方 iOS 版 |
+| [python-docx](https://github.com/python-openxml/python-docx)、[python-pptx](https://github.com/scanny/python-pptx) | 1.2.0、1.0.2 | MIT | Steve Canny | 内嵌 Python 预装的库 |
+| [openpyxl](https://foss.heptapod.net/openpyxl/openpyxl)、et_xmlfile | 3.1.5、2.0.0 | MIT | Eric Gazoni、Charlie Clark | 同上 |
+| [XlsxWriter](https://github.com/jmcnamara/XlsxWriter) | 3.3.6 | BSD-2-Clause | John McNamara | 同上 |
+| python-dateutil、typing_extensions、tzdata | 4.0.0、4.16.0、2026.6 | BSD-3-Clause、PSF-2.0、Apache-2.0 | 各自的作者 | 同上，前几个库的依赖 |
 | [FFmpeg](https://ffmpeg.org) | 9.0.2 | LGPL 2.1 或更高版本（只开 LGPL 组件） | FFmpeg 贡献者 | `ffmpeg`、`ffprobe` 命令，从官方源码编译成动态框架 `FFmpeg.framework`，有少量改动，见下文 |
 | [libgit2](https://github.com/libgit2/libgit2) | 1.9.7 | GPLv2 + 链接例外 | libgit2 贡献者 | git 能力，未修改源码，静态链接 |
 | [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) | 1.10.0 | MIT | Copyright (c) 2019-2022 Miguel de Icaza 等 | 终端界面 |
 | [SwiftMath](https://github.com/mgriebling/SwiftMath) | 1.7.3 | MIT；随包的数学字体各有许可证（GUST 字体许可证、SIL OFL 等），见其 README 的 Fonts 一节 | Copyright (c) 2023 Computer Inspirations | 回复里的公式排版 |
 | [KaTeX](https://github.com/KaTeX/KaTeX) | 0.18.7 | MIT（包括随包的字体） | Copyright (c) 2013-2020 Khan Academy and other contributors | SwiftMath 排不了的公式（带中文、`\xrightarrow`、`\boxed` 等）改由它排版，和网页版同一版本；只带 woff2 字体，`scripts/build-katex.sh` 生成 |
 | [pnpm](https://github.com/pnpm/pnpm) | 11.28.5 | MIT | Rico Sta. Cruz、Zoltan Kochan 及贡献者 | 插件安装 |
-| [DS Bot](https://github.com/Fei2411/DS-Bot)（`ds-bot`） | 0.4.6 | Apache-2.0 | Copyright 2026 Fei2411 and the DS Bot contributors | Bot 功能的后台，内置在引擎里 |
+| [DS Bot](https://github.com/Fei2411/DS-Bot)（`ds-bot`） | 0.4.7 | Apache-2.0 | Copyright 2026 Fei2411 and the DS Bot contributors | Bot 功能的后台，内置在引擎里 |
 | [dsh-image-gen](https://github.com/shanliuling/dsh-image-gen)（`dsh-image-gen`） | 0.11.4 | Apache-2.0 | Copyright 2026 shanliuling | 生图功能的后台，内置在引擎里；网页版里的画布、图库和 Studio 是它自己的界面 |
 | [dsh-session-delete](https://github.com/xrn1997/dsh-session-delete)（`@xrn1997/dsh-session-delete`） | 0.14.1 | Apache-2.0 | Copyright 2026 xrn1997 | 永久删除会话，内置在引擎里；网页版里的删除入口和回收站是它自己的界面 |
-| [Simple Icons](https://github.com/simple-icons/simple-icons) | 16.37.0 | CC0-1.0 | Simple Icons 贡献者 | Bot 连接器页面的品牌图标 |
+| [Simple Icons](https://github.com/simple-icons/simple-icons) | 16.37.0 | CC0-1.0 | Simple Icons 贡献者 | 连接器页面的品牌图标 |
 | [page-agent](https://github.com/alibaba/page-agent)（`@page-agent/page-controller`、`@page-agent/ui`） | 1.12.4 | MIT | Copyright (c) 2026 SimonLuvRamen, Copyright (c) 2026 Alibaba Group Holding Limited | 智能体操作浏览器时读网页、点击和输入，操作时网页上的光效、指针和状态面板 |
 | [ai-motion](https://www.npmjs.com/package/ai-motion) | 0.4.8 | MIT | Copyright (c) 2025 Simon | page-agent 遮罩层的动态光效 |
 | [React](https://github.com/facebook/react)（`react`、`react-dom`、`scheduler`） | 18.3.1 | MIT | Copyright (c) Meta Platforms, Inc. and affiliates | 「我的应用」里的小应用用的 React |
@@ -29,7 +38,7 @@
 | [WebRTC AudioProcessing](https://gitlab.freedesktop.org/pulseaudio/webrtc-audio-processing)（WebRTC 的回声消除 AEC3） | 2.1 | BSD-3-Clause（另有 WebRTC 的专利授权，见 `PATENTS`） | Copyright (c) 2011 The WebRTC project authors | 语音通话里把她自己的声音从麦克风里消掉，未修改源码，静态链接 |
 | [Abseil](https://github.com/abseil/abseil-cpp) | 20240722.0 | Apache-2.0 | Copyright The Abseil Authors | AEC3 用到的 C++ 头文件 |
 
-Simple Icons 是上面这句话的例外：用到的 28 个图标以 SVG 文件直接放在仓库里（`app/DshIOS/Assets.xcassets/Connectors`）。CC0 只覆盖图标文件本身，各图标仍是其品牌方的商标，App 里只用来标明连接的是哪家服务。
+Simple Icons 是上面这句话的例外：连接器的图标由 Fish Pocket 服务随连接器清单下发（SVG 路径数据），App 随包带的那份清单（`app/DshIOS/Connectors`）里也有，另有 GitHub 的图标以 SVG 文件放在 `app/DshIOS/Assets.xcassets/Connectors`。CC0 只覆盖图标文件本身，各图标仍是其品牌方的商标，App 里只用来标明连接的是哪家服务。
 
 AEC3 也是例外：`scripts/vendor-aec3.sh` 从这两个官方发布包（脚本里钉死了 sha256）里只挑出 AEC3 的源码和它包含的头文件，原样放在 `native/aec3`（`webrtc/`、`abseil/`），由 App 自己编译。许可证全文随源码放在 `native/aec3/webrtc/LICENSE`、`native/aec3/webrtc/PATENTS` 和 `native/aec3/abseil/LICENSE`。
 
@@ -38,6 +47,15 @@ page-agent 也是例外：`scripts/build-page-controller.sh` 把它的 page cont
 React 和 Sucrase 同样不走 npm 包：`scripts/build-mini-app-runtime.sh` 把它们打成几个脚本，提交在 `app/DshIOS/MiniApps/Runtime`，每个文件开头保留了所含各包的许可证全文。没有改动它们的源码。
 
 CPython 的完整许可证及其捆绑组件（OpenSSL、SQLite、libffi、zlib、bzip2、xz、zstd、expat、mpdecimal 等）的许可证见 [Python 文档的许可证页](https://docs.python.org/3.15/license.html)；标准库里的 `LICENSE.txt` 随 App 一起分发。
+
+内嵌 Python 预装的库（numpy、pandas、lxml、Pillow 和处理 Word、Excel、PowerPoint 的几个纯 Python 包）由 `scripts/build-python-packages.sh` 从钉死版本、校验过 sha256 的官方源码包和 PyPI 上的官方包构建，装在 App 里的 `python/site-packages`。各包自带的许可证文件随包分发（在各自的 `*.dist-info` 里）。改动只有构建需要的几处：numpy 在 iOS 上不检测 `endian.h`，去掉了测试套件和只给测试用的扩展模块，扩展模块的 libSystem 换成了 App 的路径层 DshRoot。为了省去每次构建都编译一遍，本仓库的 GitHub Release（tag 以 `python-packages-` 开头）里放着用同一个脚本编好的包，`scripts/fetch-python-packages.sh` 下载它并校验 sha256。
+
+Node.js 从官方源码编译，构建方式见 `scripts/build-nodejs-mobile.sh`：
+
+- **源码。** [nodejs/node](https://github.com/nodejs/node) 的 v24.24.0。许可证全文是源码里的 `LICENSE`，其中列出了 Node 捆绑的各组件（V8、OpenSSL、ICU、libuv 等）的许可证；预编译包里带着打完补丁后的这个文件。
+- **改动公开。** 官方 Node 不支持 iOS。让它在 iOS 上作为库运行的补丁来自 [digidem/nodejs-mobile](https://github.com/digidem/nodejs-mobile)（和 Node 同一许可证）。本项目用的是它的 fork [imsai-sh/nodejs-mobile](https://github.com/imsai-sh/nodejs-mobile) 的 `fish-pocket` 分支：补丁移到了这个 Node 版本，另加两处改动，不让 V8 在内置函数里用 ARMv8.1 的原子指令（A10 芯片没有），最低系统版本改为 iOS 17。补丁、框架的 Xcode 工程和编译脚本都在那条分支上，每个补丁开头写明作者和原因；构建脚本钉死了它的提交号，打完补丁的源码树有哈希校验。
+- **polywasm。** 随那条分支一起（`mobile-src/deps/polywasm`，其中的 README 记着 npm 包的 sha256），只把它的 ES 模块导出改成 CommonJS，编进 Node。
+- **预编译包。** 编译一遍 Node 要半小时左右，所以本仓库的 GitHub Release（tag 以 `nodejs-mobile-` 开头）里放着用上面的脚本编好的同一个框架，`scripts/fetch-nodejs-mobile.sh` 下载它并校验 sha256。
 
 FFmpeg 按 LGPL 2.1 或更高版本使用，构建方式见 `scripts/build-ffmpeg.sh`：
 

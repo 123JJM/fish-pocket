@@ -27,8 +27,13 @@ struct ProviderRow: Identifiable, Hashable {
     var isAccount: Bool { provider == "deepseek-account" }
 
     var displayName: String {
-        isAccount ? String(localized: "DeepSeek 账号") : (entry["displayName"].string ?? provider)
+        if isAccount { return String(localized: "DeepSeek 账号") }
+        // A route the user declared keeps the name they gave it.
+        return (declared ? nil : Edition.providerName(provider)) ?? entry["displayName"].string ?? provider
     }
+
+    /// The route under its name, in small grey, where the name is not the route itself.
+    var routeNote: String? { displayName == provider || isAccount ? nil : provider }
 
     /// `显示名 (route)`, or the route alone when they are the same.
     var targetLabel: String { provider == displayName ? provider : "\(displayName) (\(provider))" }
@@ -150,7 +155,9 @@ struct ModelProvidersPage: View {
     @State private var deleting = false
     @State private var adding = false
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("model-providers") }
+
+    @ViewBuilder private var statsBody: some View {
         List {
             if app.settings.loaded, !app.settings.writable {
                 Section { Text("设置当前为只读。").font(.footnote).foregroundStyle(Palette.waiting) }.groupedRow()
@@ -175,12 +182,16 @@ struct ModelProvidersPage: View {
                 }
                 .groupedRow()
                 Section {
-                    Button { adding = true } label: {
+                    // The notice comes on the page of the provider picked (`ownServiceGate`), each time.
+                    Button {
+                        adding = true
+                    } label: {
                         Label("添加模型提供商", systemImage: "plus").foregroundStyle(Palette.ink)
                     }
                     .disabled(!app.settings.writable)
                 }
                 .groupedRow()
+                OwnServiceFooter()
             }
         }
         .groupedList()
@@ -232,6 +243,9 @@ struct ModelProvidersPage: View {
                 } else if row.credentialMissing {
                     Text("缺少密钥").font(.footnote).foregroundStyle(Palette.removed)
                 }
+            }
+            if let note = row.routeNote {
+                Text(verbatim: note).font(.caption).foregroundStyle(Palette.secondary)
             }
             if let error = row.error {
                 Text(error).font(.caption).foregroundStyle(Palette.removed)
@@ -422,6 +436,7 @@ private struct ProviderEditorPage: View {
             .navigationTitle(row.displayName)
             .navigationBarTitleDisplayMode(.inline)
             .keyboardDoneButton()
+            .ownServiceGate()
     }
 }
 
@@ -525,6 +540,7 @@ private struct ProviderEditor: View {
                         }
                     }
                     .groupedRow()
+                    OwnServiceFooter()
                 }
             }
             .onChange(of: attempts) { _, _ in
@@ -691,6 +707,7 @@ private struct ProviderEditor: View {
             }
             .groupedRow()
             retrySection
+            OwnServiceFooter()
         }
         .inkTint()
         .groupedList()
@@ -1687,8 +1704,15 @@ private struct AddProviderSheet: View {
                         }
                         ForEach(addable) { row in
                             if let namespace = app.settings.namespace(row.settingsNs) {
-                                NavigationLink(row.displayName) {
+                                NavigationLink {
                                     ProviderEditorPage(model: model, row: row, namespace: namespace, onAdded: { dismiss() })
+                                } label: {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(verbatim: row.displayName).foregroundStyle(Palette.ink)
+                                        if let note = row.routeNote {
+                                            Text(verbatim: note).font(.caption).foregroundStyle(Palette.secondary)
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -1702,12 +1726,14 @@ private struct AddProviderSheet: View {
                                 .navigationTitle("自定义 API")
                                 .navigationBarTitleDisplayMode(.inline)
                                 .keyboardDoneButton()
+                                .ownServiceGate()
                         }
                     } footer: {
                         Text("中转站、自部署服务等兼容 OpenAI、Anthropic 或 Gemini 协议的接口。")
                     }
                     .groupedRow()
                 }
+                OwnServiceFooter()
             }
             .groupedList()
             .navigationTitle("添加模型提供商")
@@ -1814,6 +1840,7 @@ private struct CustomProviderForm: View {
                 if routeTaken { Text("已有提供商使用了这个 ID。").font(.caption).foregroundStyle(Palette.removed) }
             }
             .groupedRow()
+            OwnServiceFooter()
         }
         .inkTint()
         .groupedList()

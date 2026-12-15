@@ -4,7 +4,8 @@ import UniformTypeIdentifiers
 /// 「分享为图片」: the conversation drawn as one long picture, sent on through the system share
 /// sheet or saved to the album. Nothing leaves the phone but the picture: no link, no upload.
 /// The reader picks the rounds it holds; the picture has the questions and the replies, the work
-/// in between as one line per reply, secrets drawn as dots, and the AI label at its foot.
+/// in between as one line per reply, secrets drawn as dots, and at its foot the app with the AI
+/// label under its name and the app's QR code.
 struct ConversationShareSheet: View {
     let title: String
     let rounds: [ShareRound]
@@ -230,7 +231,8 @@ struct ConversationShareCard: View {
             Divider()
             footer
                 .padding(.horizontal, 20)
-                .padding(.vertical, 14)
+                .padding(.top, 16)
+                .padding(.bottom, 20)
         }
         .background(Palette.background)
         // The preview shows what the picture will: code whole, tables wrapped, no buttons.
@@ -240,15 +242,9 @@ struct ConversationShareCard: View {
     private var header: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 8) {
-                Group {
-                    if let image = AppStoreApp.iconImage {
-                        Image(uiImage: image).resizable()
-                    } else {
-                        Image(AppStoreApp.launchMark).resizable().scaledToFit()
-                    }
-                }
-                .frame(width: 22, height: 22)
-                .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
+                appIcon
+                    .frame(width: 22, height: 22)
+                    .clipShape(RoundedRectangle(cornerRadius: 6, style: .continuous))
                 Text(verbatim: "Fish Pocket").font(.footnote.weight(.semibold)).foregroundStyle(Palette.ink)
                 Spacer(minLength: 0)
                 Text(Date.now, format: .dateTime.year().month().day())
@@ -263,23 +259,46 @@ struct ConversationShareCard: View {
         }
     }
 
-    /// The AI label, as large as a label in any picture that leaves the app (`AIPictureMark`: the
-    /// card's width is its shorter side), and the site beside it, or under it if there is no room.
+    /// The foot, as chat apps sign a conversation they let you share: who answered (the app: an
+    /// ordinary conversation is with it), the AI label in small grey under the name, and on the
+    /// right a QR code that opens this edition's App Store page (`ShareQRCode`).
     private var footer: some View {
-        let mark = AIPictureMark(shorterSide: Self.width)
-        let site = Text(verbatim: AppLinks.site.host() ?? "")
-            .font(.caption)
-            .foregroundStyle(Palette.secondary)
-            .lineLimit(1)
-        return ViewThatFits(in: .horizontal) {
-            HStack(alignment: .lastTextBaseline, spacing: 8) {
-                mark.fixedSize()
-                Spacer(minLength: 8)
-                site
+        HStack(spacing: 12) {
+            appIcon
+                .frame(width: 40, height: 40)
+                .clipShape(RoundedRectangle(cornerRadius: 10, style: .continuous))
+                .overlay { RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(Palette.stroke, lineWidth: 0.5) }
+            VStack(alignment: .leading, spacing: 3) {
+                Text(verbatim: "Fish Pocket")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Palette.ink)
+                    .lineLimit(1)
+                if AIMark.applies {
+                    Text(AIMark.footnote)
+                        .font(.caption2)
+                        .foregroundStyle(Palette.faint)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
             }
-            VStack(alignment: .leading, spacing: 6) {
-                mark
-                site
+            .frame(maxWidth: .infinity, alignment: .leading)
+            // In ink, so it stays a code in the dark preview too; the picture is drawn light.
+            Image(uiImage: ShareQRCode.image)
+                .renderingMode(.template)
+                .interpolation(.none)
+                .resizable()
+                .foregroundStyle(Palette.ink)
+                .frame(width: 48, height: 48)
+                .accessibilityHidden(true)
+        }
+    }
+
+    /// This edition's main icon, or the launch mark where it cannot be loaded (`AppStoreApp.iconImage`).
+    private var appIcon: some View {
+        Group {
+            if let image = AppStoreApp.iconImage {
+                Image(uiImage: image).resizable()
+            } else {
+                Image(AppStoreApp.launchMark).resizable().scaledToFit()
             }
         }
     }
@@ -297,7 +316,7 @@ struct ConversationShareCard: View {
             HStack(alignment: .top, spacing: 0) {
                 Image(systemName: on ? "checkmark.circle.fill" : "circle")
                     .font(.title3)
-                    .foregroundStyle(on ? Color.accentColor : Palette.faint)
+                    .foregroundStyle(on ? Palette.ink : Palette.faint)
                     .frame(width: 44, height: 44)
                     .padding(.top, 4)
                 content

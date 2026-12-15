@@ -2,27 +2,41 @@ import ImageIO
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// The AI label on pictures and ZIPs; its words and text's part are in `Core/AIMarkText.swift`.
-extension AIMark {
-    /// The words' point size in a picture whose shorter side is `side` points: Chinese glyphs
-    /// stand about 0.87 of the size, so this keeps them at least 5% of that side.
+/// The words that say content was written by AI, as under a conversation's title
+/// (`AIContentLabel`), where something AI made leaves the app as a picture or a file: drawn on the
+/// picture (`AIPictureMark`, the foot of 「分享为图片」, `stamped`) and in its metadata (`png`), a
+/// ZIP's small file of its own (`label(zip:)`), an exported Bot's `notice`. Text copied, shared or
+/// saved as Markdown goes as it was written, with nothing added.
+enum AIMark {
+    /// The labels follow the mainland's rules on labelling AI content; the global edition carries none
+    /// of them, on screen or on what leaves the app.
+    static var applies: Bool { Edition.isMainland }
+
+    static var words: String { String(localized: "内容由 AI 生成") }
+
+    /// The longer line under the name at the foot of 「分享为图片」, as chat apps word it.
+    static var footnote: String { String(localized: "内容由 AI 生成，不能完全保障真实") }
+
+    /// The words' point size on a generated picture whose shorter side is `side` (`stamped`):
+    /// Chinese glyphs stand about 0.87 of the size, so this keeps them at least 5% of that side.
     static func pictureSize(shorterSide side: CGFloat) -> CGFloat {
         (side * 0.06).rounded(.up)
     }
 
     /// A ZIP going out: a small file beside what is in it, named with the words and holding them.
-    /// False, leaving it as it was, when it is not a ZIP `ZipAppend` can add to.
+    /// False, leaving it as it was, when it is not a ZIP `ZipAppend` can add to, or in the global edition.
     @discardableResult
     static func label(zip url: URL) -> Bool {
-        ZipAppend.add(words + ".txt", contents: Data((words + "\n").utf8), to: url)
+        guard applies else { return false }
+        return ZipAppend.add(words + ".txt", contents: Data((words + "\n").utf8), to: url)
     }
 
     /// A picture the app drew (a conversation's long picture, a chart) as a PNG whose metadata
     /// says it was made by AI and by whom: an XMP property `TC260:AIGC` holding
     /// `{"AIGC":{"Label":"1","ContentProducer":…}}`, the field tools that read such labels look for.
-    /// Nil when it cannot be encoded.
+    /// A plain PNG in the global edition. Nil when it cannot be encoded.
     static func png(_ image: UIImage) -> Data? {
-        guard let picture = image.cgImage else { return image.pngData() }
+        guard applies, let picture = image.cgImage else { return image.pngData() }
         let metadata = CGImageMetadataCreateMutable()
         guard CGImageMetadataRegisterNamespaceForPrefix(metadata, "http://www.tc260.org.cn/ns/AIGC/1.0/" as CFString, "TC260" as CFString, nil),
               CGImageMetadataSetValueWithPath(metadata, nil, "TC260:AIGC" as CFString, field(id: UUID().uuidString) as CFString)
@@ -59,21 +73,12 @@ extension AIMark {
         }
     }
 
-    /// The field's value for one picture. The app both makes and hands on the picture, so it is
-    /// named in both places, and the picture's own id in both.
+    /// The field's value for one picture. The app both makes and hands on the picture: written
+    /// here for the first time, the propagator and its id are the producer and its id, as the
+    /// labelling standard asks of a first write.
     static func field(id: String) -> String {
-        let made = quoted(producer), handed = quoted(propagator(of: producer)), id = quoted(id)
-        return #"{"AIGC":{"Label":"1","ContentProducer":"\#(made)","ProduceID":"\#(id)","ReservedCode1":"","ContentPropagator":"\#(handed)","PropagateID":"\#(id)","ReservedCode2":""}}"#
-    }
-
-    /// The same provider as the one handing the picture on. A provider code (27 characters, "00"
-    /// first) names at its 23rd which service it stands for, 1 making and 2 handing on, as image
-    /// generation services write it in their pictures; a name stays as it is.
-    static func propagator(of producer: String) -> String {
-        var code = Array(producer)
-        guard code.count == 27, producer.hasPrefix("00"), code[22] == "1" else { return producer }
-        code[22] = "2"
-        return String(code)
+        let who = quoted(producer), id = quoted(id)
+        return #"{"AIGC":{"Label":"1","ContentProducer":"\#(who)","ProduceID":"\#(id)","ReservedCode1":"","ContentPropagator":"\#(who)","PropagateID":"\#(id)","ReservedCode2":""}}"#
     }
 
     /// Who made it: the service's code, which release builds carry (`FishPocketContentProducer`
@@ -89,17 +94,16 @@ extension AIMark {
     }
 }
 
-/// The AI label at an edge of a picture that leaves the app: tall enough to read at a glance,
-/// at least 5% of the picture's shorter side. A language whose words run long wraps them rather
-/// than shrinking them.
+/// The AI label in a corner of a picture the app drew (a chart): small grey words, as the
+/// picture's other notes. A language whose words run long wraps them rather than shrinking them.
+/// Nothing in the global edition.
 struct AIPictureMark: View {
-    /// The picture's shorter side, in points.
-    let shorterSide: CGFloat
-
     var body: some View {
-        Text(AIMark.words)
-            .font(.system(size: AIMark.pictureSize(shorterSide: shorterSide)))
-            .foregroundStyle(Color(uiColor: .systemGray))
-            .fixedSize(horizontal: false, vertical: true)
+        if AIMark.applies {
+            Text(AIMark.words)
+                .font(.caption)
+                .foregroundStyle(Palette.faint)
+                .fixedSize(horizontal: false, vertical: true)
+        }
     }
 }

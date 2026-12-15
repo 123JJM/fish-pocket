@@ -260,6 +260,11 @@ final class SessionModel {
                 default: break
                 }
             }
+            // A new user's first answer that came through, live only (`Telemetry.first`). What the agent
+            // does is counted in the engine, for every session (engine/plugins/ios-telemetry).
+            if event["type"].string == "turn/end", event["data"]["reason"]["kind"].string == "completed" {
+                Telemetry.first("reply")
+            }
             // Live only: recording what the agent does in other apps starts and stops with its turn.
             if subagentAddress == nil {
                 PhoneRecorder.shared.observe(event, session: sessionId, request: items.lastUserText)
@@ -274,7 +279,7 @@ final class SessionModel {
                         if failure.code == "ACCOUNT_QUOTA" { Task { await app.account.refreshDetails() } }
                     }
                     // The card offers binding while the account reads as unbound (PhoneRequiredNotice).
-                    if failure.isPhoneRequired || failure.isRealNameRequired, app.fishPocket.signedIn { Task { await app.fishPocket.refresh() } }
+                    if failure.isPhoneRequired, app.fishPocket.signedIn { Task { await app.fishPocket.refresh() } }
                     // A key that stopped working is the conversation's card to explain; none at all is the first step.
                     if failure.credentialProblem == .missing {
                         app.requestCredentials(modelCatalog?.selection(self)?.provider == FishPocketAPI.provider ? .fishPocket : .start)
@@ -296,7 +301,10 @@ final class SessionModel {
                 }
             }
             switch event["type"].string {
-            case "turn/end", "session/title", "tool/result", "user/message", "turn/start":
+            // `model/selection` also comes from the engine: the chat preset starts a blank Session with
+            // thinking off once it is picked (engine/plugins/ios-host/chat-preset.mjs).
+            case "turn/end", "session/title", "tool/result", "user/message", "turn/start",
+                 "model/selection", "agent-preset/selected":
                 refreshProjections()
             default:
                 break
@@ -608,7 +616,7 @@ final class SessionModel {
                 "delivery": .string(steer ? "steer" : "queue"),
                 "content": .array(content),
                 "clientTimeZone": .string(TimeZone.current.identifier),
-            ]])
+            ]], timeout: EngineClient.writeTimeout)
             return
         }
         // The list shows the conversation from its first message, before the engine says so.
@@ -619,7 +627,7 @@ final class SessionModel {
             "mode": .string(steer ? "steer" : "queue"),
             "content": .array(content),
             "clientTimeZone": .string(TimeZone.current.identifier),
-        ]])
+        ]], timeout: EngineClient.writeTimeout)
     }
 
     /// Whether the Host would run the failed turn that ended at `seq` again (`conversationContinuation`

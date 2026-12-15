@@ -218,6 +218,18 @@ test('after a picture sent as text for size, the rest of the message moves and i
   assert.equal(marks.images, undefined);
 });
 
+test('in a Bot chat DS Bot (0.4.7) puts a text in place of a picture left out, and the rest stays marked', () => {
+  const notes = new InputNotes();
+  const sent = user('u1', [text('前'), image('img-old', true), text('后')], fromUser('fp:bot:typed:library:1'));
+  notes.note(sent);
+  // DS Bot rewrites the message for the request: same id and text blocks, the picture a text block.
+  const placeholder = { type: 'text', text: '[Image img-old was delivered to you as an image on its original turn of this conversation.]' };
+  const projected = { ...sent, content: [sent.content[0], placeholder, sent.content[2]] };
+  const marks = inputMarks([SYSTEM, projected], notes);
+  assert.deepEqual(marks.pieces.map((piece) => [piece.at, piece.len]), [[0, 1], [1 + placeholder.text.length, 1]]);
+  assert.equal(marks.images, undefined);
+});
+
 test('messages are counted as pi-ai sends them', () => {
   const roles = (messages, compat) => requestMessages(messages, compat).map((entry) => entry.role);
   const u = user('u', [text('x')], fromUser('fp:session:typed::1'));

@@ -30,9 +30,13 @@ struct SessionDeletion {
 
     let app: AppModel
 
-    /// Said under every confirmation to delete for good.
+    /// The warning in every confirmation to delete for good (`PermanentDeleteSheet`), its first
+    /// sentence bold. Its words were settled with the person: change them only with them.
+    /// The bold sentence goes in as a placeholder, so a language that puts a space between
+    /// sentences has it in its translation.
     static var warning: Text {
-        Text("永久删除由 App 内置的第三方插件完成，DSH 以后升级可能和它不兼容，导致相关会话或 Bot 出问题。")
+        let notice = Text("注意：DSH 和 DS Bot 官方都不支持永久删除。").bold()
+        return Text("\(notice)这个功能由 App 内置的第三方插件和 App 自己的代码完成，可能造成数据错误或数据冲突；DSH 或 DS Bot 升级后，还可能和它不兼容。")
     }
 
     /// The archived conversations of `ids` that are the person's own. ds-bot is asked which
@@ -55,8 +59,42 @@ struct SessionDeletion {
         }
     }
 
-    /// Delete `ids` for good. Pass only what `ownArchived` let through, or the sessions of a
-    /// Bot ds-bot has just let go of (`BotModel.deleteBot`).
+    /// The conversations of `ids` the 会话 list shows as the person's own, for 删除会话 in their
+    /// menus: not archived (those go through `ownArchived`), not a subagent's, and not one of the Bot
+    /// team's, which the list leaves out by the same measure (`BotModel.teamSessionIds`).
+    func ownListed(_ ids: [String]) -> [String] {
+        let team = app.botTeam.teamSessionIds
+        return ids.filter { id in
+            guard let session = app.sessions[id] else { return false }
+            return !session.isSubagent && !app.isArchived(id) && !team.contains(id)
+        }
+    }
+
+    /// 删除会话 from a conversation's menus, once the person confirmed (`ShellDialogs`): how it went
+    /// is a toast. The page it was open on leaves it (`AppModel.deleted`).
+    func deleteListed(_ id: String) async {
+        Haptics.firm()
+        guard !ownListed([id]).isEmpty else {
+            app.showToast(String(localized: "这个会话不能在这里删除"), tone: .warning)
+            return
+        }
+        do {
+            let outcome = try await delete([id])
+            if let failure = outcome.failed.values.first {
+                app.showToast(failure, tone: .warning)
+            } else if !outcome.running.isEmpty {
+                app.showToast(String(localized: "会话还在运行，停下后再删除"), tone: .warning)
+            } else if outcome.deleted.contains(id) {
+                Haptics.success()
+                app.showToast(String(localized: "已永久删除"), tone: .success)
+            }
+        } catch {
+            app.showToast(error.localizedDescription, tone: .warning)
+        }
+    }
+
+    /// Delete `ids` for good. Pass only what `ownArchived` or `ownListed` let through, or the sessions of a
+    /// Bot or group chat ds-bot has just let go of (`BotModel.deleteBot`, `deleteRoom`).
     func delete(_ ids: [String]) async throws -> Outcome {
         var outcome = Outcome()
         var seen = Set<String>()
@@ -130,7 +168,7 @@ struct SessionDeletion {
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         // The route is the plugin's: without it (switched off) the engine has none.
         if status == 404 {
-            throw Refusal(errorDescription: String(localized: "永久删除用的插件没有开启，可以在「探索 → 插件」里打开（iOS 17 的 iPad 上在侧边栏）"))
+            throw Refusal(errorDescription: String(localized: "永久删除用的插件没有开启，可以在「探索 → 插件」里打开"))
         }
         guard let reply = try? JSON.parse(data), let ok = reply["ok"].bool else {
             throw EngineError(code: "HTTP_\(status)", message: String(localized: "永久删除失败（HTTP \(status)）"), detail: .null)

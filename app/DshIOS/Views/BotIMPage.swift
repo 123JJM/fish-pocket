@@ -7,7 +7,9 @@ struct BotIMPage: View {
     @Environment(AppModel.self) private var app
     @State private var adding: IMPlatform?
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("chat-apps") }
+
+    @ViewBuilder private var statsBody: some View {
         let team = app.botTeam
         let connections = team.team["im"]["connections"].array
         List {
@@ -39,6 +41,8 @@ struct BotIMPage: View {
             .groupedRow()
         }
         .groupedList()
+        // Minor mode: chat apps lead past its limits; the guardian opens this page (`MinorChats`).
+        .guardianLocked("未成年人模式下，设置聊天软件要监护人输入密码。")
         .navigationTitle("聊天软件")
         .navigationBarTitleDisplayMode(.inline)
         .sheet(item: $adding) { platform in IMAddSheet(platform: platform) }
@@ -123,7 +127,13 @@ private struct IMConnectionPage: View {
                 Toggle("开启", isOn: Binding(get: { connection["enabled"].bool ?? true }, set: { on in
                     Task { await team.run("im-update", ["id": .string(id), "enabled": .bool(on)]) }
                 }))
+                // Minor mode keeps every connection paused (`MinorChats`).
+                .disabled(Wellbeing.shared.minorOn)
                 if status?["state"].string == "error" { Button("重试") { Task { await team.run("im-retry", ["id": .string(id)]) } } }
+            } footer: {
+                if Wellbeing.shared.minorOn {
+                    Text("未成年人模式下，聊天软件都暂停了，关闭未成年人模式后恢复。")
+                }
             }
             .groupedRow()
             let requests = connection["requests"].array

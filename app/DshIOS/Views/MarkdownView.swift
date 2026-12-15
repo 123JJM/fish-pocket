@@ -36,7 +36,7 @@ struct MarkdownView: View {
                 // One text view over the whole block, so a selection runs on from one paragraph into the next.
                 let list = MarkdownCache.blocks(text)
                 blocks(list, starts: Self.partStarts(list), pickedInline) { PickedPart(index: $0) }
-                    .pickedBlock(pickParts(list), byAI: true)
+                    .pickedBlock(pickParts(list))
             } else {
                 blocks(cached ? MarkdownCache.blocks(text) : MarkdownBlock.parse(text), starts: nil) { text, style, bold, secondary, _ in
                     inline(text, style, bold, secondary)
@@ -401,7 +401,9 @@ struct LinkOpening: ViewModifier {
             .environment(\.openURL, OpenURLAction { url in
                 guard let target = LinkTarget(url, scope: scope) else { return .systemAction }
                 switch target {
-                case .web(let url): open(url)
+                case .web(let url):
+                    // Minor mode: a page outside the app waits for the guardian.
+                    Task { if await GuardianPrompt.ask("未成年人模式下，打开网页链接要监护人输入密码。") { open(url) } }
                 case .app(let id): MiniAppPresenter.open(id)
                 case .file: self.target = target
                 }

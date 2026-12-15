@@ -220,6 +220,7 @@ private struct InventoryCard: View {
 
 /// A preset's name: its own, else the built-in presets' localized names, else its id.
 func presetDisplayName(_ preset: JSON) -> String {
+    if let own = AgentPresetCatalog.ownCopy(preset["id"].string ?? "") { return own.name }
     if let name = localized(preset["name"]), !name.isEmpty { return name }
     let id = preset["id"].string ?? ""
     switch id {

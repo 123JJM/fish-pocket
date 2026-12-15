@@ -45,7 +45,7 @@ static NSString *const kDeniedMessage =
 static NSString *const kNotEnabledMessage =
     DSH_REFUSED("off") @"the user has not switched alarms on for this app yet. Nothing was scheduled. "
      "Tell them they can turn it on themselves under Device capabilities in Connectors on the app's Explore "
-     "tab (in the sidebar on an iPad before iOS 18) — only they can grant it, and iOS asks once per app, so the app will not ask on its own.";
+     "tab — only they can grant it, and iOS asks once per app, so the app will not ask on its own.";
 
 /// Said when iOS is too old for AlarmKit. Deliberately not phrased as a
 /// permission problem: sending the user to Settings to look for a switch that

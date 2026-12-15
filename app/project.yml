@@ -26,7 +26,7 @@ settings:
     # One version everywhere: the app, its extension, the App Store and the `v<version>` release tag.
     # Changing it sends the TestFlight public beta back through review: a beta build bumps the build number.
     # App Store and GitHub releases do bump it, or the update check never sees them.
-    MARKETING_VERSION: "1.2.3"
+    MARKETING_VERSION: "1.2.6"
     CURRENT_PROJECT_VERSION: "12"
     # UI strings: SwiftUI literals and String(localized:) go to the String Catalog at build time.
     SWIFT_EMIT_LOC_STRINGS: YES
@@ -206,6 +206,18 @@ targetTemplates:
       - target: DshShare${edition}
       # The watch app rides inside the iPhone app and is installed with it.
       - target: DshWatch${edition}
+    preBuildScripts:
+      # The mainland edition's release build writes the service's code into the metadata of the
+      # pictures it hands on (Views/AIMark.swift). Without FISH_POCKET_CONTENT_PRODUCER those would
+      # name the app instead, so the build stops here; Debug builds and the other edition go on.
+      - name: Check content producer code
+        basedOnDependencyAnalysis: false
+        script: |
+          producer="$(printf '%s' "${FISH_POCKET_CONTENT_PRODUCER:-}" | tr -d '[:space:]')"
+          if [ "$CONFIGURATION" = "Release" ] && [ "$DSH_EDITION" = "cn" ] && [ -z "$producer" ]; then
+            echo "error: FISH_POCKET_CONTENT_PRODUCER is empty. The mainland release build needs the service's code for the metadata of the pictures it hands on: set it in .env.local or the workflow's environment, or pass it to xcodebuild."
+            exit 1
+          fi
     postBuildScripts:
       # CPython's standard library into the bundle (python/lib), and each extension
       # module turned into a framework under Frameworks, as App Store binaries must be:
@@ -218,6 +230,16 @@ targetTemplates:
           # Unsigned builds (CI) still need a valid identity for codesign: ad hoc.
           export EXPANDED_CODE_SIGN_IDENTITY="${EXPANDED_CODE_SIGN_IDENTITY:--}"
           install_python ../vendor/python/rooted/Python.xcframework
+          # The Python packages the app bundles (python/site-packages, scripts/fetch-python-packages.sh),
+          # their extension modules turned into frameworks the same way.
+          if [ "$EFFECTIVE_PLATFORM_NAME" = "-iphonesimulator" ]; then sdk=iphonesimulator; else sdk=iphoneos; fi
+          packages="$PROJECT_DIR/../vendor/python-packages/$sdk/site-packages"
+          if [ ! -d "$packages" ]; then
+            echo "error: $packages is missing: run scripts/fetch-python-packages.sh"
+            exit 1
+          fi
+          rsync -a --delete "$packages/" "$CODESIGNING_FOLDER_PATH/python/site-packages/"
+          process_dylibs ../vendor/python/rooted/Python.xcframework python/site-packages
     info:
       path: DshIOS/Info.plist
       properties:
@@ -264,6 +286,8 @@ targetTemplates:
         # 只要带 HealthKit entitlement，Info.plist 就必须同时有 Update 描述，哪怕从不请求写权限。
         # 所以这句只说一件事：不写。
         NSHealthUpdateUsageDescription: 这个版本不会向「健康」写入或修改任何数据。
+        # 未成年人模式忘记监护人密码时，用这台设备的面容 ID 或锁屏密码验证后设置新密码。
+        NSFaceIDUsageDescription: 忘记未成年人模式的监护人密码时，用面容 ID 确认是你本人，再设置新的密码。
         # 按住说话（语音输入）。录音只在按住时进行，直接发给用户自己配置的火山引擎。
         NSMicrophoneUsageDescription: 按住输入栏说话时录音，把语音转成文字。录音直接发送给你在「语音输入」里设置的火山引擎识别服务，App 不保存录音；松手后识别出的文字会随对话发送给你选择的模型服务商。你允许过的 Mini App 也能在页面里使用麦克风。
         # 本机能力「语音转写」。只转写已有的录音文件，不录音、不要麦克风权限。
@@ -307,6 +331,13 @@ targetTemplates:
             UTTypeConformsTo: [public.json, public.data]
             UTTypeTagSpecification:
               public.filename-extension: [fishpocket]
+          # A Mini App exported to a file (MiniAppArchive.swift); the international edition imports
+          # one from the Mini Apps page or the share sheet.
+          - UTTypeIdentifier: com.wsw.fishpocket.miniapp
+            UTTypeDescription: Fish Pocket Mini App
+            UTTypeConformsTo: [public.json, public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [fishapp]
         UTImportedTypeDeclarations:
           - UTTypeIdentifier: cc.kurocat.kurocat
             UTTypeDescription: KuroCat Skin
@@ -323,6 +354,10 @@ targetTemplates:
             CFBundleTypeRole: Viewer
             LSHandlerRank: Alternate
             LSItemContentTypes: [cc.kurocat.kurocat, cc.kurocat.kurokb]
+        # Required with document types (ITMS-90737). DeskPetLibrary reads an opened file through
+        # its security scope, so it can stay where it is; without UIFileSharingEnabled the app's
+        # own files still do not show in Files.
+        LSSupportsOpeningDocumentsInPlace: true
         # fishpocket://session/<id>, fishpocket://new and the rest (Shared/DshLink.swift); `dsh` only
         # for old links. An empty legacy scheme (a test build) registers nothing.
         CFBundleURLTypes:
@@ -332,6 +367,9 @@ targetTemplates:
         FishPocketAPIURL: $(FISH_POCKET_API_URL)
         # Who made the pictures the app draws, in their metadata (Views/AIMark.swift); empty names the app.
         FishPocketContentProducer: $(FISH_POCKET_CONTENT_PRODUCER)
+        # Usage statistics (Core/Telemetry.swift): where they go and this app's website there; either empty sends none.
+        FishPocketStatsURL: $(FISH_POCKET_STATS_URL)
+        FishPocketStatsWebsite: $(FISH_POCKET_STATS_WEBSITE)
         # Shared/WidgetSnapshot.swift reads the group from here.
         DshAppGroup: $(DSH_APP_GROUP)
         DshURLScheme: $(DSH_URL_SCHEME)
@@ -361,6 +399,10 @@ targetTemplates:
         # 本机能力「天气」和 Mini App 的 weather.*。没有它 WeatherKit 每次都拒绝
         # （App ID 上也要开 WeatherKit，Capabilities 和 App Services 两处）。
         com.apple.developer.weatherkit: true
+        # App Attest (Core/DeviceProof.swift): the Fish Pocket service counts text codes per device.
+        # Production in every build, debug ones too, so they prove themselves to the live service;
+        # the App ID needs App Attest on.
+        com.apple.developer.devicecheck.appattest-environment: production
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(DSH_BUNDLE_ID)
@@ -374,6 +416,11 @@ targetTemplates:
         # The service's code for the pictures' metadata (Views/AIMark.swift). Empty in source builds;
         # the release build sets it, as it does the API origin.
         FISH_POCKET_CONTENT_PRODUCER: ""
+        # The service's usage statistics (Core/Telemetry.swift): their https address, and this app's
+        # website there (a UUID; each edition has its own). Empty in source builds, which send no
+        # statistics; the release build sets them, like FISH_POCKET_API_URL.
+        FISH_POCKET_STATS_URL: ""
+        FISH_POCKET_STATS_WEBSITE: ""
         # Design tokens (docs/design/README.md §3) live in Assets.xcassets; the accent is the ink colour.
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         # The icons people can switch to in Settings (DshIOS/Views/AppIconPage.swift); drawn by docs/design/brand (make-icons.py and the make-*-icons.swift scripts).
@@ -396,6 +443,9 @@ targetTemplates:
     info:
       path: LiveActivity/Info.plist
       properties:
+        # Which edition, as the app's DshEdition: the call's lock screen shows the AI label in the
+        # mainland edition only.
+        DshEdition: $(DSH_EDITION)
         CFBundleDisplayName: $(DSH_DISPLAY_NAME)
         CFBundleDevelopmentRegion: en
         CFBundleShortVersionString: $(MARKETING_VERSION)
@@ -453,6 +503,8 @@ targetTemplates:
               NSExtensionActivationSupportsAttachmentsWithMaxCount: 20
         DshAppGroup: $(DSH_APP_GROUP)
         DshURLScheme: $(DSH_URL_SCHEME)
+        # Which edition: only the international one takes a Mini App file to import (ShareModel).
+        DshEdition: $(DSH_EDITION)
     entitlements:
       path: ShareExtension/DshShare.entitlements
       properties:

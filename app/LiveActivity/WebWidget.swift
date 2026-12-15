@@ -9,8 +9,8 @@ struct WebWidget: Widget {
             WebWidgetView()
                 .widgetURL(DshLink.web.url)
         }
-        .configurationDisplayName("网页版")
-        .description("点一下就打开网页版。")
+        .configurationDisplayName("DeepSeek 官方网页")
+        .description("点一下就打开 DeepSeek 官方网页。")
         .supportedFamilies([.systemSmall, .accessoryCircular])
     }
 }
@@ -37,7 +37,7 @@ private struct WebWidgetView: View {
                 AccessoryWidgetBackground()
                 Image(systemName: "globe").font(.system(size: 22, weight: .semibold))
             }
-            .accessibilityLabel(Text("网页版"))
+            .accessibilityLabel(Text("DeepSeek 官方网页"))
             .widgetAccentable()
             .containerBackground(for: .widget) { Color.clear }
         } else {
@@ -56,7 +56,7 @@ private struct WebWidgetView: View {
                     .widgetFill(WidgetPalette.ink, in: Circle(), content: WidgetPalette.onInk)
             }
             Spacer(minLength: 4)
-            Text("网页版").font(.title3.weight(.bold))
+            Text("DeepSeek 官方网页").font(.title3.weight(.bold)).lineLimit(2).minimumScaleFactor(0.7)
             Text(verbatim: "Fish Pocket").font(.footnote).foregroundStyle(WidgetPalette.secondary).lineLimit(1)
         }
         .foregroundStyle(WidgetPalette.ink)

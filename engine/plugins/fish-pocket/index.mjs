@@ -21,7 +21,9 @@
 // starts offering appears without an app release. The service decides which
 // models each edition of the app is offered. Each entry says how big the model
 // is, what it reads, which thinking levels it takes and how to shape its
-// requests (`compat`, pi-ai's OpenAI Chat Completions switches). The gateway is
+// requests (`compat`, pi-ai's OpenAI Chat Completions switches), and may carry
+// a `badge` (`{text, tone}`, as DeepSeek's own listing gives one) that the model
+// pickers show after its name; pi-ai's profile never sees it. The gateway is
 // not api.deepseek.com, so pi-ai cannot detect DeepSeek's dialect
 // (thinking.type, reasoning_content replay, max_tokens): an entry without
 // `compat` gets it here. Entries without a size (the image model) are not chat
@@ -42,19 +44,12 @@ import fs from 'node:fs';
 import path from 'node:path';
 import * as PiAi from '@deepseek-ai/dsh-llm-pi-ai';
 import { INPUT_HEADER, InputNotes, inputMarks } from './input-marks.mjs';
-import { ownKeyGuard } from './own-keys.mjs';
 
 export const name = 'fish-pocket';
 export const inject = ['llm'];
 
 export const ROUTE = 'fish-pocket';
 export const KEY_REF = 'FISH_POCKET_RUNTIME_KEY';
-/** FISH_POCKET_EDITION of the mainland edition (the app's DSH_EDITION). */
-export const MAINLAND_EDITION = 'cn';
-/** dsh-image-gen's settings namespace. */
-const IMAGE_SETTINGS = 'image-gen';
-/** Where the hashes of runtime keys the review accepted are kept (own-keys.mjs). */
-const REVIEW_FILE = 'own-key-review.json';
 export const CLIENT_BUNDLE_HEADER = 'x-client-bundle';
 
 /** How long a listing serves before the route reads it again. */
@@ -87,6 +82,10 @@ export const BUILT_IN_MODELS = [{
 }];
 
 const MODALITIES = new Set(['text', 'image']);
+/** The emphasis a badge may ask for, as DSH's catalog types it. */
+const BADGE_TONES = new Set(['neutral', 'info', 'success', 'warning']);
+const LANGUAGE_ID = /^[a-z]{2,8}(?:-[a-z0-9]{1,8})*$/u;
+const GRAPHEMES = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 /** pi-ai's thinking levels, the ones a listing may offer. */
 const LEVELS = new Set(['off', 'minimal', 'low', 'medium', 'high', 'xhigh', 'max']);
 
@@ -107,8 +106,8 @@ export function profile(origin = process.env.FISH_POCKET_API_URL, models = BUILT
     api: 'openai-completions',
     baseURL: apiBase(origin),
     ...(Object.keys(headers).length > 0 ? { headers } : {}),
-    // Each model carries its own dialect (`compat`).
-    models: structuredClone(models),
+    // Each model carries its own dialect (`compat`); its badge is the catalog's, not pi-ai's.
+    models: models.map(({ badge, ...model }) => structuredClone(model)),
   };
 }
 
@@ -130,6 +129,31 @@ function effortsOf(value) {
   const usable = entries.length > 0 && entries.every(([level, word]) => LEVELS.has(level)
     && (word === null || (typeof word === 'string' && word !== '')));
   return usable ? { ...value } : undefined;
+}
+
+/** One short label on one line: trimmed, 1 to 12 characters, no control characters. */
+function badgeText(value) {
+  if (typeof value !== 'string') return undefined;
+  const text = value.trim();
+  const length = Array.from(GRAPHEMES.segment(text)).length;
+  return length > 0 && length <= 12 && !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(value) ? text : undefined;
+}
+
+/**
+ * A listing's `badge`: `{text, tone}`, the text a literal or `{en, zh, …}` keyed by
+ * lowercase language ids with English among them. `undefined` when there is none
+ * or it is unusable (the model is listed without it).
+ */
+export function badgeOf(value) {
+  if (!isObject(value)) return undefined;
+  let text = badgeText(value.text);
+  if (text === undefined && isObject(value.text)) {
+    const entries = Object.entries(value.text).map(([language, variant]) => [language, badgeText(variant)]);
+    const usable = entries.every(([language, variant]) => LANGUAGE_ID.test(language) && variant !== undefined);
+    text = usable && entries.some(([language]) => language === 'en') ? Object.fromEntries(entries) : undefined;
+  }
+  if (text === undefined) return undefined;
+  return { text, tone: BADGE_TONES.has(value.tone) ? value.tone : 'neutral' };
 }
 
 /** pi-ai's config for `models`; throws when its schema refuses the profile. */
@@ -173,6 +197,8 @@ export function modelsFromListing(body) {
     };
     // A switch this build does not know, or a value pi-ai refuses, leaves this model out, not the listing.
     if (!accepted(model)) continue;
+    const badge = badgeOf(entry.badge);
+    if (badge) model.badge = badge;
     seen.add(id);
     models.push(model);
   }
@@ -297,9 +323,13 @@ export function apply(ctx) {
   const wrap = (adapter) => new Proxy(adapter, {
     get(target, property) {
       if (property === 'listModels') {
-        return (provider) => {
+        return async (provider) => {
           void readListing();
-          return target.listModels(provider);
+          const listed = await target.listModels(provider);
+          return listed.map((info) => {
+            const badge = models.find((entry) => entry.id === info.id)?.badge;
+            return badge ? { ...info, badge: structuredClone(badge) } : info;
+          });
         };
       }
       if (property === 'prepareCall') {
@@ -320,24 +350,6 @@ export function apply(ctx) {
   });
 
   PiAi.apply(routeOnly(ctx, wrap, headers), { providers: { get: () => providers } });
-
-  // The mainland edition's own-key lines need a signed-in account and go through
-  // the service's review first (own-keys.mjs). Builds without the service have
-  // no account to sign in with, and other editions are not held to it.
-  if (process.env.FISH_POCKET_EDITION === MAINLAND_EDITION && origin) {
-    const guard = ownKeyGuard({
-      origin,
-      bundle,
-      notes,
-      keyOf: async () => (await ctx.get('credentials')?.resolve(KEY_REF))?.value,
-      attachments: { readImageRequest: (...args) => ctx.get('attachments').readImageRequest(...args) },
-      imageSettings: () => ctx.get('settings')?.describe({ redactSecrets: true }).find((entry) => entry.ns === IMAGE_SETTINGS)?.value,
-      keptFile: process.env.DSH_IOS_DATA ? path.join(process.env.DSH_IOS_DATA, REVIEW_FILE) : undefined,
-      logger: ctx.logger,
-    });
-    ctx.on('llm/stream', (options, next) => guard.stream(options, next));
-    ctx.on('tools/execute', (exec, next) => guard.tool(exec, next));
-  }
 }
 
 /** `stream`, each step of it run with `store` in `storage` (nothing when there is none). */

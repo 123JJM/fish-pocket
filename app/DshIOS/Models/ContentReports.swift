@@ -149,7 +149,8 @@ final class ContentReports {
         if let model = subject.model, !model.isEmpty { body["model"] = .string(model) }
         let note = description.trimmingCharacters(in: .whitespacesAndNewlines)
         if !note.isEmpty { body["description"] = .string(note) }
-        let reply = try await app.fishPocket.sendAsUser("POST", "v1/content-reports", body: .object(body))
+        // Signed in only: a report goes in with the account.
+        let reply = try await app.fishPocket.sendSignedIn("POST", "v1/content-reports", body: .object(body))
         let excerpt = text.isEmpty ? subject.kind.title : String(text.replacingOccurrences(of: "\n", with: " ").prefix(80))
         guard let receipt = Receipt(reply, excerpt: excerpt) else {
             throw FishPocketError(status: 0, code: "invalid_reply", message: String(localized: "提交失败，请稍后再试。"))

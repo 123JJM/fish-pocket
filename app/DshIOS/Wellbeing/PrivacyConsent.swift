@@ -42,10 +42,19 @@ final class PrivacyConsent {
         UserDefaults.standard.set(Self.revision, forKey: Self.key)
         needed = false
     }
+
+    /// 撤回同意 (`PersonalInfoPage`): the page comes back at once and on every launch until agreed
+    /// to again. The engine already running is not stopped (it cannot start twice in one process),
+    /// so agreeing again picks up where it was.
+    func withdraw() {
+        UserDefaults.standard.removeObject(forKey: Self.key)
+        needed = true
+    }
 }
 
 /// The page the mainland edition opens on until the agreements are agreed to (`PrivacyConsent`):
-/// what they say in short, links to both, the user's age when it is not known yet, and 同意并继续.
+/// the few points to know before agreeing (the details, how long anything is kept, are the
+/// agreements' own), links to both, the user's age when it is not known yet, and 同意并继续.
 /// Choosing 「未满 18 周岁」 asks, if they like, for someone to call in an emergency, and goes on to
 /// minor mode for a guardian to set up, as the Bots' notice did before.
 struct PrivacyConsentView: View {
@@ -137,14 +146,10 @@ struct PrivacyConsentView: View {
             .frame(maxWidth: .infinity)
             .padding(.top, 48)
             VStack(spacing: 12) {
-                NoticePoint(symbol: "iphone", title: "对话和文件留在这台设备上",
-                            detail: "会话、工作区文件、设置和模型服务的凭证只保存在你的设备上。App 里没有广告，也没有第三方统计和追踪。")
+                NoticePoint(symbol: "iphone", title: "对话和文件保存在这台设备上",
+                            detail: "会话、工作区文件和设置都存在本机；日历、照片、位置等，只在你授权后读取。")
                 NoticePoint(symbol: "arrow.up.message", title: "发给你选的模型服务",
-                            detail: "你发出的消息和附件，以及智能体为回答你读取的文件和本机数据，会发给你选择的模型服务处理。")
-                NoticePoint(symbol: "person.crop.circle", title: "Fish Pocket 账号是可选的",
-                            detail: "登录后，对话、语音和生图的内容经 Fish Pocket 服务器交给模型服务方处理。按法律要求，服务器保存你发出的消息文字、生图提示词和访问日志 6 个月。")
-                NoticePoint(symbol: "lock.shield", title: "本机数据由你授权",
-                            detail: "日历、照片、位置等，只在你授权后、智能体用到时读取，不另存一份。")
+                            detail: "你发出的消息和附件，以及智能体为回答你读取的文件和本机数据，会发给你选择的模型服务处理；用 Fish Pocket 账号时经 Fish Pocket 服务器转交。")
                 NoticePoint(symbol: "sparkles", title: "内容由 AI 生成",
                             detail: "回复、图片和语音都由人工智能生成，可能出错，请自己判断。")
             }
@@ -280,7 +285,7 @@ struct EmergencyContactFields: View {
                     .frame(height: 48)
             }
             .background(Palette.background, in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-            Text("只保存在这台手机上。遇到危险时，可以在聊天里一键拨打。")
+            Text("出现安全风险时方便联系：在聊天里说到想伤害自己或被骗时，可以一键拨打。只保存在这台手机上，可以不填。")
                 .font(.footnote)
                 .foregroundStyle(Palette.secondary)
         }

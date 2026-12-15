@@ -205,36 +205,36 @@
         }
       }
     },
-    "打开 ${applicationName} 网页版" : {
+    "在 ${applicationName} 里打开 DeepSeek 官方网页" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Open ${applicationName} Web UI"
+            "value" : "Open DeepSeek Official Web UI in ${applicationName}"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Abrir ${applicationName} en la web"
+            "value" : "Abrir la web oficial de DeepSeek en ${applicationName}"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "${applicationName} の Web 版を開く"
+            "value" : "${applicationName} の DeepSeek 公式 Web を開く"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "${applicationName} 웹 버전 열기"
+            "value" : "${applicationName} DeepSeek 공식 웹 열기"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "開啟 ${applicationName} 網頁版"
+            "value" : "在 ${applicationName} 裡開啟 DeepSeek 官方網頁"
           }
         }
       }
@@ -341,36 +341,36 @@
         }
       }
     },
-    "用 ${applicationName} 打开网页版" : {
+    "用 ${applicationName} 打开 DeepSeek 官方网页" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Open the Web UI with ${applicationName}"
+            "value" : "Open the DeepSeek Official Web UI with ${applicationName}"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Abrir la versión web con ${applicationName}"
+            "value" : "Abrir la web oficial de DeepSeek con ${applicationName}"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "${applicationName} で Web 版を開く"
+            "value" : "${applicationName} で DeepSeek 公式 Web を開く"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "${applicationName}에서 웹 버전 열기"
+            "value" : "${applicationName}에서 DeepSeek 공식 웹 열기"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "用 ${applicationName} 開啟網頁版"
+            "value" : "用 ${applicationName} 開啟 DeepSeek 官方網頁"
           }
         }
       }

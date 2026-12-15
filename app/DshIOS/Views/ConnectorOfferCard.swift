@@ -30,7 +30,7 @@ struct ConnectorOfferCard: View {
     @ViewBuilder
     private func content(row: JSON?, name: String) -> some View {
         let state = row?["state"].string ?? "off"
-        let tile = ConnectorIcon(id: id, name: name, size: 36)
+        let tile = ConnectorIcon(row: row ?? .object(["id": .string(id), "name": .string(name)]), size: 36)
         // What the agent wants it for, or else what the service is.
         let purpose = card["purpose"].string ?? ""
         let detail = Text(verbatim: purpose.isEmpty ? row.map(ConnectorBrand.about) ?? "" : purpose)

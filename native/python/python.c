@@ -13,11 +13,15 @@
 //
 // libpython and its extension modules depend on DshRoot instead of libSystem,
 // so they see the engine's filesystem view, as Node does. The main interpreter
-// only hosts the others: it is created on first use and never runs code.
+// is created on first use, on a thread of its own, and hosts the others.
+//
+// Some packages the app bundles (numpy, pandas, lxml, Pillow) cannot load in
+// such a subinterpreter: a process asked to run shared runs in the main
+// interpreter instead, one at a time (see "the shared interpreter" below).
 //
 // Registered as the linked binding `dsh_python`:
 //   configure({ boot, stdlib, executable, prefix, cafile })
-//   spawn({ argv, executable, cwd, env: ["K=V"…] }, onExit(code, signal))
+//   spawn({ argv, executable, cwd, env: ["K=V"…], shared }, onExit(code, signal))
 //     -> { pid, stdin, stdout, stderr }  (the engine's ends of the pipes)
 //   kill(pid, signal) -> whether the process was still running
 #include <Python/Python.h>
@@ -82,6 +86,8 @@ typedef struct Process {
   // The engine's teardown hook holds a reference until it runs or the exit callback removes it.
   bool hooked;
   bool fromEngine;  // the engine started it, so no Python parent reaps it
+  bool shared;      // runs in the shared interpreter
+  struct Process *queued;  // the next one waiting for the shared interpreter
 
   struct Process *next;
 } Process;
@@ -145,11 +151,12 @@ static void report(int fd, const char *message) {
 
 // ---- the interpreters --------------------------------------------------------
 
-static pthread_once_t initialized = PTHREAD_ONCE_INIT;
 static PyInterpreterState *mainInterpreter;
+static PyThreadState *mainState;  // the main interpreter's, on the shared thread (see below)
 static char initError[512];
 
 static PyObject *initDshModule(void);
+static bool awaitPython(void);
 
 static bool setString(PyConfig *config, wchar_t **field, const char *value, PyStatus *status) {
   *status = PyConfig_SetBytesString(config, field, value);
@@ -213,8 +220,8 @@ static void initialize(void) {
     return;
   }
   mainInterpreter = PyInterpreterState_Main();
-  // The main interpreter only hosts: release its GIL for good.
-  PyEval_SaveThread();
+  // Until a shared process runs, the main interpreter only hosts: its GIL is free.
+  mainState = PyEval_SaveThread();
 }
 
 /** A Python str from UTF-8 (bytes that are not become surrogates, as file names do). */
@@ -237,8 +244,40 @@ static int setItem(PyObject *dict, const char *key, PyObject *value) {
   return result;
 }
 
-/** Run boot.py's main(spec) in the current (new) interpreter: the exit code. */
-static int boot(Process *process) {
+/**
+ * boot.py as the module `_dsh_boot` of the current interpreter: loaded the
+ * first time, then the same module, so the shared interpreter keeps what boot.py
+ * set up for the programs before. A new reference; NULL with an exception set.
+ */
+static PyObject *bootModule(void) {
+  PyObject *modules = PyImport_GetModuleDict();
+  PyObject *module = PyDict_GetItemString(modules, "_dsh_boot");
+  if (module != NULL) return Py_NewRef(module);
+  module = PyModule_New("_dsh_boot");
+  if (module == NULL) return NULL;
+  PyObject *globals = PyModule_GetDict(module);
+  PyObject *compiled = NULL, *result = NULL;
+  if (PyDict_SetItemString(globals, "__builtins__", PyEval_GetBuiltins()) == 0 &&
+      setItem(globals, "__file__", text(settings.bootPath)) == 0 &&
+      (compiled = Py_CompileString(settings.bootSource, settings.bootPath, Py_file_input)) != NULL &&
+      (result = PyEval_EvalCode(compiled, globals, globals)) != NULL &&
+      PyDict_SetItemString(modules, "_dsh_boot", module) == 0) {
+    Py_DECREF(result);
+    Py_DECREF(compiled);
+    return module;
+  }
+  Py_XDECREF(result);
+  Py_XDECREF(compiled);
+  Py_DECREF(module);
+  return NULL;
+}
+
+/**
+ * Run boot.py's main(spec) in the current interpreter: the exit code. In the
+ * shared interpreter boot.py also says whether the program left threads
+ * running (`abandoned`); elsewhere python.c sees to them.
+ */
+static int boot(Process *process, bool *abandoned) {
   PyObject *spec = PyDict_New();
   if (spec == NULL || setItem(spec, "argv", stringList(process->argv)) != 0 ||
       setItem(spec, "env", stringList(process->env)) != 0 || setItem(spec, "cwd", text(process->cwd)) != 0 ||
@@ -248,6 +287,7 @@ static int boot(Process *process) {
       setItem(spec, "cafile", text(settings.cafile ? settings.cafile : "")) != 0 ||
       setItem(spec, "pid", PyLong_FromLong(process->pid)) != 0 ||
       setItem(spec, "ppid", PyLong_FromLong(process->parent)) != 0 ||
+      setItem(spec, "shared", PyBool_FromLong(process->shared)) != 0 ||
       setItem(spec, "fds", Py_BuildValue("(iii)", process->fds[0], process->fds[1], process->fds[2])) != 0) {
     Py_XDECREF(spec);
     PyErr_Clear();
@@ -255,19 +295,17 @@ static int boot(Process *process) {
     return 1;
   }
   int code = 1;
-  PyObject *globals = PyDict_New();
-  PyObject *compiled = NULL, *result = NULL, *main = NULL;
-  if (globals != NULL && PyDict_SetItemString(globals, "__builtins__", PyEval_GetBuiltins()) == 0 &&
-      setItem(globals, "__name__", text("_dsh_boot")) == 0 &&
-      (compiled = Py_CompileString(settings.bootSource, settings.bootPath, Py_file_input)) != NULL &&
-      (result = PyEval_EvalCode(compiled, globals, globals)) != NULL &&
-      (main = PyDict_GetItemString(globals, "main")) != NULL) {
+  PyObject *module = bootModule();
+  PyObject *main = module != NULL ? PyObject_GetAttrString(module, "main") : NULL;
+  if (main != NULL) {
     PyObject *returned = PyObject_CallOneArg(main, spec);
     if (returned != NULL) {
       code = (int)PyLong_AsLong(returned);
       if (code == -1 && PyErr_Occurred()) code = 1;
       Py_DECREF(returned);
     }
+    PyObject *left = abandoned != NULL ? PyDict_GetItemString(spec, "abandoned") : NULL;
+    if (left != NULL) *abandoned = PyObject_IsTrue(left) == 1;
   }
   if (PyErr_Occurred()) {
     // boot.py reports what the program raises; this is boot.py itself failing.
@@ -279,9 +317,8 @@ static int boot(Process *process) {
     Py_XDECREF(description);
     Py_XDECREF(error);
   }
-  Py_XDECREF(result);
-  Py_XDECREF(compiled);
-  Py_XDECREF(globals);
+  Py_XDECREF(main);
+  Py_XDECREF(module);
   Py_DECREF(spec);
   return code;
 }
@@ -303,8 +340,7 @@ static int otherThreads(PyThreadState *self, bool stop) {
  * do not within half a second keep the interpreter (and only that) alive.
  */
 static int runInterpreter(Process *process, bool *abandoned) {
-  pthread_once(&initialized, initialize);
-  if (mainInterpreter == NULL) {
+  if (!awaitPython()) {
     report(process->fds[2], initError);
     return 1;
   }
@@ -336,7 +372,7 @@ static int runInterpreter(Process *process, bool *abandoned) {
   pthread_mutex_unlock(&process->lock);
 
   // Killed before it could run: it never starts.
-  int code = killedEarly != SIGNAL_NONE ? 128 + killedEarly : boot(process);
+  int code = killedEarly != SIGNAL_NONE ? 128 + killedEarly : boot(process, NULL);
 
   for (int round = 0; round < 10 && otherThreads(state, round % 5 == 0) > 0; round++) {
     Py_BEGIN_ALLOW_THREADS
@@ -410,12 +446,11 @@ static void callExit(napi_env env, napi_value callback, void *context, void *dat
   release(process);
 }
 
-static void *runProcess(void *value) {
-  Process *process = value;
-  if (dsh_root_enter(process->cwd) != 0) dsh_root_enter("/");
-  bool abandoned = false;
-  int code = runInterpreter(process, &abandoned);
-  dsh_root_leave();
+/**
+ * The process has ended with `code`: its pipes close, its exit goes to the
+ * engine, and the reference of the thread that ran it goes.
+ */
+static void finish(Process *process, int code, bool abandoned) {
   // Closing the pipes is what the engine sees as end of output. Threads that
   // outlived the process may still hold these numbers: point them at
   // /dev/null instead, so the numbers never reach a file opened later.
@@ -447,7 +482,187 @@ static void *runProcess(void *value) {
     if (!delivered) release(process);
   }
   release(process);  // the thread's reference
+}
+
+static void *runProcess(void *value) {
+  Process *process = value;
+  if (dsh_root_enter(process->cwd) != 0) dsh_root_enter("/");
+  bool abandoned = false;
+  int code = runInterpreter(process, &abandoned);
+  dsh_root_leave();
+  finish(process, code, abandoned);
   return NULL;
+}
+
+// ---- the shared interpreter --------------------------------------------------
+//
+// numpy, pandas, lxml and Pillow do not support a subinterpreter with its own
+// GIL, and numpy and lxml load in only one interpreter per app: they keep their
+// state in C globals. CPython also runs every extension module's init function
+// in the main interpreter (Python/import.c), so pandas' single-phase modules
+// would load numpy there a second time from any other interpreter. A process
+// that uses them therefore runs in the main interpreter itself, one at a time,
+// on the thread that initialised Python and lives as long as the app (so it is
+// the main interpreter's main thread). What it imported stays imported, so the
+// next program starts without loading numpy again; boot.py puts back what a
+// program changed in sys, forgets the modules it imported from outside the
+// app, and waits for or stops the threads it started.
+//
+// The other processes keep running beside it with their own GILs; creating one,
+// and its imports of extension modules, take the main GIL for a moment. Which
+// processes run shared is the caller's choice (engine/runtime/python/index.mjs,
+// boot.py), except that a shared process's own Python children never wait for
+// it: they run on their own thread, as other processes do.
+
+static struct {
+  pthread_mutex_t lock;
+  pthread_cond_t changed;
+  Process *first, *last;  // waiting to run, in order
+  int running;            // the pid of the process running in it, or 0
+  bool started;           // the thread is there
+  bool ready;             // Python is initialised (or failed to be: mainInterpreter is NULL)
+} shared = {PTHREAD_MUTEX_INITIALIZER, PTHREAD_COND_INITIALIZER, NULL, NULL, 0, false, false};
+
+static void *sharedThread(void *unused);
+
+/** Start the shared thread if it is not there: 0, or an errno. Called with shared.lock held. */
+static int startShared(void) {
+  if (shared.started) return 0;
+  pthread_attr_t attributes;
+  pthread_attr_init(&attributes);
+  pthread_attr_setstacksize(&attributes, 16 * 1024 * 1024);
+  pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED);
+  pthread_t thread;
+  int failure = pthread_create(&thread, &attributes, sharedThread, NULL);
+  pthread_attr_destroy(&attributes);
+  if (failure == 0) shared.started = true;
+  return failure;
+}
+
+/** Python initialised, on the shared thread (started for it if need be): whether it worked. */
+static bool awaitPython(void) {
+  pthread_mutex_lock(&shared.lock);
+  int failure = startShared();
+  if (failure != 0) snprintf(initError, sizeof initError, "cannot start Python's thread: %s", strerror(failure));
+  while (failure == 0 && !shared.ready) pthread_cond_wait(&shared.changed, &shared.lock);
+  pthread_mutex_unlock(&shared.lock);
+  return failure == 0 && mainInterpreter != NULL;
+}
+
+/** Run one process in the main interpreter, whose GIL is free: the exit code. */
+static int runInShared(Process *process, bool *abandoned) {
+  PyEval_RestoreThread(mainState);
+  pthread_mutex_lock(&process->lock);
+  process->interpreter = mainInterpreter;
+  process->mainThread = PyThread_get_thread_ident();
+  process->running = true;
+  int killedEarly = process->killedWith;
+  pthread_mutex_unlock(&process->lock);
+
+  int code = killedEarly != SIGNAL_NONE ? 128 + killedEarly : boot(process, abandoned);
+
+  PyEval_SaveThread();
+  pthread_mutex_lock(&process->lock);
+  process->running = false;
+  while (process->deliveries > 0) pthread_cond_wait(&process->changed, &process->lock);
+  process->interpreter = NULL;
+  pthread_mutex_unlock(&process->lock);
+  PyEval_RestoreThread(mainState);
+  // An interrupt meant for this program that it did not get to raise must not reach the next one.
+  PyThreadState_SetAsyncExc(PyThread_get_thread_ident(), NULL);
+  PyErr_Clear();
+  PyEval_SaveThread();
+  return code;
+}
+
+/** The shared thread: initialise Python, then run what is queued in the main interpreter, forever. */
+static void *sharedThread(void *unused) {
+  (void)unused;
+  initialize();
+  pthread_mutex_lock(&shared.lock);
+  shared.ready = true;
+  pthread_cond_broadcast(&shared.changed);
+  pthread_mutex_unlock(&shared.lock);
+  for (;;) {
+    pthread_mutex_lock(&shared.lock);
+    while (shared.first == NULL) pthread_cond_wait(&shared.changed, &shared.lock);
+    Process *process = shared.first;
+    shared.first = process->queued;
+    if (shared.first == NULL) shared.last = NULL;
+    shared.running = process->pid;
+    pthread_mutex_unlock(&shared.lock);
+
+    if (dsh_root_enter(process->cwd) != 0) dsh_root_enter("/");
+    bool abandoned = false;
+    int code = 1;
+    if (mainInterpreter != NULL) {
+      code = runInShared(process, &abandoned);
+    } else {
+      report(process->fds[2], initError);
+    }
+    dsh_root_leave();
+
+    pthread_mutex_lock(&shared.lock);
+    shared.running = 0;
+    pthread_mutex_unlock(&shared.lock);
+    finish(process, code, abandoned);
+  }
+  return NULL;
+}
+
+/** Whether `pid` is the process running shared or one of its descendants. */
+static bool underShared(int pid) {
+  pthread_mutex_lock(&shared.lock);
+  int running = shared.running;
+  pthread_mutex_unlock(&shared.lock);
+  if (running == 0) return false;
+  pthread_mutex_lock(&tableLock);
+  bool found = false;
+  for (int depth = 0; pid != 0 && depth < 64 && !found; depth++) {
+    if (pid == running) {
+      found = true;
+      break;
+    }
+    Process *p = table;
+    while (p != NULL && p->pid != pid) p = p->next;
+    pid = p != NULL ? p->parent : 0;
+  }
+  pthread_mutex_unlock(&tableLock);
+  return found;
+}
+
+/** Queue a process for the shared interpreter, starting its thread the first time: 0, or an errno. */
+static int queueShared(Process *process) {
+  pthread_mutex_lock(&shared.lock);
+  int failure = startShared();
+  if (failure != 0) {
+    pthread_mutex_unlock(&shared.lock);
+    return failure;
+  }
+  process->queued = NULL;
+  if (shared.last != NULL) shared.last->queued = process;
+  else shared.first = process;
+  shared.last = process;
+  pthread_cond_broadcast(&shared.changed);
+  pthread_mutex_unlock(&shared.lock);
+  return 0;
+}
+
+/** Take a process out of the shared queue before it ran: whether it was waiting there. */
+static bool unqueueShared(Process *process) {
+  pthread_mutex_lock(&shared.lock);
+  bool found = false;
+  Process *previous = NULL;
+  for (Process *p = shared.first; p != NULL; previous = p, p = p->queued) {
+    if (p != process) continue;
+    if (previous != NULL) previous->queued = p->queued;
+    else shared.first = p->queued;
+    if (shared.last == p) shared.last = previous;
+    found = true;
+    break;
+  }
+  pthread_mutex_unlock(&shared.lock);
+  return found;
 }
 
 static char **copyStrings(char **strings, int count) {
@@ -466,7 +681,7 @@ static char **copyStrings(char **strings, int count) {
  * started; the table holds one reference until it is reaped. NULL with errno.
  */
 static Process *start(int argc, char **argv, int envc, char **env, const char *cwd, const char *executable, int parent,
-                      const int fds[3], napi_threadsafe_function onExit) {
+                      const int fds[3], napi_threadsafe_function onExit, bool runShared) {
   Process *process = calloc(1, sizeof *process);
   if (process == NULL) return NULL;
   pthread_mutex_init(&process->lock, NULL);
@@ -487,11 +702,25 @@ static Process *start(int argc, char **argv, int envc, char **env, const char *c
     errno = ENOMEM;
     return NULL;
   }
+  // A shared process's children run beside it: waiting for it, they would never run.
+  process->shared = runShared && !underShared(parent);
   pthread_mutex_lock(&tableLock);
   process->pid = nextPid++;
   process->next = table;
   table = process;
   pthread_mutex_unlock(&tableLock);
+
+  if (process->shared) {
+    int failure = queueShared(process);
+    if (failure != 0) {
+      unlist(process);
+      process->references = 1;
+      release(process);
+      errno = failure;
+      return NULL;
+    }
+    return process;
+  }
 
   pthread_attr_t attributes;
   pthread_attr_init(&attributes);
@@ -551,6 +780,16 @@ static bool signalProcess(Process *process, int signal) {
   if (running && signal != SIGINT && signal != 0) process->killedWith = signal;
   pthread_mutex_unlock(&process->lock);
   if (!running || signal == 0) return running;
+  // Still waiting for the shared interpreter: it ends without having run.
+  if (process->shared && unqueueShared(process)) {
+    if (signal == SIGINT) {
+      pthread_mutex_lock(&process->lock);
+      process->killedWith = SIGINT;
+      pthread_mutex_unlock(&process->lock);
+    }
+    finish(process, 128 + signal, false);
+    return true;
+  }
   Delivery *delivery = malloc(sizeof *delivery);
   if (delivery == NULL) return running;
   *delivery = (Delivery){process, signal};
@@ -602,12 +841,16 @@ static char **pyStrings(PyObject *sequence, int *count) {
   return strings;
 }
 
-/** _dsh.spawn(argv, executable, cwd, env, stdin, stdout, stderr) -> pid; the descriptors are duplicated. */
+/**
+ * _dsh.spawn(argv, executable, cwd, env, stdin, stdout, stderr, shared=False) -> pid;
+ * the descriptors are duplicated.
+ */
 static PyObject *dshSpawn(PyObject *module, PyObject *args) {
   PyObject *argvList, *envList, *executableBytes = NULL, *cwdBytes = NULL;
   int given[3];
-  if (!PyArg_ParseTuple(args, "OO&O&Oiii", &argvList, PyUnicode_FSConverter, &executableBytes, PyUnicode_FSConverter, &cwdBytes,
-                        &envList, &given[0], &given[1], &given[2])) {
+  int runShared = 0;
+  if (!PyArg_ParseTuple(args, "OO&O&Oiii|p", &argvList, PyUnicode_FSConverter, &executableBytes, PyUnicode_FSConverter, &cwdBytes,
+                        &envList, &given[0], &given[1], &given[2], &runShared)) {
     Py_XDECREF(executableBytes);
     Py_XDECREF(cwdBytes);
     return NULL;
@@ -622,7 +865,8 @@ static PyObject *dshSpawn(PyObject *module, PyObject *args) {
     for (int i = 0; ok && i < 3; i++) ok = (fds[i] = fcntl(given[i], F_DUPFD_CLOEXEC, 3)) >= 0;
     Process *process = NULL;
     if (ok) {
-      process = start(argc, argv, envc, env, PyBytes_AS_STRING(cwdBytes), PyBytes_AS_STRING(executableBytes), currentPid(), fds, NULL);
+      process = start(argc, argv, envc, env, PyBytes_AS_STRING(cwdBytes), PyBytes_AS_STRING(executableBytes), currentPid(), fds, NULL,
+                      runShared != 0);
     }
     if (process == NULL) {
       int failure = errno;
@@ -724,7 +968,7 @@ static PyObject *dshReal(PyObject *module, PyObject *args) {
 }
 
 static PyMethodDef dshMethods[] = {
-    {"spawn", dshSpawn, METH_VARARGS, "Start a Python process: (argv, executable, cwd, env, stdin, stdout, stderr) -> pid."},
+    {"spawn", dshSpawn, METH_VARARGS, "Start a Python process: (argv, executable, cwd, env, stdin, stdout, stderr, shared=False) -> pid."},
     {"wait", dshWait, METH_VARARGS, "Wait for a process started by spawn: (pid, timeout=None) -> returncode or None."},
     {"kill", dshKill, METH_VARARGS, "Signal a process started by spawn: (pid, signal) -> whether it was running."},
     {"real", dshReal, METH_VARARGS, "The real path of an engine path."},
@@ -869,6 +1113,9 @@ static napi_value spawnProcess(napi_env env, napi_callback_info info) {
   char **environment = stringArray(env, argv[0], "env", &envc);
   char *cwd = property(env, argv[0], "cwd");
   char *executable = property(env, argv[0], "executable");
+  bool runShared = false;
+  napi_value sharedValue;
+  if (napi_get_named_property(env, argv[0], "shared", &sharedValue) == napi_ok) napi_get_value_bool(env, sharedValue, &runShared);
   napi_value result = NULL;
   int in[2] = {-1, -1}, out[2] = {-1, -1}, err[2] = {-1, -1};
   if (args == NULL || count == 0 || environment == NULL || cwd == NULL || executable == NULL) {
@@ -887,7 +1134,7 @@ static napi_value spawnProcess(napi_env env, napi_callback_info info) {
     const int fds[3] = {in[0], out[1], err[1]};
     Process *process = NULL;
     if (napi_create_threadsafe_function(env, argv[1], NULL, name, 0, 1, NULL, NULL, NULL, callExit, &onExit) == napi_ok) {
-      process = start(count, args, envc, environment, cwd, executable, 0, fds, onExit);
+      process = start(count, args, envc, environment, cwd, executable, 0, fds, onExit, runShared);
     }
     if (process == NULL) {
       if (onExit != NULL) napi_release_threadsafe_function(onExit, napi_tsfn_abort);

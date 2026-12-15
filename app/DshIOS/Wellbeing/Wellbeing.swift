@@ -1,5 +1,6 @@
 import CryptoKit
 import Foundation
+import LocalAuthentication
 import Observation
 import SwiftUI
 import UIKit
@@ -18,7 +19,8 @@ import UIKit.UIGestureRecognizerSubclass
 ///   Fifteen minutes without either is a rest and starts it again; every two hours brings a
 ///   reminder.
 /// - App time, per day: the same use, added up. It is what minor mode limits: once the day's time
-///   is used up, conversations, Bots, Mini Apps and calls all close until the next day.
+///   is used up, conversations, Bots, Mini Apps and calls all close until the next day. Minor mode
+///   closes them the same way from 22:00 to 6:00, unless the guardian opened the nights.
 /// - Bot time, per day: someone using a Bot's chat or a group on screen, or on a voice call. It
 ///   brings the word about long days and late nights.
 ///
@@ -48,18 +50,34 @@ final class Wellbeing {
         var dialable: String { phone.filter { $0.isNumber || $0 == "+" } }
     }
 
-    /// Minor mode, as the guardian set it up.
+    /// Minor mode, as the guardian set it up. Kept in the Keychain as well (`Kept`), so deleting the
+    /// app and installing it again does not turn it off.
     struct Minor: Codable, Equatable {
         var salt: String
         var passcode: String
         /// Under 14, with the guardian's consent given at setup.
         var under14: Bool
-        /// Bot time a day, in minutes.
+        /// App time a day, in minutes.
         var limit: Int
         /// Bots the guardian blocked; a group with one of them is closed too.
         var blocked: [String] = []
-        /// A forgotten passcode: from this moment the page opens without it.
-        var resetAt: Date?
+        /// The guardian lets the app be used at night too (22:00 to 6:00); closed then by default.
+        var nightAllowed: Bool?
+        /// Chat app connections minor mode paused (`MinorChats`), turned back on when it ends.
+        var pausedChats: [String]?
+        /// The help card's appearances, for the guardian (`Alert`), oldest first.
+        var alerts: [Alert]?
+        /// When the guardian last looked at them.
+        var alertsSeen: Date?
+    }
+
+    /// The help card came up: when, in which Bot, group or conversation, and for what. Nothing of
+    /// what was said.
+    struct Alert: Codable, Equatable, Identifiable {
+        var time: Date
+        var kind: Help
+        var place: String
+        var id: Date { time }
     }
 
     struct Settings: Codable, Equatable {
@@ -88,6 +106,8 @@ final class Wellbeing {
         /// Minor mode's half-hour reminders given, by day.
         var minorReminders: [String: Int] = [:]
         var limitShown: String?
+        /// The night (by the day it began) minor mode's night reminder was given.
+        var nightLockShown: String?
     }
 
     enum Reminder: Equatable, Identifiable {
@@ -96,6 +116,7 @@ final class Wellbeing {
         case lateNight
         case minorTime(minutes: Int, left: Int)
         case minorLimit
+        case minorNight
 
         var id: String {
             switch self {
@@ -104,6 +125,7 @@ final class Wellbeing {
             case .lateNight: "late-night"
             case .minorTime(let minutes, _): "minor-\(minutes)"
             case .minorLimit: "minor-limit"
+            case .minorNight: "minor-night"
             }
         }
 
@@ -114,6 +136,7 @@ final class Wellbeing {
             case .lateNight: String(localized: "已经很晚了")
             case .minorTime(let minutes, _): String(localized: "今天已经用了 \(minutes) 分钟")
             case .minorLimit: String(localized: "今天的使用时间到了")
+            case .minorNight: String(localized: "到休息时间了")
             }
         }
 
@@ -124,6 +147,7 @@ final class Wellbeing {
             case .lateNight: String(localized: "Bot 的回复由 AI 生成，它不是真人。早点休息，明天再聊。")
             case .minorTime(_, let left): String(localized: "休息一下眼睛吧。今天还能用 \(left) 分钟。")
             case .minorLimit: String(localized: "对话、Bot、Mini Apps 和语音通话明天再用吧。")
+            case .minorNight: String(localized: "22:00 到第二天 6:00，对话、Bot、Mini Apps 和语音通话都不能用。早点睡吧。")
             }
         }
 
@@ -131,20 +155,20 @@ final class Wellbeing {
         /// limit over the half-hour marks.
         func outdates(_ other: Reminder) -> Bool {
             switch (self, other) {
-            case (.streak, .streak), (.minorTime, .minorTime), (.minorLimit, .minorTime): self != other
+            case (.streak, .streak), (.minorTime, .minorTime), (.minorLimit, .minorTime), (.minorNight, .minorTime): self != other
             default: false
             }
         }
     }
 
     /// What the help card offers: the lines for a crisis, or for a scam.
-    enum Help: String {
+    enum Help: String, Codable {
         case crisis, fraud
     }
 
     /// What keeps a conversation, a Bot's chat or a group closed.
     enum Gate: Equatable {
-        case notice, limit, blocked
+        case notice, limit, night, blocked
     }
 
     private(set) var settings: Settings
@@ -154,6 +178,11 @@ final class Wellbeing {
     private(set) var alertUp = false
     /// Minor mode's time for today is used up.
     private(set) var limitReached = false
+    /// Minor mode's night: 22:00 to 6:00, unless the guardian opened it.
+    private(set) var nightLocked = false
+    /// Until when what minor mode keeps behind the guardian's passcode (`GuardianLock`) stays open:
+    /// a while after the passcode was last entered, so a guardian helping out is not asked at every step.
+    private(set) var guardianOpenUntil: Date?
     /// The help card, by the conversation it is shown in.
     private(set) var help: [String: Help] = [:]
 
@@ -177,6 +206,8 @@ final class Wellbeing {
     private static let scale = 1.0
     #endif
     private static let tick: TimeInterval = 30
+    /// How long the guardian's passcode keeps what is behind it open.
+    private static let guardianWhile: TimeInterval = 10 * 60
     /// A longer gap between two marks means the app was not running: not counted.
     private static let tickCap: TimeInterval = 90
     private static let rest: TimeInterval = 15 * 60
@@ -191,8 +222,27 @@ final class Wellbeing {
 
     private init() {
         let stored = (try? Data(contentsOf: Self.file)).flatMap { try? JSONDecoder().decode(Stored.self, from: $0) }
-        settings = stored?.settings ?? Settings()
-        usage = stored?.usage ?? Usage()
+        var settings = stored?.settings ?? Settings()
+        #if DEBUG
+        // `-dshResetAge YES`: as on a device that was never asked, so the consent page asks the age
+        // again. The Keychain's copy goes too, or a fresh install would bring it back.
+        if UserDefaults.standard.bool(forKey: "dshResetAge") {
+            Kept.delete()
+            settings.adult = nil
+            settings.contact = nil
+            settings.minor = nil
+        }
+        #endif
+        // A fresh install: the age and minor mode come back from the Keychain, which outlives the app.
+        var usage = stored?.usage ?? Usage()
+        if Self.applies, stored == nil, let kept = Kept.read() {
+            settings.adult = kept.adult
+            settings.minor = kept.minor
+            // Minor mode's time of the last days too: deleting the app does not start the day afresh.
+            if let minutes = kept.minutes { usage.appDays = minutes.mapValues { Double($0) * 60 } }
+        }
+        self.settings = settings
+        self.usage = usage
         writeMinorSwitch()
         refreshLimit(now: .now)
         for name in [UITextView.textDidChangeNotification, UITextField.textDidChangeNotification] {
@@ -245,11 +295,23 @@ final class Wellbeing {
     /// group, and on the call screen. Looked at here, on the phone; nothing is sent anywhere.
     func heard(_ text: String, in sessionId: String, app: AppModel) {
         guard Self.applies, let kind = Self.help(in: text) else { return }
-        let bot = app.botTeam.route(ofSession: sessionId) != nil
+        let route = app.botTeam.route(ofSession: sessionId)
         let call = CallCenter.shared.active && CallCenter.shared.call?.sessionId == sessionId
-        guard bot || call else { return }
+        guard route != nil || call else { return }
         // A crisis stays a crisis.
-        if help[sessionId] != .crisis { help[sessionId] = kind }
+        let was = help[sessionId]
+        guard was != .crisis, was != kind else { return }
+        help[sessionId] = kind
+        if minorOn { noteAlert(kind, place: Self.place(route, sessionId: sessionId, app: app)) }
+    }
+
+    /// The name the guardian sees for where the help card came up.
+    private static func place(_ route: BotRoute?, sessionId: String, app: AppModel) -> String {
+        switch route {
+        case .bot(let id): app.botTeam.bot(id)?.name ?? "Bot"
+        case .room(let id): app.botTeam.room(id)?.name ?? String(localized: "群聊")
+        case nil: app.title(of: sessionId)
+        }
     }
 
     func closeHelp(_ sessionId: String) { help[sessionId] = nil }
@@ -266,6 +328,7 @@ final class Wellbeing {
         if bot, noticeDue { return .notice }
         guard let minor = settings.minor else { return nil }
         if limitReached { return .limit }
+        if nightLocked { return .night }
         guard bot else { return nil }
         switch route {
         case .bot(let id): if minor.blocked.contains(id) { return .blocked }
@@ -280,6 +343,7 @@ final class Wellbeing {
     func callRefusal(botId: String?) -> String? {
         guard let minor = settings.minor, Self.applies else { return nil }
         if limitReached { return String(localized: "今天的使用时间到了，明天再打吧") }
+        if nightLocked { return String(localized: "现在是休息时间，早上 6 点以后再打吧") }
         if let botId, minor.blocked.contains(botId) { return String(localized: "这个 Bot 已被监护人屏蔽") }
         return nil
     }
@@ -309,8 +373,8 @@ final class Wellbeing {
         save()
     }
 
-    /// The user's age, asked before the app opens (or with the notice, when it was not); a minor
-    /// may name someone to call in an emergency.
+    /// The user's age, asked before the app opens (or with the notice, when it was not), and if they
+    /// like someone to call in an emergency.
     func setAge(adult: Bool, contact: Contact?) {
         settings.adult = adult
         if let contact { settings.contact = contact }
@@ -333,30 +397,83 @@ final class Wellbeing {
         settings.minor = Minor(salt: salt, passcode: Self.hash(passcode, salt: salt), under14: under14, limit: limit)
         settings.adult = false
         changedMinor()
+        MinorChats.shared.settle()
     }
 
+    /// Whether `passcode` is the guardian's; a right one also opens what is kept behind it for a while.
     func checks(_ passcode: String) -> Bool {
-        guard let minor = settings.minor else { return false }
-        return Self.hash(passcode, salt: minor.salt) == minor.passcode
+        guard let minor = settings.minor, Self.hash(passcode, salt: minor.salt) == minor.passcode else { return false }
+        guardianOpenUntil = Date().addingTimeInterval(Self.guardianWhile)
+        return true
     }
 
-    /// A forgotten passcode stops being asked for a week from now: long enough for a guardian to
-    /// notice, and the mode stays on meanwhile.
-    func requestReset() {
-        guard settings.minor?.resetAt == nil else { return }
-        settings.minor?.resetAt = Date().addingTimeInterval(7 * 24 * 60 * 60)
-        save()
-    }
+    /// What minor mode keeps behind the guardian's passcode is open: minor mode is off, or the
+    /// passcode was entered a moment ago.
+    var guardianOpen: Bool { !minorOn || (guardianOpenUntil.map { $0 > .now } ?? false) }
 
-    var resetDue: Bool { settings.minor?.resetAt.map { $0 <= .now } ?? false }
+    /// A forgotten passcode: whoever can unlock this device (Face ID, Touch ID or its passcode) may
+    /// set a new one. Nothing opens by itself after a while.
+    enum OwnerCheck { case passed, failed, unavailable }
+
+    func checkOwner() async -> OwnerCheck {
+        let context = LAContext()
+        var error: NSError?
+        guard context.canEvaluatePolicy(.deviceOwnerAuthentication, error: &error) else { return .unavailable }
+        do {
+            let passed = try await context.evaluatePolicy(.deviceOwnerAuthentication, localizedReason: String(localized: "验证后可以设置新的监护人密码"))
+            if passed { guardianOpenUntil = Date().addingTimeInterval(Self.guardianWhile) }
+            return passed ? .passed : .failed
+        } catch {
+            return .failed
+        }
+    }
 
     func changePasscode(_ passcode: String) {
         guard var minor = settings.minor else { return }
         minor.salt = UUID().uuidString
         minor.passcode = Self.hash(passcode, salt: minor.salt)
-        minor.resetAt = nil
         settings.minor = minor
         changedMinor()
+    }
+
+    func setNightAllowed(_ allowed: Bool) {
+        settings.minor?.nightAllowed = allowed ? true : nil
+        changedMinor()
+    }
+
+    /// Chat app connections minor mode paused, remembered to turn back on when it ends.
+    func notePausedChats(_ ids: [String]) {
+        guard var minor = settings.minor, !ids.isEmpty else { return }
+        minor.pausedChats = Array(Set((minor.pausedChats ?? []) + ids)).sorted()
+        settings.minor = minor
+        save()
+    }
+
+    // MARK: Alerts for the guardian
+
+    /// How many alerts are kept: the oldest go first.
+    private static let alertsKept = 50
+
+    private func noteAlert(_ kind: Help, place: String) {
+        guard var minor = settings.minor else { return }
+        var alerts = minor.alerts ?? []
+        alerts.append(Alert(time: .now, kind: kind, place: place))
+        minor.alerts = Array(alerts.suffix(Self.alertsKept))
+        settings.minor = minor
+        save()
+    }
+
+    /// Alerts the guardian has not seen yet.
+    var newAlerts: Int {
+        guard let minor = settings.minor else { return 0 }
+        let seen = minor.alertsSeen ?? .distantPast
+        return (minor.alerts ?? []).filter { $0.time > seen }.count
+    }
+
+    func alertsSeenNow() {
+        guard settings.minor != nil, newAlerts > 0 else { return }
+        settings.minor?.alertsSeen = .now
+        save()
     }
 
     func setLimit(_ minutes: Int) {
@@ -373,8 +490,11 @@ final class Wellbeing {
     }
 
     func disableMinor() {
+        let paused = settings.minor?.pausedChats ?? []
         settings.minor = nil
+        guardianOpenUntil = nil
         changedMinor()
+        MinorChats.shared.resume(paused)
     }
 
     /// App time on each of the last `days` days, today last.
@@ -423,11 +543,11 @@ final class Wellbeing {
             let elapsed = end.timeIntervalSince(since) * Self.scale
             if elapsed > 0, elapsed <= Self.tickCap { usage[keyPath: days][Self.dayKey(now), default: 0] += elapsed }
         }
-        // A Bot's page locked for the day is not time with a Bot, nor is looking at the locked
-        // app time used.
-        let onBot = (operated && !botScreens.isEmpty && !limitReached) || calling
+        // A Bot's page locked for the day or the night is not time with a Bot, nor is looking at
+        // the locked app time used.
+        let onBot = (operated && !botScreens.isEmpty && !locked) || calling
         botSince = onBot ? now : nil
-        appSince = using && !limitReached ? now : nil
+        appSince = using && !locked ? now : nil
 
         if using { check(now: now, onBot: onBot) }
         save()
@@ -479,12 +599,32 @@ final class Wellbeing {
             usage.limitShown = today
             post(.minorLimit)
         }
+        // The night counts as the day it began.
+        let night = Self.dayKey(now.addingTimeInterval(-Double(Self.nightOver) * 60 * 60))
+        if nightLocked, !limitReached, usage.nightLockShown != night {
+            usage.nightLockShown = night
+            post(.minorNight)
+        }
         hangUpIfOverLimit()
+    }
+
+    /// Minor mode closes the app: the day's time is used up, or it is night.
+    var locked: Bool { limitReached || nightLocked }
+
+    /// Minor mode's night: from 22:00 until 6:00.
+    private static let nightStarts = 22
+    private static let nightOver = 6
+
+    static func isMinorNight(_ date: Date) -> Bool {
+        let hour = Calendar.current.component(.hour, from: date)
+        return hour >= nightStarts || hour < nightOver
     }
 
     private func refreshLimit(now: Date) {
         let reached = Self.applies && settings.minor.map { (usage.appDays[Self.dayKey(now)] ?? 0) >= TimeInterval($0.limit * 60) } ?? false
         if reached != limitReached { limitReached = reached }
+        let night = Self.applies && settings.minor.map { $0.nightAllowed != true && Self.isMinorNight(now) } ?? false
+        if night != nightLocked { nightLocked = night }
         // The days kept: a week for the guardian's page, and today.
         let oldest = Self.dayKey(now.addingTimeInterval(-8 * 24 * 60 * 60))
         usage.days = usage.days.filter { $0.key >= oldest }
@@ -492,7 +632,7 @@ final class Wellbeing {
     }
 
     private func hangUpIfOverLimit() {
-        guard limitReached, let call = CallCenter.shared.call, !call.ended else { return }
+        guard locked, let call = CallCenter.shared.call, !call.ended else { return }
         call.hangUp()
     }
 
@@ -543,7 +683,7 @@ final class Wellbeing {
     }
 
     /// The window the user works in (not the call's), and what is presented on top of it.
-    private static func topController() -> UIViewController? {
+    static func topController() -> UIViewController? {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
             .sorted { a, _ in a.activationState == .foregroundActive }
         let windows = scenes.flatMap(\.windows).filter { $0.windowLevel == .normal && !$0.isHidden }
@@ -594,9 +734,62 @@ final class Wellbeing {
         return folder.appendingPathComponent("wellbeing.json")
     }()
 
+    /// What the Keychain holds now, so it is written only when the age or minor mode changes, not at
+    /// every mark of the clocks.
+    @ObservationIgnored private var kept: Kept?
+
     private func save() {
         guard let data = try? JSONEncoder().encode(Stored(settings: settings, usage: usage)) else { return }
         try? data.write(to: Self.file, options: .atomic)
+        // Minor mode's time in whole minutes: the Keychain is written once a minute of use at most.
+        let now = Kept(adult: settings.adult, minor: settings.minor,
+                       minutes: minorOn ? usage.appDays.mapValues { Int($0 / 60) } : nil)
+        if Self.applies, now != kept {
+            kept = now
+            now.write()
+        }
+    }
+
+    /// The age and minor mode, also in the Keychain: it stays when the app is deleted, so installing
+    /// it again does not ask the age afresh or drop minor mode with its passcode, nor give back a
+    /// day's time already used. This device only, not synced.
+    private struct Kept: Codable, Equatable {
+        var adult: Bool?
+        var minor: Minor?
+        /// Minor mode's minutes of use by day (`dayKey`), the days `Usage.appTime` keeps.
+        var minutes: [String: Int]?
+
+        private static let query: [String: Any] = [
+            kSecClass as String: kSecClassGenericPassword,
+            kSecAttrService as String: "wellbeing",
+            kSecAttrAccount as String: "age-and-minor-mode",
+        ]
+
+        static func read() -> Kept? {
+            var query = query
+            query[kSecReturnData as String] = true
+            query[kSecMatchLimit as String] = kSecMatchLimitOne
+            var result: AnyObject?
+            guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess, let data = result as? Data else { return nil }
+            return try? JSONDecoder().decode(Kept.self, from: data)
+        }
+
+        #if DEBUG
+        static func delete() {
+            SecItemDelete(query as CFDictionary)
+        }
+        #endif
+
+        func write() {
+            guard let data = try? JSONEncoder().encode(self) else { return }
+            let update: [String: Any] = [kSecValueData as String: data]
+            if SecItemUpdate(Self.query as CFDictionary, update as CFDictionary) == errSecItemNotFound {
+                var add = Self.query
+                add[kSecValueData as String] = data
+                add[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+                SecItemAdd(add as CFDictionary, nil)
+            }
+        }
     }
 
     /// The switch the engine reads (`bot-care.mjs`): Bots are told the user is a minor.
@@ -626,8 +819,8 @@ final class Wellbeing {
     }
 
     #if DEBUG
-    /// `-dshWellbeingDemo streak|longday|night|minor|limit|help|notice` shows one of them as the app
-    /// starts (`help` on every Bot chat that opens).
+    /// `-dshWellbeingDemo streak|longday|night|minor|limit|minornight|help|notice` shows one of them as
+    /// the app starts (`help` on every Bot chat that opens).
     private func demo() {
         guard Self.applies, let demo = UserDefaults.standard.string(forKey: "dshWellbeingDemo") else { return }
         let reminder: Reminder? = switch demo {
@@ -636,6 +829,7 @@ final class Wellbeing {
         case "night": .lateNight
         case "minor": .minorTime(minutes: 30, left: 30)
         case "limit": .minorLimit
+        case "minornight": .minorNight
         default: nil
         }
         Task {

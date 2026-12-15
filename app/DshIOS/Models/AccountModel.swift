@@ -384,18 +384,11 @@ struct TurnFailure {
         // ds-bot pauses a Bot whose tools keep failing or repeating, or that keeps moving to new parts.
         case "TURN_PAUSED_LOOP": message = String(localized: "工具调用一直失败或在重复，先停下了。")
         case "TURN_PAUSED_SWITCH_LIMIT": message = String(localized: "连着换了好几段对话还没停下，先暂停了。")
-        // The mainland edition's own-key lines without a signed-in account with a number (own-keys.mjs).
-        case "REAL_NAME_REQUIRED": message = String(localized: "根据国家规定，使用生成式人工智能服务需要实名。登录 Fish Pocket 账号并绑定手机号后，就能继续使用自己配置的模型服务。")
-        case "REVIEW_UNAVAILABLE": message = String(localized: "暂时无法确认 Fish Pocket 账号，请稍后再试。")
         default: message = raw.isEmpty ? String(localized: "本轮运行失败") : raw
         }
     }
 
     var isQuota: Bool { code == "QUOTA" || code == "ACCOUNT_QUOTA" }
-
-    /// The mainland edition held back a turn on the user's own key or address until a Fish Pocket
-    /// account with a phone number is signed in (engine/plugins/fish-pocket/own-keys.mjs).
-    var isRealNameRequired: Bool { code == "REAL_NAME_REQUIRED" }
 
     /// The Fish Pocket gateway wants a phone number on the account first: its 451 `phone_required`,
     /// which the engine records as a plain failure with the status and the gateway's words.

@@ -333,9 +333,19 @@ struct CandidateSheet: View {
 }
 
 /// Attachments waiting in the composer (C-106): image thumbnails and file cards
-/// with their upload state; a failed card retries on tap, ✕ removes.
+/// with their upload state; a failed card retries on tap, ✕ removes, a picture opens full screen.
 struct AttachmentRail: View {
     let composer: ComposerModel
+    /// The picture open full screen, read from its private copy.
+    @State private var viewing: Viewed?
+    @State private var opening: UUID?
+
+    private struct Viewed: Identifiable {
+        let id: UUID
+        let image: UIImage
+        let name: String
+        let file: URL
+    }
 
     var body: some View {
         if !composer.attachments.isEmpty {
@@ -361,6 +371,9 @@ struct AttachmentRail: View {
                     if new > old, let last = composer.attachments.last { withAnimation { proxy.scrollTo(last.id, anchor: .trailing) } }
                 }
             }
+            .fullScreenCover(item: $viewing) { viewed in
+                ImageViewer(image: viewed.image, name: viewed.name, file: viewed.file, mark: { composer.replaceImage(viewed.id, with: $0) })
+            }
         }
     }
 
@@ -374,10 +387,11 @@ struct AttachmentRail: View {
         }
     }
 
-    /// The thumbnail, under a spinner while the image goes to the Host; a failed one retries on tap.
+    /// The thumbnail, under a spinner while the image goes to the Host; a tap opens it full
+    /// screen, or retries a failed one.
     private func imageTile(_ attachment: DraftAttachment, preview: UIImage) -> some View {
         let failed: Bool = if case .failed = attachment.upload { true } else { false }
-        return Button { composer.retryUpload(attachment.id) } label: {
+        return Button { if failed { composer.retryUpload(attachment.id) } else { open(attachment) } } label: {
             Image(uiImage: preview).resizable().scaledToFill()
                 .frame(width: 56, height: 56)
                 .overlay {
@@ -396,10 +410,22 @@ struct AttachmentRail: View {
                 .overlay(RoundedRectangle(cornerRadius: 12).strokeBorder(failed ? Palette.removed : .clear, lineWidth: 1))
         }
         .buttonStyle(.plain)
-        // Not `disabled`: that washes the picture out.
-        .allowsHitTesting(failed)
         .accessibilityLabel(Text("图片 \(attachment.name)"))
-        .accessibilityHint(failed ? Text("轻点重试上传") : Text(""))
+        .accessibilityHint(failed ? Text("轻点重试上传") : Text("查看大图"))
+    }
+
+    /// Only the thumbnail is kept in memory: the picture is read from its private copy when it
+    /// opens, scaled to what a screen shows (a camera photo decoded whole is hundreds of MB).
+    private func open(_ attachment: DraftAttachment) {
+        guard case .image(_, let file, let preview) = attachment.kind, opening == nil else { return }
+        opening = attachment.id
+        Task {
+            let picture = await Task.detached(priority: .userInitiated) { AnimatedPicture.decode(file) ?? ZoomableImage.decode(file) }.value
+            opening = nil
+            // Sent or removed while it was read.
+            guard composer.attachments.contains(where: { $0.id == attachment.id }) else { return }
+            viewing = Viewed(id: attachment.id, image: picture ?? preview, name: attachment.name, file: file)
+        }
     }
 
     private func fileCard(_ attachment: DraftAttachment) -> some View {

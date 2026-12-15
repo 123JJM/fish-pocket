@@ -33,7 +33,7 @@ struct TurnMenu: ViewModifier {
     @ViewBuilder
     private var items: some View {
         if !closing.isEmpty {
-            Button { copyToPasteboard(AIMark.after(closing)) } label: { Label("复制", systemImage: "doc.on.doc") }
+            Button { copyToPasteboard(closing) } label: { Label("复制", systemImage: "doc.on.doc") }
             Button { actions.present(.text(closing, markdown: true)) } label: { Label("选择文本", systemImage: "selection.pin.in.out") }
         }
         // A reply cut short (stopped, interrupted, failed) is not one to quote, as on the web.
@@ -42,8 +42,8 @@ struct TurnMenu: ViewModifier {
         }
         if bot != nil, !closing.isEmpty {
             if let botTimeline, let turn { BotReactionMenu(key: BotReactions.key(session: botTimeline.sessionId, turn: turn)) }
-            Button { presentShareSheet([AIMark.after(closing)]) } label: { Label("分享", systemImage: "square.and.arrow.up") }
-            Button { presentShareSheet(MarkdownFile(name: String(closing.prefix(24)), text: AIMark.after(closing)).shareItems) } label: {
+            Button { presentShareSheet([closing]) } label: { Label("分享", systemImage: "square.and.arrow.up") }
+            Button { presentShareSheet(MarkdownFile(name: String(closing.prefix(24)), text: closing).shareItems) } label: {
                 Label("存为 Markdown 文件", systemImage: "arrow.down.doc")
             }
         }
@@ -116,8 +116,7 @@ struct SelectTextSheet: View {
             SelectableTextView(
                 text: markdown ? RenderedText.document(text, dark: colorScheme == .dark)
                     : RenderedText.plain(text, .init(font: RenderedText.font(.body), color: UIColor(Palette.ink), lineSpacing: 4, dark: colorScheme == .dark)),
-                quote: quote.map { quote in { quote($0); dismiss() } },
-                byAI: markdown
+                quote: quote.map { quote in { quote($0); dismiss() } }
             )
             .background(Palette.background)
             .navigationTitle("选择文本")
@@ -131,8 +130,6 @@ struct SelectTextSheet: View {
 private struct SelectableTextView: UIViewRepresentable {
     let text: NSAttributedString
     var quote: ((String) -> Void)?
-    /// A reply, not the user's own message: a copy carries 「内容由 AI 生成」.
-    var byAI = false
 
     func makeCoordinator() -> Coordinator { Coordinator() }
 
@@ -153,13 +150,11 @@ private struct SelectableTextView: UIViewRepresentable {
         view.adjustsFontForContentSizeCategory = true
         view.linkTextAttributes = [.foregroundColor: UIColor(Palette.link)]
         view.textContainerInset = UIEdgeInsets(top: 16, left: 12, bottom: 16, right: 12)
-        view.byAI = byAI
         return view
     }
 
     func updateUIView(_ view: PickingTextView, context: Context) {
         context.coordinator.quote = quote
-        view.byAI = byAI
         if !view.attributedText.isEqual(to: text) { view.attributedText = text }
     }
 

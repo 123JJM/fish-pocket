@@ -29,8 +29,12 @@ struct ToolCall: Identifiable, Hashable {
     /// The one-line summary without a working directory to shorten paths against.
     var summary: String { rowSummary(cwd: nil) }
 
-    /// `mcp__server__tool` shows as `tool`.
-    var displayName: String { name.components(separatedBy: "__").last ?? name }
+    /// `mcp__server__tool` shows as `tool`. DS Bot's `vault_shell` (0.4.7: a group member's
+    /// command that uses a vault variable) is a shell command like `bash`, and shows as one.
+    var displayName: String {
+        let base = name.components(separatedBy: "__").last ?? name
+        return base == "vault_shell" ? "bash" : base
+    }
 }
 
 enum AssistantBlock: Identifiable, Hashable {
@@ -134,7 +138,6 @@ enum TimelineItem: Identifiable, Hashable {
     case quota(seq: Int, text: String)
     /// Fish Pocket wants a phone number on the account before this turn can run.
     case phoneRequired(seq: Int)
-    case realNameRequired(seq: Int)
     case questionReply(QuestionReply)
     case trigger(TurnTrigger)
     case command(CommandRun)
@@ -154,7 +157,6 @@ enum TimelineItem: Identifiable, Hashable {
         case .credential(let seq, _, _): return "k\(seq)"
         case .quota(let seq, _): return "b\(seq)"
         case .phoneRequired(let seq): return "p\(seq)"
-        case .realNameRequired(let seq): return "rn\(seq)"
         case .questionReply(let reply): return "q\(reply.seq)"
         case .trigger(let trigger): return "t\(trigger.seq)"
         case .command(let command): return "c\(command.id)"
@@ -450,6 +452,18 @@ struct TurnInfo: Hashable {
     var deliverables: [Deliverable] = []
     /// The user steered during this turn, so its work stays open (C-32).
     var steered = false
+    /// The user's own message is part of this turn: it is an answer they wait on.
+    var userAsked = false
+    /// The model said something, called a tool or made a picture in this turn, or the Fish Pocket
+    /// service refused it (its own line says so): anything but only thinking.
+    var answered = false
+    /// The turn ended as asked, on the user's message, with no words and nothing done: the model
+    /// only thought. A Bot says nothing then (ds-bot hides only the silent turns Bots start), so
+    /// the timeline says it (`TimelineBuilder.applyTurnEnd`).
+    var silent = false
+    /// DS Bot stopped the turn for a message the user sent meanwhile and answers both in the next
+    /// (its `ds-bot/steer` cut): what it had not said yet is not a reply of its own.
+    var mergedOnward = false
     /// Paths written or edited, by the name a closing message may use for them (C-24).
     var producedPaths: [String] = []
 }
@@ -576,12 +590,28 @@ struct ModelChoice: Hashable, Identifiable {
     var name: String
     var reasoningEfforts: [(id: String, name: String)]
     var defaultEffort: String?
+    /// The short label the provider's listing gives the model (DeepSeek's 「1214」), if any.
+    var badge: ModelBadge? = nil
     var id: String { "\(provider)/\(model)" }
     /// The level a turn runs at when none is picked (`ThinkingLevel.implicit`).
     var implicitEffort: String? { ThinkingLevel.implicit(defaultEffort: defaultEffort, ids: reasoningEfforts.map(\.id)) }
 
     static func == (lhs: ModelChoice, rhs: ModelChoice) -> Bool { lhs.id == rhs.id }
     func hash(into hasher: inout Hasher) { hasher.combine(id) }
+}
+
+/// A catalog entry's `badge`: `{text, tone}`, the text a literal or `{en, zh, …}`.
+/// The provider writes it (DeepSeek in its `/models` listing, Fish Pocket in `/v1/models`).
+struct ModelBadge: Hashable {
+    /// `neutral`, `info`, `success` or `warning`.
+    var tone: String
+    var text: String
+
+    init?(_ value: JSON) {
+        guard let text = schemaText(value["text"]) else { return nil }
+        self.text = text
+        tone = value["tone"].string ?? "neutral"
+    }
 }
 
 struct TodoItem: Hashable {
@@ -785,6 +815,7 @@ struct TimelineBuilder {
         }
         // Taken from the next-step inbox: it joined a running turn.
         if let turn = currentTurn, let id, nextStepInbox.claimed.contains(id) { turnInfo[turn, default: TurnInfo()].steered = true }
+        if running, let turn = currentTurn { turnInfo[turn, default: TurnInfo()].userAsked = true }
         if !text.isEmpty, moderatedTexts.contains(text) {
             items.append(.moderated(seq: seq))
             return true
@@ -825,9 +856,7 @@ struct TimelineBuilder {
             changed = true
         }
         if let failure = TurnFailure(reason: data["reason"]) {
-            if failure.isRealNameRequired {
-                items.append(.realNameRequired(seq: seq))
-            } else if let problem = failure.credentialProblem {
+            if let problem = failure.credentialProblem {
                 let reason = failure.code == "AUTH" ? failure.providerMessage : ""
                 items.append(.credential(seq: seq, problem: problem, reason: reason.isEmpty ? nil : reason))
             } else if failure.isQuota {
@@ -842,7 +871,14 @@ struct TimelineBuilder {
             items.append(.maxTokens(seq: seq))
             changed = true
         } else if data["reason"]["kind"].string == "aborted" || data["reason"].string == "cancelled" || data["outcome"].string == "cancelled" {
-            items.append(.notice(seq: seq, text: String(localized: "已中断"), isError: false))
+            let cause = data["reason"]["reason"]
+            let merged = cause["kind"].string == "hook" && cause["reason"].string == "ds-bot/steer"
+            turnInfo[turn, default: TurnInfo()].mergedOnward = merged
+            items.append(.notice(seq: seq, text: merged ? String(localized: "已并进下一条回复") : String(localized: "已中断"), isError: false))
+            changed = true
+        } else if data["reason"]["kind"].string ?? "completed" == "completed", let info = turnInfo[turn], info.userAsked, !info.answered {
+            turnInfo[turn]?.silent = true
+            items.append(.notice(seq: seq, text: String(localized: "这一轮没有回复，可以再发一次"), isError: false))
             changed = true
         }
         return changed
@@ -850,7 +886,10 @@ struct TimelineBuilder {
 
     private mutating func applyAssistantMessage(_ data: JSON, seq: Int, time: Date) -> Bool {
         let turn = data["turn"].int ?? currentTurn ?? 0
-        if FishPocketModeration.refused(data["message"]) { return hideRefusedTurn() }
+        if FishPocketModeration.refused(data["message"]) {
+            turnInfo[turn, default: TurnInfo()].answered = true
+            return hideRefusedTurn()
+        }
         var blocks: [AssistantBlock] = []
         var texts: [String] = []
         for (index, part) in data["message"]["content"].array.enumerated() {
@@ -887,7 +926,9 @@ struct TimelineBuilder {
         if !closing.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             info.closingTime = time
             info.closingText = closing
+            info.answered = true
         }
+        if blocks.contains(where: { if case .reasoning = $0 { false } else if case .text = $0 { false } else { true } }) { info.answered = true }
         let exact = !data["usage"]["totalTokens"].isNull || (!data["usage"]["cacheReadTokens"].isNull && !data["usage"]["cacheWriteTokens"].isNull)
         // Without the turn's start or an exact count the sum would be a guess; the capsule hides.
         if info.startedAt == nil || !exact { info.usageBroken = true }

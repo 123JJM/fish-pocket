@@ -26,7 +26,11 @@ enum PromptRequest {
 
     /// A new request id for a prompt in `chat` (`session`, `subagent`, `bot`, `group`).
     static func id(chat: String, form: Form, origins: [Origin] = []) -> String {
-        "fp:\(chat):\(form.rawValue):\(origins.map(\.rawValue).joined(separator: ",")):\(UUID().uuidString.lowercased())"
+        // Usage statistics count the kind of chat and how it was sent, never the words (`Telemetry`).
+        Telemetry.record("send.\(chat).\(form.rawValue)")
+        for origin in origins { Telemetry.record("attach.\(origin.rawValue)") }
+        Telemetry.first("send")
+        return "fp:\(chat):\(form.rawValue):\(origins.map(\.rawValue).joined(separator: ",")):\(UUID().uuidString.lowercased())"
     }
 
     /// The kind of chat `session` is: a subagent, a Bot's own chat, a group, or an ordinary session.

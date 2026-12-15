@@ -65,6 +65,7 @@ final class MiniAppBackground {
 
     /// `fishpocket.background.start()`: from the user's app, after the card. Running already is fine.
     func start(_ app: MiniApp) throws {
+        guard !app.imported else { throw MiniAppSDKError.restricted("background.start") }
         guard let name = app.background else {
             throw MiniAppSDKError("not-declared", "Name the background script in app.json: \"background\": \"background.js\".")
         }
@@ -138,8 +139,10 @@ final class MiniAppBackground {
     }
 
     /// The app still declares a script and asks for `background`, and the user still allows it.
+    /// Never for an imported app: it runs restricted (`MiniApp.imported`), and a background script is
+    /// not something a web page has.
     private static func allowed(_ app: MiniApp) -> Bool {
-        app.background != nil && app.permissions[MiniAppPermission.background.rawValue] != nil
+        !app.imported && app.background != nil && app.permissions[MiniAppPermission.background.rawValue] != nil
             && MiniAppGrants.shared.answer(app.id, .background) == .allowed
     }
 
@@ -152,7 +155,7 @@ final class MiniAppBackground {
 
 /// One app's script, in a JavaScriptCore context of its own on a queue of its own: everything
 /// the script does happens there, one thing at a time, as on a page.
-final class MiniAppBackgroundRunner: NSObject, URLSessionTaskDelegate, @unchecked Sendable {
+final class MiniAppBackgroundRunner: NSObject, @unchecked Sendable {
     let source: String
     private let app: MiniApp
     private let bridge: MiniAppBridge
@@ -163,18 +166,12 @@ final class MiniAppBackgroundRunner: NSObject, URLSessionTaskDelegate, @unchecke
     private var context: JSContext?
     private var timers: [Int: DispatchSourceTimer] = [:]
     private var stopped = false
-    private lazy var session: URLSession = {
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.timeoutIntervalForRequest = 60
-        configuration.timeoutIntervalForResource = 120
-        return URLSession(configuration: configuration, delegate: self, delegateQueue: nil)
-    }()
+    /// Its own, so that stopping the script cancels what it is fetching (MiniAppNetwork).
+    private let session = MiniAppNetwork.session()
 
     /// The shortest wait of a repeating timer: a background script has no frames to keep up with.
     static let minimumInterval = 1000
     static let minimumTimeout = 10
-    /// A response larger than this fails: the script gets text, all of it in memory.
-    static let maxResponseBytes = 10 << 20
 
     init(app: MiniApp, source: String, bridge: MiniAppBridge, failed: @escaping @MainActor (String, Bool) -> Void) {
         self.app = app
@@ -265,49 +262,24 @@ final class MiniAppBackgroundRunner: NSObject, URLSessionTaskDelegate, @unchecke
         timer.resume()
     }
 
+    /// The script's `fetch`: sent by MiniAppNetwork, as `fishpocket.net.fetch` from a page, with
+    /// text going out and coming back.
     private func fetch(_ id: Int, _ address: String, _ method: String, _ headers: String, _ body: String?) {
-        guard let url = URL(string: address), Self.reachable(url) else {
-            call("__fishpocketFetched", id, Self.text(["error": "fetch takes an http or https address on the internet, not \(address)"]))
-            return
-        }
-        var request = URLRequest(url: url)
-        request.httpMethod = method
-        if let fields = (try? JSONSerialization.jsonObject(with: Data(headers.utf8))) as? [String: String] {
-            for (name, value) in fields { request.setValue(value, forHTTPHeaderField: name) }
-        }
-        if let body { request.httpBody = Data(body.utf8) }
-        session.dataTask(with: request) { [weak self] data, response, error in
-            guard let self else { return }
+        let fields = (try? JSONSerialization.jsonObject(with: Data(headers.utf8))) as? [String: String] ?? [:]
+        let session = session
+        Task {
             let result: [String: Any]
-            if let error {
+            do {
+                let reply = try await MiniAppNetwork.send(address, method: method, headers: fields, body: body.map { Data($0.utf8) }, in: session)
+                result = ["status": reply.status, "statusText": reply.statusText, "url": reply.url, "redirected": reply.redirected,
+                          "headers": reply.headers, "body": String(decoding: reply.body, as: UTF8.self)]
+            } catch let error as MiniAppSDKError {
+                result = ["error": error.message]
+            } catch {
                 result = ["error": error.localizedDescription]
-            } else if let response = response as? HTTPURLResponse {
-                let data = data ?? Data()
-                if data.count > Self.maxResponseBytes {
-                    result = ["error": "the response is larger than \(Self.maxResponseBytes >> 20) MB"]
-                } else {
-                    var fields: [String: String] = [:]
-                    for (name, value) in response.allHeaderFields { fields[String(describing: name).lowercased()] = String(describing: value) }
-                    result = ["status": response.statusCode, "statusText": HTTPURLResponse.localizedString(forStatusCode: response.statusCode),
-                              "url": response.url?.absoluteString ?? address, "redirected": response.url != url,
-                              "headers": fields, "body": String(decoding: data, as: UTF8.self)]
-                }
-            } else {
-                result = ["error": "no response"]
             }
             self.queue.async { self.call("__fishpocketFetched", id, Self.text(result)) }
-        }.resume()
-    }
-
-    /// Not this phone itself, where the engine and its servers listen: as the app's web view.
-    static func reachable(_ url: URL) -> Bool {
-        guard let scheme = url.scheme?.lowercased(), scheme == "http" || scheme == "https",
-              let host = url.host(percentEncoded: false)?.lowercased().trimmingCharacters(in: CharacterSet(charactersIn: "[]")), !host.isEmpty else { return false }
-        return !(host == "localhost" || host.hasSuffix(".localhost") || host.hasPrefix("127.") || host == "::1" || host == "0.0.0.0")
-    }
-
-    func urlSession(_ session: URLSession, task: URLSessionTask, willPerformHTTPRedirection response: HTTPURLResponse, newRequest request: URLRequest) async -> URLRequest? {
-        request.url.map(Self.reachable) == true ? request : nil
+        }
     }
 
     private func call(_ function: String, _ arguments: Any...) {

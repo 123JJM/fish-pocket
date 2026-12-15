@@ -337,6 +337,48 @@
         }
       }
     },
+    "NSFaceIDUsageDescription" : {
+      "comment" : "Privacy - Face ID Usage Description",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If you forget the guardian passcode for minor mode, Face ID confirms it's you before you set a new one."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Si olvidas el código del tutor del modo para menores, Face ID confirma que eres tú antes de poner uno nuevo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未成年モードの保護者パスコードを忘れたときに、Face ID で本人であることを確認してから新しいパスコードを設定します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "미성년자 모드의 보호자 암호를 잊었을 때 Face ID로 본인인지 확인한 뒤 새 암호를 설정해요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "忘记未成年人模式的监护人密码时，用面容 ID 确认是你本人，再设置新的密码。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "忘記未成年人模式的監護人密碼時，用 Face ID 確認是你本人，再設定新的密碼。"
+          }
+        }
+      }
+    },
     "NSHomeKitUsageDescription" : {
       "comment" : "Privacy - HomeKit Usage Description",
       "extractionState" : "extracted_with_value",

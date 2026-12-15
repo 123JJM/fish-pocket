@@ -212,6 +212,7 @@ struct NamespaceFormView: View {
                     namespace: ns
                 )
                 SchemaObjectSections(context: context, node: graph.root, path: [], depth: 0)
+                if Self.ownService(ns) { OwnServiceFooter() }
             } else if mirror.loaded {
                 Section { Text("该插件当前未加载，暂时无法配置。").foregroundStyle(Palette.secondary) }
             } else {
@@ -223,6 +224,13 @@ struct NamespaceFormView: View {
         .navigationBarTitleDisplayMode(.inline)
         .keyboardDoneButton()
         .followSettings()
+        .ownServiceGate(Self.ownService(ns))
+    }
+
+    /// A model service's own form, with the user's key and address: every `llm-` one but the DeepSeek
+    /// account's sign-in, and legacy DeepSeek search, which runs on the DeepSeek API key.
+    static func ownService(_ ns: String) -> Bool {
+        (ns.hasPrefix("llm-") && ns != "llm-deepseek-account") || ns == "web-search-deepseek"
     }
 
     static func secretSlots(_ namespace: JSON) -> [[String]: Bool] {
@@ -821,8 +829,12 @@ private struct SecretField: View {
             SecureField(set ? String(localized: "已设置（留空保持）") : String(localized: "未设置"), text: $draft)
             Button("取消", role: .cancel) {}
             if set { Button("清除", role: .destructive) { context.save(path, nil) } }
-            Button("保存") { context.save(path, .string(draft.trimmingCharacters(in: .whitespacesAndNewlines))) }
-                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Button("保存") {
+                let value = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !value.isEmpty else { return }
+                context.save(path, .string(value))
+            }
+            .alertActionDisabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         } message: {
             Text("只保存在本机引擎里，任何读取接口都不会返回它。")
         }
@@ -865,8 +877,12 @@ private struct CredentialRefField: View {
             if info?["configured"].bool == true && info?["source"].string == "file" {
                 Button("清除", role: .destructive) { Task { await write(nil) } }
             }
-            Button("保存") { Task { await write(draft.trimmingCharacters(in: .whitespacesAndNewlines)) } }
-                .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            Button("保存") {
+                let value = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+                guard !value.isEmpty else { return }
+                Task { await write(value) }
+            }
+            .alertActionDisabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         } message: {
             Text("密钥只保存在本机。")
         }

@@ -6,8 +6,10 @@ import Observation
 @MainActor
 protocol SpeechTranscriber: AnyObject {
     /// Start listening. `partial` gets the whole running transcript each time it changes,
-    /// `level` the input level (0…1) about twenty times a second, `failed` a failure while
-    /// still listening (the connection dropped, the key was refused).
+    /// `level` the input level (0…1) about twenty times a second, the first time with the first
+    /// audio heard: from then on what is said is kept. `failed` gets a failure while still
+    /// listening (the connection dropped, the key was refused). Audio heard before the service
+    /// answers waits for it.
     func start(
         partial: @escaping @MainActor (String) -> Void,
         level: @escaping @MainActor (Float) -> Void,
@@ -25,7 +27,9 @@ protocol SpeechTranscriber: AnyObject {
 final class VoiceInput {
     enum Phase: Equatable {
         case idle
-        /// The finger is down and the recognizer is listening.
+        /// The finger is down and the microphone is coming up: nothing said yet would be kept.
+        case starting
+        /// The microphone hears: what is said now is kept.
         case listening
         /// Let go: the recognizer is finishing the last words.
         case finishing
@@ -47,6 +51,7 @@ final class VoiceInput {
     private(set) var transcript = ""
     /// The latest input levels, oldest first: the waveform.
     private(set) var levels: [Float] = Array(repeating: 0, count: VoiceInput.barCount)
+    /// When the microphone started hearing: the recording's length counts from here.
     private(set) var startedAt: Date?
 
     static let barCount = 32
@@ -82,11 +87,15 @@ final class VoiceInput {
     @ObservationIgnored private var transcriber: SpeechTranscriber?
     @ObservationIgnored private var limit: Task<Void, Never>?
 
-    var holding: Bool { phase == .listening }
+    /// The finger is down: the bar shows the hold from the touch on.
+    var holding: Bool { phase == .starting || phase == .listening }
 
-    /// The finger went down. `reachedLimit` runs if the recording runs out of time while held,
-    /// `failed` if recognition fails while held (the hold is then over).
-    func begin(reachedLimit: @escaping @MainActor () -> Void, failed: @escaping @MainActor (String) -> Void) async -> String? {
+    /// The finger went down. `live` runs once the microphone hears (the moment to say so),
+    /// `reachedLimit` if the recording runs out of time while held, `failed` if recognition
+    /// fails while held (the hold is then over).
+    func begin(live: @escaping @MainActor () -> Void,
+               reachedLimit: @escaping @MainActor () -> Void,
+               failed: @escaping @MainActor (String) -> Void) async -> String? {
         guard phase == .idle else { return nil }
         guard let transcriber = makeTranscriber() else { return String(localized: "语音输入还没有设置") }
         // The microphone and a reply being read do not share the audio session.
@@ -95,8 +104,11 @@ final class VoiceInput {
         transcript = ""
         levels = Array(repeating: 0, count: Self.barCount)
         cancelArmed = false
-        startedAt = .now
-        phase = .listening
+        startedAt = nil
+        phase = .starting
+        #if DEBUG
+        let pressed = Date.now
+        #endif
         do {
             try await transcriber.start(
                 partial: { [weak self] text in
@@ -104,42 +116,56 @@ final class VoiceInput {
                     self.transcript = text
                 },
                 level: { [weak self] value in
-                    guard let self, self.transcriber === transcriber, self.phase == .listening else { return }
+                    guard let self, self.transcriber === transcriber, self.holding else { return }
+                    if self.phase == .starting {
+                        #if DEBUG
+                        print("[voice] hearing \(Int(Date.now.timeIntervalSince(pressed) * 1000)) ms after the press")
+                        #endif
+                        self.phase = .listening
+                        self.startedAt = .now
+                        self.limit = Task { [weak self] in
+                            try? await Task.sleep(for: .seconds(Self.maxDuration))
+                            guard !Task.isCancelled, let self, self.transcriber === transcriber, self.phase == .listening else { return }
+                            reachedLimit()
+                        }
+                        live()
+                    }
                     self.levels.removeFirst()
                     self.levels.append(min(max(value, 0), 1))
                 },
                 failed: { [weak self] error in
-                    guard let self, self.transcriber === transcriber, self.phase == .listening else { return }
+                    guard let self, self.transcriber === transcriber, self.holding else { return }
                     self.cancel()
                     failed(error.localizedDescription)
                 }
             )
         } catch {
+            // Let go while it was starting: that already ended the hold.
+            guard self.transcriber === transcriber else { return nil }
             reset()
             return error.localizedDescription
         }
-        limit = Task { [weak self] in
-            try? await Task.sleep(for: .seconds(Self.maxDuration))
-            guard !Task.isCancelled, let self, self.transcriber === transcriber, self.phase == .listening else { return }
-            reachedLimit()
-        }
+        #if DEBUG
+        print("[voice] microphone started \(Int(Date.now.timeIntervalSince(pressed) * 1000)) ms after the press")
+        #endif
         return nil
     }
 
     /// Where the finger is: above the bar by more than the cancel distance arms the cancel.
     func track(armed: Bool) {
-        guard phase == .listening, armed != cancelArmed else { return }
+        guard holding, armed != cancelArmed else { return }
         cancelArmed = armed
     }
 
     /// The finger came up (or the time ran out): send what was heard, unless cancel was armed.
     func release() async -> Outcome {
-        guard phase == .listening, let transcriber else { return .cancelled }
+        guard holding, let transcriber else { return .cancelled }
         if cancelArmed {
             cancel()
             return .cancelled
         }
-        if let startedAt, Date.now.timeIntervalSince(startedAt) < Self.minDuration {
+        // Let go before the microphone heard anything, or right after: nothing was said.
+        guard let startedAt, Date.now.timeIntervalSince(startedAt) >= Self.minDuration else {
             cancel()
             return .tooShort
         }

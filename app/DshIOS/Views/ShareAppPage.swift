@@ -24,7 +24,9 @@ struct ShareAppPage: View {
     @State private var poster: UIImage?
     @State private var saving = false
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("share-app") }
+
+    @ViewBuilder private var statsBody: some View {
         VStack(spacing: 0) {
             tabs
             ScrollView {

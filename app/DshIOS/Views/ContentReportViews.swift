@@ -10,7 +10,11 @@ struct ContentReportButton: View {
     var body: some View {
         if ContentReports.shared.available {
             Button {
-                Task { if let subject = await subject() { ContentReportPresenter.show(subject, app: app) } }
+                Task {
+                    // A report goes in with the account: signing in comes first, then the sheet.
+                    guard await FishPocketGate.signedIn(app, for: .report) else { return }
+                    if let subject = await subject() { ContentReportPresenter.show(subject, app: app) }
+                }
             } label: {
                 Label("举报", systemImage: "exclamationmark.bubble")
             }
