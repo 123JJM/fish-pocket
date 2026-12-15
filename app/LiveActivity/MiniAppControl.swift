@@ -2,59 +2,53 @@ import AppIntents
 import SwiftUI
 import WidgetKit
 
-/// A Mini App in Control Center, on the Lock Screen, or on the Action Button (iOS 18). Each
-/// control remembers which app it opens, so a few of them open a few different apps.
+/// A Mini App in Control Center, on the Lock Screen or on the Action button (iOS 18). Each control
+/// opens the app picked for it when it was added, so a few of them open a few apps. The control
+/// shows the app's current name; with the app gone, or none picked, it shows Mini Apps and opens
+/// that page instead of some other app.
 @available(iOS 18.0, *)
 struct MiniAppControl: ControlWidget {
-    static let kind = "DshMiniAppControl"
-
     var body: some ControlWidgetConfiguration {
-        AppIntentControlConfiguration(
-            kind: Self.kind,
-            provider: MiniAppControlValueProvider()
-        ) { value in
-            ControlWidgetButton(action: OpenMiniAppIntent(app: value.app)) {
+        AppIntentControlConfiguration(kind: MiniAppCatalog.controlKind, provider: MiniAppControlProvider()) { app in
+            ControlWidgetButton(action: ControlLinkIntent(app.map { .app($0.id) } ?? .miniApps)) {
                 Label {
-                    Text(verbatim: value.app.name)
+                    app.map { Text(verbatim: $0.name) } ?? Text("Mini Apps")
                 } icon: {
-                    Image(systemName: "square.on.circle")
+                    // The pinned Mini App's tab icon: a control shows symbols only, not the app's own icon.
+                    Image("fp.miniapp")
                 }
             }
         }
         .displayName("Mini App")
-        .description("点一下打开选好的 Mini App；放几个就有几个。")
+        .description("点一下打开选好的 Mini App。")
+        .promptsForUserConfiguration()
     }
 }
 
-/// Which app a control opens. Left unpicked, it opens the first one there is.
+/// Which Mini App a control opens.
 @available(iOS 18.0, *)
 struct MiniAppControlConfiguration: ControlConfigurationIntent {
     static var title: LocalizedStringResource = "打开 Mini App"
 
     @Parameter(title: "Mini App")
     var app: MiniAppEntity?
+
+    init() {}
 }
 
+/// The picked app as the list the app last wrote has it: nil when it is gone or none was picked.
 @available(iOS 18.0, *)
-struct MiniAppControlValueProvider: AppIntentControlValueProvider {
-    struct Value {
-        let app: MiniAppEntity
+struct MiniAppControlProvider: AppIntentControlValueProvider {
+    func previewValue(configuration: MiniAppControlConfiguration) -> MiniAppSummary? {
+        picked(configuration)
     }
 
-    func previewValue(configuration: MiniAppControlConfiguration) -> Value {
-        Value(app: Self.chosen(configuration))
+    func currentValue(configuration: MiniAppControlConfiguration) async throws -> MiniAppSummary? {
+        picked(configuration)
     }
 
-    func currentValue(configuration: MiniAppControlConfiguration) async throws -> Value {
-        Value(app: Self.chosen(configuration))
-    }
-
-    /// The configured app, or the first the app wrote down, or a placeholder while there is none:
-    /// the control still draws, and opening it says the app is gone.
-    private static func chosen(_ configuration: MiniAppControlConfiguration) -> MiniAppEntity {
-        if let app = configuration.app { return app }
-        if let first = MiniAppCatalog.read().first { return MiniAppEntity(first) }
-        let placeholder = MiniAppSummary(id: "", name: String(localized: "Mini Apps"), icon: "🧩", color: "#8E8E93", image: nil)
-        return MiniAppEntity(placeholder)
+    private func picked(_ configuration: MiniAppControlConfiguration) -> MiniAppSummary? {
+        guard let id = configuration.app?.id else { return nil }
+        return MiniAppCatalog.read().first { $0.id == id }
     }
 }

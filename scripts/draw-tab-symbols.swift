@@ -1,4 +1,5 @@
-// Draws the tab bar's own SF Symbols into app/DshIOS/Assets.xcassets/Symbols:
+// Draws the tab bar's own SF Symbols into app/Shared/Symbols.xcassets, a catalog of its own so the
+// widget extension has them too (the Bot and Mini App controls show `fp.bot` and `fp.miniapp`):
 // - 会话's speech bubble, `fp.message` and `fp.message.fill`. The system's own `message` may only
 //   stand for Apple's Messages app, so this is our own drawing in the same spirit.
 // - Bot's character, `fp.bot` and `fp.bot.fill`: the outline of the default Bot (`gumdrop` in
@@ -13,7 +14,7 @@
 //   same box with three level bars in place of the check, so the tab says so without a bar of its
 //   own above the tab bar.
 //
-//   swift scripts/draw-tab-symbols.swift app/DshIOS/Assets.xcassets/Symbols
+//   swift scripts/draw-tab-symbols.swift app/Shared/Symbols.xcassets
 //
 // It writes a full SF Symbols template (template v.3.0): all nine weights at the three scales, so the
 // symbol follows the text's weight, Dynamic Type and image scale like a system one does.
