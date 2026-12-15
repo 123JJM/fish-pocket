@@ -301,10 +301,11 @@ extension View {
         }
     }
 
-    /// A conversation's page colour, behind its dock too. Past every edge, the keyboard's room
-    /// included: with a hardware keyboard on iPad the room kept for the keyboard under the composer
-    /// is left empty, and the window's black showed there (#448). A colour given as a ShapeStyle
-    /// background fills the container's safe area only, not the keyboard's.
+    /// The page colour of a page with a `conversationDock` (a conversation, Mini Apps), behind the
+    /// dock too. Past every edge, the keyboard's room included: with a hardware keyboard on iPad
+    /// the room kept for the keyboard under the dock is left empty, and the window's black showed
+    /// there (#448). A colour given as a ShapeStyle background fills the container's safe area
+    /// only, not the keyboard's.
     func conversationBackground() -> some View {
         background { Palette.background.ignoresSafeArea() }
     }

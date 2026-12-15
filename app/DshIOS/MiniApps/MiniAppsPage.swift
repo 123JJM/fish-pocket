@@ -95,10 +95,10 @@ struct MiniAppsPage: View {
         .simultaneousGesture(TapGesture().onEnded {
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.12) { dismissKeyboard() }
         })
-        .background(Palette.background)
         .tabEdgesSoftened()
         // The ideas are for a first one; once there is one of their own, the bar alone.
         .conversationDock { MiniAppRequestBar(first: mine.isEmpty) }
+        .conversationBackground()
         .navigationTitle(Self.tabTitle)
         .toolbarTitleDisplayMode(.inline)
         .toolbar {
