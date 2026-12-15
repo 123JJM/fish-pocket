@@ -1,6 +1,6 @@
 # The Mini App SDK
 
-`window.fishpocket`, version 1.1. It is in every page of a Mini App before the app's own scripts, in Fish Pocket only: anywhere else it is missing. Each method's version and what it needs are listed in `/opt/dsh/nodejs-project/skills/mini-apps/sdk.json`, which the checker reads.
+`window.fishpocket`, version 1.2. It is in every page of a Mini App before the app's own scripts, in Fish Pocket only: anywhere else it is missing. Each method's version and what it needs are listed in `/opt/dsh/nodejs-project/skills/mini-apps/sdk.json`, which the checker reads.
 
 ## app.json
 
@@ -9,7 +9,7 @@
   "name": "天气日记",
   "icon": "🌤️",
   "color": "#3FA9F5",
-  "sdk": "1.1",
+  "sdk": "1.2",
   "permissions": {
     "location": "记下写日记时所在的城市",
     "calendar": "在日记旁边显示当天的日程"
@@ -17,9 +17,9 @@
 }
 ```
 
-- `sdk`: the version the app was written for: `"1.1"` for a new app. A Fish Pocket older than that shows an update screen instead of the app. 1.1 added `images`, `model` and `effort` to `agent.run` and `agent.start`, `agent.reply`, `agent.models`, music, weather and background scripts; an app that uses none of them still works with `"1.0"`.
+- `sdk`: the version the app was written for: `"1.2"` for a new app. A Fish Pocket older than that shows an update screen instead of the app. 1.2 added `net.fetch`; an app that does not use it still works with `"1.1"`. 1.1 added `images`, `model` and `effort` to `agent.run` and `agent.start`, `agent.reply`, `agent.models`, music, weather and background scripts; an app that uses none of them still works with `"1.0"`.
 - `background` (SDK 1.1): the app's background script, a `.js` file in its folder (see "background" below).
-- `permissions`: each capability the app uses, with one sentence the user reads on the card that asks them (in the user's language; or `{"zh-Hans": …, "en": …}` by language). `location` for `location.getCurrent` and `navigator.geolocation`; `calendar` for `calendar.getEvents`; `camera` for `getUserMedia` video; `microphone` for `getUserMedia` audio; `photos` for `photos.save`; `music` for every `music.*` method; `background` for `background.start` (and the `background` script). `calendar.addEvent` and `camera.scanCode` need none: the user sees the system's editor or the scanner and decides there. Vibration, keeping the screen on, the motion sensors and `weather.*` need none either.
+- `permissions`: each capability the app uses, with one sentence the user reads on the card that asks them (in the user's language; or `{"zh-Hans": …, "en": …}` by language). `location` for `location.getCurrent` and `navigator.geolocation`; `calendar` for `calendar.getEvents`; `camera` for `getUserMedia` video; `microphone` for `getUserMedia` audio; `photos` for `photos.save`; `music` for every `music.*` method; `background` for `background.start` (and the `background` script). `calendar.addEvent` and `camera.scanCode` need none: the user sees the system's editor or the scanner and decides there. Vibration, keeping the screen on, the motion sensors, `weather.*` and `net.fetch` need none either.
 
 ## Calling
 
@@ -32,6 +32,7 @@ Every method returns a promise. A failure is a `fishpocket.FishPocketError` with
 | `denied` | the user said no (on the card, or in iOS Settings) |
 | `unavailable` | not here: outside Fish Pocket, in the agent's browser, or the device cannot |
 | `restricted` | the app was imported from a file and runs restricted (`~/apps-imported`); it works once the user's own Agent makes the app theirs |
+| `network` | `net.fetch` got no answer (offline, timed out, no such server) or one over 10 MB |
 | `not-found` | no such session |
 | `too-large` | a stored value over 10 MB |
 | `invalid-data` | a data file that is not valid JSON |
@@ -139,6 +140,26 @@ Every time is written in UTC, and `timeZone` is always `"UTC"`: it says how the 
 
 Apple requires its mark wherever the data is shown: `attribution` is `{service, legalURL, markLight, markDark}`. Show the mark (`markLight` on a light background, `markDark` on a dark one) and link it, or the words "Apple Weather" beside it, to `legalURL`. When weather is not enabled for this build, the methods throw `unavailable`.
 
+## net
+
+A page's own `fetch` runs under the browser's cross-origin rules: the app's origin is `fishapp://<id>`, and an API that does not send `Access-Control-Allow-Origin` (most that take a key, many plain JSON feeds) cannot be read from the page, even though `curl` reads it. `fishpocket.net.fetch` sends the request from Fish Pocket instead, where those rules do not apply. No permission.
+
+- `net.fetch(url, {method, headers, body, signal})` (SDK 1.2): what `fetch` takes and gives. `url` is a full address (a string, a `URL` or a `Request`); the method, headers and body go out as given (`body` is any body `fetch` takes: text, JSON text, `FormData`, `URLSearchParams`, a `Blob`, bytes). It resolves to a standard `Response`: `ok`, `status`, `headers`, `url`, `text()`, `json()`, `blob()`, `arrayBuffer()`. An error status (404, 500) resolves, as with `fetch`; no answer at all rejects with `network`.
+- `https` anywhere on the internet; plain `http` only on the local network. Not this phone (`localhost`, `127.0.0.1`): `invalid-argument`. Redirects are followed.
+- No cookies: it carries no sign-in of the user's and keeps none from the answer. Send what an API needs (a key, a token) in the headers yourself.
+- The whole answer arrives at once, at most 10 MB, within 2 minutes. No streaming: for an answer that streams (a chat API's `stream: true`), ask for it whole. `signal` rejects the promise when aborted; the request may still reach the server.
+- Use the page's own `fetch` when the API allows cross-origin requests, and for the app's own files (`./data.json`); `net.fetch` when it does not. To find out, ask what the page would get: `curl -sI -H 'Origin: fishapp://<id>' <url>` and look for `access-control-allow-origin` in the answer.
+- A key written in the app's code is in the app's folder for anyone with the app to read; only write one in when the user gives it for this app.
+- In your browser it sends for real too, so you can try the app as you build it. A background script does not have it: its own `fetch` already has no cross-origin rules.
+
+```js
+const response = await fishpocket.net.fetch('https://api.example.com/v1/quote?symbol=AAPL', {
+  headers: { Authorization: `Bearer ${key}` },
+});
+if (!response.ok) throw new Error(`HTTP ${response.status}`);
+const quote = await response.json();
+```
+
 ## background
 
 A page runs only while it is open and Fish Pocket is on screen. Work that must go on without it (refresh a site every hour and keep what changed, check a price) goes in a background script: `"background": "background.js"` in app.json, with `"permissions": {"background": "…"}`. It runs as long as Fish Pocket runs, on screen or kept running off screen, and again after a relaunch, until it is stopped. While one runs, Fish Pocket keeps itself running off screen, which costs battery: use one only when the app needs it, and do its work at long intervals (minutes or hours, not seconds).
@@ -152,7 +173,7 @@ The user sees each running one under the app's 活动 (Activity) tab, and can st
 The script is one plain script in JavaScriptCore, not a module and not a page:
 
 - It has `setTimeout`, `setInterval` (a repeating timer waits at least a second), `console`, `fetch` and `fishpocket`. No `import`, DOM, `localStorage`, `XMLHttpRequest`, `WebSocket` or `Audio`; write everything it needs into the one file.
-- `fetch(url, {method, headers, body})` reaches any `http` or `https` address on the internet with no cross-origin limits, not this phone (`localhost`). `body` is text (`JSON.stringify` it). The response has `ok`, `status`, `headers.get`, `text()` and `json()`, at most 10 MB.
+- `fetch(url, {method, headers, body})` reaches any `https` address on the internet (plain `http` only on the local network) with no cross-origin limits, not this phone (`localhost`). `body` is text (`JSON.stringify` it). The response has `ok`, `status`, `headers.get`, `text()` and `json()`, at most 10 MB.
 - In `fishpocket` it has what works without a screen: `storage` (but not `onChange`), `agent.run`, `agent.start`, `agent.reply`, `agent.models`, `agent.sessions`, `location.getCurrent`, `location.reverse`, `calendar.getEvents`, `music.*` but `onChange` and `subscribe`, `weather.*`, `background.stop` and `background.status`. `fishpocket.canUse(name)` says so. The permissions are the page's: the user allows them on the page's card, and a call the user has not yet answered fails with `unavailable` (nothing to ask on), so have the page use the capability once before the script needs it.
 - It and the page talk through storage: the script writes a key, the open page hears it with `storage.onChange`; the page writes settings, the script reads them when its timer fires.
 - What it logs and its errors are in `~/apps/<id>/.background.log`. An error while the script loads stops it (`status` gives it); an error in a timer is logged and the script goes on. Catch your errors in `async` functions and `console.error` them.

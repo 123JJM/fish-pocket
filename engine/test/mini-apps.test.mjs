@@ -295,7 +295,8 @@ function loadSdk({ preview = false, reply } = {}) {
     } } } },
   };
   const navigator = { geolocation: { getCurrentPosition() { throw new Error('the real one'); } } };
-  const context = vm.createContext({ window, navigator, setTimeout, Date, Math, JSON, Promise, Object, Error, TypeError, String, isFinite });
+  const context = vm.createContext({ window, navigator, setTimeout, Date, Math, JSON, Promise, Object, Error, TypeError, String, isFinite,
+    URL, Headers, Request, Response, Uint8Array, btoa, atob, DOMException });
   vm.runInContext(source, context);
   return { fishpocket: window.fishpocket, window, navigator, calls };
 }
@@ -342,6 +343,44 @@ test('SDK calls cross as JSON text and errors keep their code', async () => {
   const failure = await new Promise((resolve) => navigator.geolocation.getCurrentPosition(() => resolve(null), resolve));
   assert.equal(failure.code, 1);
   assert.equal(calls.at(-1).method, 'location.getCurrent');
+});
+
+test('net.fetch sends the request as given and answers with a Response', async () => {
+  const base64 = (text) => Buffer.from(text).toString('base64');
+  let answer = null;
+  const { fishpocket, calls } = loadSdk({ reply: (method) => (method === 'net.fetch' ? answer : { value: null }) });
+
+  answer = { value: { status: 201, statusText: 'Created', url: 'https://api.example.com/v1/x?q=1', redirected: true,
+    headers: { 'content-type': 'application/json' }, body: base64('{"ok":true}') } };
+  const response = await fishpocket.net.fetch('https://api.example.com/v1/x?q=1', { method: 'post', headers: { Authorization: 'Bearer k', Cookie: 'a=1' }, body: '{"a":1}' });
+  assert.deepEqual(calls.at(-1), { method: 'net.fetch', args: {
+    url: 'https://api.example.com/v1/x?q=1', method: 'POST',
+    headers: { authorization: 'Bearer k', cookie: 'a=1', 'content-type': 'text/plain;charset=UTF-8' }, body: base64('{"a":1}') } });
+  assert.equal(response.status, 201);
+  assert.equal(response.ok, true);
+  assert.equal(response.url, 'https://api.example.com/v1/x?q=1');
+  assert.equal(response.redirected, true);
+  assert.equal(response.headers.get('Content-Type'), 'application/json');
+  assert.deepEqual(await response.json(), { ok: true });
+
+  // Bytes go out and come back as they are; a GET has no body.
+  answer = { value: { status: 200, url: 'https://x.example/', headers: {}, body: Buffer.from([0, 255, 7]).toString('base64') } };
+  const bytes = await fishpocket.net.fetch('https://x.example/', { method: 'PUT', body: new Uint8Array([1, 2, 254]) });
+  assert.equal(calls.at(-1).args.body, Buffer.from([1, 2, 254]).toString('base64'));
+  assert.deepEqual([...new Uint8Array(await bytes.arrayBuffer())], [0, 255, 7]);
+  await fishpocket.net.fetch(new URL('https://x.example/a b'));
+  assert.deepEqual(calls.at(-1).args, { url: 'https://x.example/a%20b', method: 'GET', headers: {} });
+
+  answer = { value: { status: 204, url: 'https://x.example/', headers: {}, body: '' } };
+  assert.equal((await fishpocket.net.fetch('https://x.example/', { method: 'DELETE' })).status, 204);
+
+  await assert.rejects(fishpocket.net.fetch('/relative'), (error) => error.code === 'invalid-argument');
+  await assert.rejects(fishpocket.net.fetch('https://x.example/', { body: 'x' }), TypeError);
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(fishpocket.net.fetch('https://x.example/', { signal: controller.signal }), (error) => error.name === 'AbortError');
+  answer = { error: { code: 'network', message: 'offline' } };
+  await assert.rejects(fishpocket.net.fetch('https://x.example/'), (error) => error.code === 'network');
 });
 
 test('storage.onChange hears what the app pushes, until unsubscribed', () => {
