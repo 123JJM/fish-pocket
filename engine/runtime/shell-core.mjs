@@ -4,8 +4,10 @@
 // the app's native addons, so a shell worker (shell-worker.mjs) loads it
 // without them; the commands that do need the engine are added by the caller
 // (shell.mjs).
+import fs from 'node:fs';
 import path from 'node:path';
 import { AsyncLocalStorage } from 'node:async_hooks';
+import { pipeline } from 'node:stream/promises';
 import { Bash, InMemoryFs, MountableFs, OverlayFs, ReadWriteFs, defineCommand } from 'just-bash';
 
 /** Keep only the outermost of nested roots, sorted: one key per confinement. */
@@ -24,7 +26,7 @@ export const writableKey = (writable) => (writable === undefined ? '*' : JSON.st
  * scripts run at once in the app's own process, and no heap cap can stop one
  * safely on iOS (node-worker.mjs). A larger file is read from Node or Python,
  * which stream; ls and stat still show it, and cp and mv copy it from disk to
- * disk without reading it (except between the mounts of a confined shell).
+ * disk without reading it (ShellFs.crossMountCopy between mounts).
  */
 const READ_LIMIT = 10 * 1024 * 1024;
 
@@ -516,11 +518,50 @@ class DevFs extends InMemoryFs {
   async appendFile(target, content, options) { if (target !== '/null') await super.appendFile(target, content, options); }
 }
 
-/** The mounted filesystems, with each read refused for size noted for the running script. */
+/**
+ * The mounted filesystems, with each read refused for size noted for the
+ * running script. Outside the in-memory mounts a path here is the disk's own:
+ * the base is rooted at "/" and each writable root is mounted where it is.
+ */
 class ShellFs extends MountableFs {
   readFile(file, options) { return this.#noting(file, () => super.readFile(file, options)); }
   readFileBytes(file) { return this.#noting(file, () => super.readFileBytes(file)); }
   readFileBuffer(file) { return this.#noting(file, () => super.readFileBuffer(file)); }
+
+  /**
+   * MountableFs's copy of one entry between two mounts (cp and mv across the
+   * writable roots of a confined shell, or into one from the read-only rest),
+   * which reads the whole file and so refuses one over READ_LIMIT. Such a file
+   * goes disk to disk instead: the destination is first created through its
+   * own filesystem, which decides whether it may be written there, and its
+   * bytes then stream into what that resolved to. just-bash calls this for
+   * each entry of a copied directory too; the confined test in
+   * subprocess-ios.test.mjs fails if a just-bash upgrade renames it.
+   */
+  async crossMountCopy(src, dest, options) {
+    const stat = await this.lstat(src);
+    if (!stat.isFile || stat.size <= READ_LIMIT || this.#inMemory(src) || this.#inMemory(dest)) {
+      return super.crossMountCopy(src, dest, options);
+    }
+    await this.writeFile(dest, '');
+    try {
+      const { O_WRONLY, O_TRUNC, O_NOFOLLOW } = fs.constants;
+      await pipeline(
+        fs.createReadStream(await this.realpath(src)),
+        fs.createWriteStream(await this.realpath(dest), { flags: O_WRONLY | O_TRUNC | O_NOFOLLOW }),
+      );
+    } catch (error) {
+      await this.rm(dest, { force: true }).catch(() => {});
+      throw error;
+    }
+    await this.chmod(dest, stat.mode);
+  }
+
+  /** Whether `file` is on one of the in-memory mounts (/bin, /usr/bin, /dev). */
+  #inMemory(file) {
+    return this.getMounts().some(({ mountPoint, filesystem }) => filesystem instanceof InMemoryFs
+      && (file === mountPoint || file.startsWith(`${mountPoint}/`)));
+  }
 
   async #noting(file, read) {
     try {

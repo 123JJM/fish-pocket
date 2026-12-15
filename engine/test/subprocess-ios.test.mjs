@@ -2,6 +2,7 @@
 // bash-local and the terminal controller call it.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
@@ -9,6 +10,7 @@ import { Writable } from 'node:stream';
 import { Context } from '@deepseek-ai/cordis';
 import IosSubprocessRuntime from '../plugins/subprocess-ios/index.mjs';
 import { useShellWorkers } from '../runtime/shell-pool.mjs';
+import { shellFs } from '../runtime/shell-core.mjs';
 import { buildGlobCommand, buildGrepCommand } from '@deepseek-ai/dsh-tool-fs-search';
 
 // As in the app (boot.mjs): scripts run in shell workers, not on this thread.
@@ -369,13 +371,34 @@ test('a file too large for shell commands is named at the end, not left reading 
   assert.deepEqual(notes(many.err).map((line) => line.replace(/ is .*/, '')),
     [1, 2, 3].map((n) => `bash: ${dir}/many/${n}.bin`).concat('bash: 2 more files over 10 MB not read'));
 
-  // A confined shell copies between its mounts by reading the file: cp says
-  // so itself, and nothing is left behind.
-  fs.mkdirSync(path.join(dir, 'out'));
-  const confined = await run([CONFINE, '--write', path.join(dir, 'out'), '--', 'bash', '-c', 'cp big.bin out/big.bin']);
-  assert.equal(confined.code, 1);
-  assert.match(confined.err, /^cp: cannot copy 'big\.bin': EFBIG: file too large/m);
-  assert.equal(fs.existsSync(path.join(dir, 'out/big.bin')), false);
+  // A confined shell copies between its mounts too (the read-only rest, each
+  // writable root), disk to disk: a file, a directory holding one, and mv,
+  // which copies and then removes.
+  const bytes = crypto.randomBytes(11 * 1024 * 1024 + 7);
+  const sum = (file) => crypto.createHash('sha256').update(fs.readFileSync(file)).digest('hex');
+  fs.writeFileSync(path.join(dir, 'random.bin'), bytes, { mode: 0o640 });
+  fs.mkdirSync(path.join(dir, 'tree/sub'), { recursive: true });
+  fs.copyFileSync(path.join(dir, 'random.bin'), path.join(dir, 'tree/sub/random.bin'));
+  fs.writeFileSync(path.join(dir, 'tree/small.txt'), 'small\n');
+  for (const root of ['out', 'other']) fs.mkdirSync(path.join(dir, root));
+  const confined = (script) => run([CONFINE, '--write', path.join(dir, 'out'), '--write', path.join(dir, 'other'), '--', 'bash', '-c', script]);
+  const copied = await confined('cp random.bin out/ && cp -r tree out/tree && mv out/random.bin other/moved.bin && ls out');
+  assert.equal(copied.code, 0, copied.err);
+  assert.equal(copied.out, 'tree\n');
+  assert.equal(copied.err, '');
+  for (const file of ['other/moved.bin', 'out/tree/sub/random.bin']) assert.equal(sum(path.join(dir, file)), sum(path.join(dir, 'random.bin')), file);
+  assert.equal(fs.statSync(path.join(dir, 'other/moved.bin')).mode & 0o777, 0o640);
+  assert.equal(fs.readFileSync(path.join(dir, 'out/tree/small.txt'), 'utf8'), 'small\n');
+  // Still only into a writable root: outside one cp is refused, nothing written.
+  const outside = await confined('cp random.bin copied.bin');
+  assert.equal(outside.code, 1);
+  assert.match(outside.err, /^cp: cannot copy 'random\.bin': EROFS/m);
+  assert.equal(fs.existsSync(path.join(dir, 'copied.bin')), false);
+  // Nor out of one through a link: the writable root's own filesystem refuses
+  // it (asked directly, as cp's command stops at the link first).
+  fs.symlinkSync(dir, path.join(dir, 'out/escape'));
+  await assert.rejects(shellFs([path.join(dir, 'out')]).cp(path.join(dir, 'random.bin'), path.join(dir, 'out/escape/escaped.bin')), /EACCES.*outside sandbox/);
+  assert.equal(fs.existsSync(path.join(dir, 'escaped.bin')), false);
 });
 
 test('each run starts from the interpreter\'s own state: its PATH, shopt, readonly', async () => {
