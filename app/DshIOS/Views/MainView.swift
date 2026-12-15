@@ -1261,8 +1261,8 @@ struct MainView: View {
     /// A tab's icon, outlined whether or not it is the one in front: left alone the system fills
     /// every icon that has a filled form, so it is told not to. On a phone the bar shows the icon
     /// alone, the name only to VoiceOver; an iPad keeps the name, which its tab bar at the top and
-    /// its sidebar show as the tab itself. `custom` is one of our own symbols in the asset catalog
-    /// (Symbols, drawn by `scripts/draw-tab-symbols.swift`), which follows weight and size like a
+    /// its sidebar show as the tab itself. `custom` is one of our own symbols (`Shared/Symbols.xcassets`,
+    /// drawn by `scripts/draw-tab-symbols.swift`), which follows weight and size like a
     /// system one.
     @ViewBuilder
     private func tabLabel(_ title: Text, _ symbol: String, custom: Bool = false) -> some View {
@@ -1468,6 +1468,8 @@ struct MainView: View {
             if let shared { await receive(shared) }
         case .app(let id):
             MiniAppPresenter.open(id)
+        case .miniApps:
+            openMiniApps()
         case .web:
             webOpen = true
         case .bot(let id):
@@ -1482,6 +1484,8 @@ struct MainView: View {
                 app.botTeam.openRequest = BotOpenRequest(route: nil)
                 app.showToast(String(localized: "找不到这个 Bot 了"), tone: .warning)
             }
+        case .bots:
+            app.botTeam.openRequest = BotOpenRequest(route: nil)
         case .balance:
             sheet = await balancePage()
         case .call:

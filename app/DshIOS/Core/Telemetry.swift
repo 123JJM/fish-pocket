@@ -362,8 +362,10 @@ extension Telemetry {
         case .new: "new"
         case .share: "share"
         case .app: "miniapp"
+        case .miniApps: "miniapps"
         case .web: "web"
         case .bot: "bot"
+        case .bots: "bots"
         case .balance: "balance"
         case .call: "call"
         }

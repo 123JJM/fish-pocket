@@ -104969,6 +104969,74 @@
         }
       }
     },
+    "点一下打开选好的 Mini App。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens the Mini App you picked in one tap."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre con un toque la miniapp que elegiste."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "タップするだけで選んだミニアプリを開きます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "한 번 눌러 고른 미니 앱을 열어요."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "點一下開啟選好的 Mini App。"
+          }
+        }
+      }
+    },
+    "点一下打开和选好的 Bot 的聊天。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens your chat with the Bot you picked in one tap."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre con un toque el chat con el Bot que elegiste."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "タップするだけで選んだ Bot とのチャットを開きます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "한 번 눌러 고른 Bot과의 채팅을 열어요."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "點一下開啟和選好的 Bot 的聊天。"
+          }
+        }
+      }
+    },
     "点一下，这句话会放进输入框，改一改再发也行。" : {
       "localizations" : {
         "en" : {
