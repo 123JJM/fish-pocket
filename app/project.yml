@@ -238,8 +238,32 @@ targetTemplates:
             echo "error: $packages is missing: run scripts/fetch-python-packages.sh"
             exit 1
           fi
-          rsync -a --delete "$packages/" "$CODESIGNING_FOLDER_PATH/python/site-packages/"
+          # Not the static libraries some packages ship to build against them (numpy's libnpymath.a):
+          # App Store Connect refuses a library outside a framework (ITMS-90171).
+          rsync -a --delete --delete-excluded --exclude '*.a' "$packages/" "$CODESIGNING_FOLDER_PATH/python/site-packages/"
           process_dylibs ../vendor/python/rooted/Python.xcframework python/site-packages
+          # CPython's framework template says iOS 13.0, but numpy, pandas and lxml are built for the
+          # app's own minimum, and App Store Connect refuses a framework whose binary needs a newer
+          # iOS than its Info.plist says (ITMS-90208). The packages' frameworks say the app's minimum,
+          # signed again as install_dylib signs them; one built for a newer iOS than that stops here.
+          for origin in "$CODESIGNING_FOLDER_PATH"/Frameworks/*.framework/*.origin; do
+            grep -q '^python/site-packages/' "$origin" || continue
+            framework="$(dirname "$origin")"
+            binary="$framework/$(basename "$origin" .origin)"
+            needs="$(otool -l "$binary" | awk '/LC_BUILD_VERSION/ { found = 1 } found && $1 == "minos" { print $2; exit }')"
+            if [ -n "$needs" ] && [ "$(printf '%s\n%s\n' "$needs" "$IPHONEOS_DEPLOYMENT_TARGET" | sort -V | tail -1)" != "$IPHONEOS_DEPLOYMENT_TARGET" ]; then
+              echo "error: $(basename "$framework") needs iOS $needs, newer than the app's $IPHONEOS_DEPLOYMENT_TARGET: rebuild it (scripts/build-python-packages.sh)"
+              exit 1
+            fi
+            plutil -replace MinimumOSVersion -string "$IPHONEOS_DEPLOYMENT_TARGET" "$framework/Info.plist"
+            /usr/bin/codesign --force --sign "$EXPANDED_CODE_SIGN_IDENTITY" ${OTHER_CODE_SIGN_FLAGS:-} -o runtime --timestamp=none --preserve-metadata=identifier,entitlements,flags --generate-entitlement-der "$framework"
+          done
+          # A static library anywhere else would be refused the same way: caught here, in every build.
+          stray="$(find "$CODESIGNING_FOLDER_PATH" -name '*.a' -type f | head -1)"
+          if [ -n "$stray" ]; then
+            echo "error: ${stray#$CODESIGNING_FOLDER_PATH/} is a static library, which App Store Connect refuses in an app"
+            exit 1
+          fi
     info:
       path: DshIOS/Info.plist
       properties:
