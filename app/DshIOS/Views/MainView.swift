@@ -8,7 +8,20 @@ import SwiftUI
 /// narrow and keep it beside the list where it is wide. On an iPhone the drawer slides in over it all.
 struct MainView: View {
     /// The phone's tabs. `pinned`: the Mini App pinned to the tab bar, when there is one (`MiniAppPin`).
-    enum HomeTab: Hashable { case sessions, bot, todo, explore, pinned }
+    enum HomeTab: Hashable {
+        case sessions, bot, todo, explore, pinned
+
+        /// The page's name in usage statistics (`Telemetry.view`).
+        var telemetryName: String {
+            switch self {
+            case .sessions: "sessions"
+            case .bot: "bots"
+            case .todo: "activity"
+            case .explore: "explore"
+            case .pinned: "miniapp"
+            }
+        }
+    }
 
     enum Sheet: String, Identifiable { case modelSettings, plugins, schedules, signIn, cordis, share, watch, capabilities, connectors, phoneControl, remote, fishPocket, deepSeekAccount, imageGen, callDial, dataExport, wellbeing; var id: String { rawValue } }
 
@@ -355,7 +368,12 @@ struct MainView: View {
         }
         // On the tab bar the Bot pages are its Bot tab. A conversation left pushed under another
         // tab is not on screen: what finishes there meanwhile is marked unread, and the watch told.
+        // Usage statistics: the page on screen when the window comes forward, and each one switched to.
+        .onChange(of: scenePhase, initial: true) { _, phase in
+            if phase == .active { Telemetry.view(tab.telemetryName) }
+        }
         .onChange(of: tab) { _, tab in
+            Telemetry.view(tab.telemetryName)
             // Somewhere else, from a row of the drawer or the tab bar: the drawer goes.
             setDrawer(false)
             navigationMark += 1
@@ -1243,8 +1261,8 @@ struct MainView: View {
     /// A tab's icon, outlined whether or not it is the one in front: left alone the system fills
     /// every icon that has a filled form, so it is told not to. On a phone the bar shows the icon
     /// alone, the name only to VoiceOver; an iPad keeps the name, which its tab bar at the top and
-    /// its sidebar show as the tab itself. `custom` is one of our own symbols in the asset catalog
-    /// (Symbols, drawn by `scripts/draw-tab-symbols.swift`), which follows weight and size like a
+    /// its sidebar show as the tab itself. `custom` is one of our own symbols (`Shared/Symbols.xcassets`,
+    /// drawn by `scripts/draw-tab-symbols.swift`), which follows weight and size like a
     /// system one.
     @ViewBuilder
     private func tabLabel(_ title: Text, _ symbol: String, custom: Bool = false) -> some View {
@@ -1450,6 +1468,8 @@ struct MainView: View {
             if let shared { await receive(shared) }
         case .app(let id):
             MiniAppPresenter.open(id)
+        case .miniApps:
+            openMiniApps()
         case .web:
             webOpen = true
         case .bot(let id):
@@ -1464,6 +1484,8 @@ struct MainView: View {
                 app.botTeam.openRequest = BotOpenRequest(route: nil)
                 app.showToast(String(localized: "找不到这个 Bot 了"), tone: .warning)
             }
+        case .bots:
+            app.botTeam.openRequest = BotOpenRequest(route: nil)
         case .balance:
             sheet = await balancePage()
         case .call:
@@ -1498,6 +1520,14 @@ struct MainView: View {
     /// What another app shared (the share extension): into the composer of the Bot, the group or
     /// the new conversation picked there, keyboard up, nothing sent.
     private func receive(_ shared: ShareInbox.Taken) async {
+        // Usage statistics: where it went, and what kind of thing it was; never what.
+        let into = switch shared.target {
+        case .newConversation: "new"
+        case .bot: "bot"
+        case .room: "group"
+        case .miniApp: "miniapp"
+        }
+        Telemetry.record("share.\(into)", ["files": .number(Double(shared.files.count))])
         // Mini App files, in the edition that imports them (the extension offers it nowhere else);
         // otherwise they are files like any other, for a new conversation.
         if case .miniApp = shared.target, MiniAppTransfer.available {

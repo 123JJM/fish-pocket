@@ -764,6 +764,7 @@ struct ConversationView: View {
             HStack(spacing: 8) {
                 Button {
                     Haptics.tap()
+                    Telemetry.record("suggest.import-deepseek")
                     showDeepSeekImport = true
                 } label: {
                     Label("导入 DeepSeek 会话", systemImage: "square.and.arrow.down")
@@ -774,9 +775,12 @@ struct ConversationView: View {
                         .background(Palette.ink, in: Capsule())
                         .hitTarget()
                 }
-                ForEach(inChat(model) ? Self.chatSuggestions : Self.suggestions, id: \.self) { text in
+                let list = inChat(model) ? Self.chatSuggestions : Self.suggestions
+                ForEach(Array(list.enumerated()), id: \.element) { index, text in
                     Button {
                         Haptics.tap()
+                        // Which card, by its place in the list: the text is the app's own, but in any language.
+                        Telemetry.record("suggest.\(inChat(model) ? "chat" : "agent").\(index + 1)")
                         model.composer.text = text
                         model.composer.requestFocus()
                     } label: {
@@ -1332,7 +1336,7 @@ private struct TimelineList: View {
 
     var body: some View {
         // A Bot's chat leaves out the turns that answered another Bot (ds-bot draws none of them).
-        let items = bot.map { bot in model.items.filter { !bot.hides($0) } } ?? model.items
+        let items = bot.map { bot in model.items.filter { !bot.hides($0, turns: model.turnInfo) } } ?? model.items
         // A message just sent comes last, in the row its durable message takes over (`SessionModel.rowId`).
         let bubbles = model.composer.bubbles.map { TimelineItem.user(seq: .max, text: $0.text, attachments: $0.stored ?? [], requestId: $0.id) }
         let rows = (items + bubbles).enumerated().map { Row(id: model.rowId($0.element), index: $0.offset, item: $0.element) }

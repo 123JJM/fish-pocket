@@ -143,6 +143,9 @@ private struct GuardianPromptSheet: View {
                 dismiss()
             }
         }
+        // Presented from UIKit, it has no tint from the app's root: before iOS 26 its ✕ came out
+        // the system blue.
+        .inkTint()
         // Swiped away: the action does not happen.
         .onDisappear { answer.give(false) }
     }

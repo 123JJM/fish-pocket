@@ -48,11 +48,16 @@ struct BotTimeline: Equatable {
     static let handoffReply = "Noted. I have my handoff note and carry on from here."
 
     /// The handoff package and its fixed reply are the plugin's bookkeeping, not the conversation.
-    func hides(_ item: TimelineItem) -> Bool {
+    /// A turn that only thought, with no reply (`TurnInfo.silent`) or cut for the next one
+    /// (`mergedOnward`), is left to its notice while thinking is not shown: drawn, it would be an
+    /// empty reply. `turns` is the session's `turnInfo`.
+    func hides(_ item: TimelineItem, turns: [Int: TurnInfo] = [:]) -> Bool {
         switch item {
         case .trigger(let trigger): return trigger.handoff
         case .assistant(let turn, let blocks, _, _):
             if hiddenTurns.contains(turn) { return true }
+            if !showsThinking, let info = turns[turn], info.silent || info.mergedOnward,
+               blocks.allSatisfy({ if case .reasoning = $0 { true } else { false } }) { return true }
             let texts = blocks.compactMap { if case .text(_, let text) = $0 { text } else { nil } }
             return texts.count == 1 && texts[0].trimmingCharacters(in: .whitespacesAndNewlines) == Self.handoffReply
         default: return false

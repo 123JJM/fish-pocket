@@ -262,7 +262,9 @@ final class ComposerModel {
     /// Cleared here; hidden until the projection catches up.
     private var clearedGoalId: String?
 
-    @ObservationIgnored private var failedDrafts: [(seq: Int, text: String, quotes: [String])] = []
+    /// Messages that did not go, put back in the input. Each keeps its request id: one the engine
+    /// did not answer may still have reached it, and sent again under the same id it is not taken twice.
+    @ObservationIgnored private var failedDrafts: [(seq: Int, text: String, quotes: [String], requestId: String, attachments: [UUID])] = []
     @ObservationIgnored private var restoredText: String?
     @ObservationIgnored private var restoredQuotes: [String] = []
     @ObservationIgnored private var sendSeq = 0
@@ -535,7 +537,10 @@ final class ComposerModel {
         // Words of hurting oneself or of a scam bring up the help lines (Bots and calls).
         Wellbeing.shared.heard(draft, in: sessionId, app: app)
         let sent = attachments
-        let requestId = PromptRequest.id(chat: PromptRequest.chat(of: session, app: app), form: form ?? (spoken ? .voice : .typed), origins: sent.map(\.origin))
+        // The one message put back, sent again as it was, keeps its request id (`failedDrafts`).
+        let again = failedDrafts.count == 1 && failedDrafts[0].text == draft && failedDrafts[0].quotes == sentQuotes
+            && failedDrafts[0].attachments == sent.map(\.id) ? failedDrafts[0].requestId : nil
+        let requestId = again ?? PromptRequest.id(chat: PromptRequest.chat(of: session, app: app), form: form ?? (spoken ? .voice : .typed), origins: sent.map(\.origin))
         spoken = false
         let stored = sent.compactMap(\.stored)
         let submission = PendingSubmission(
@@ -568,32 +573,73 @@ final class ComposerModel {
         libraryAssets = [:]
         if !sentQuotes.isEmpty { quotes = [] }
         Task {
+            var going = sent
             do {
                 guard let session else { throw CancellationError() }
-                var content = try Self.content(for: sent)
-                if !trimmed.isEmpty { content.append(["type": "text", "text": .string(trimmed)]) }
-                try await session.prompt(content: content, steer: steer, requestId: requestId)
+                var restaged = false
+                while true {
+                    do {
+                        var content = try Self.content(for: going)
+                        if !trimmed.isEmpty { content.append(["type": "text", "text": .string(trimmed)]) }
+                        try await session.prompt(content: content, steer: steer, requestId: requestId)
+                        break
+                    } catch where !restaged && Self.notStaged(error) {
+                        // The Host forgot the uploads (an engine restart): once more, with them sent again.
+                        restaged = true
+                        guard let fresh = await restage(going) else { throw error }
+                        going = fresh
+                    }
+                }
                 ShareSuggestions.didSend(in: sessionId, app: app)
                 mentions = [:]
                 // The Host has the bytes now: the private copies are done with.
-                for attachment in sent { attachment.removeCopy() }
+                for attachment in going { attachment.removeCopy() }
                 // A safety net: the message or its queue row normally retires the echo first.
                 try? await Task.sleep(for: .seconds(30))
                 retire(requestId)
             } catch {
                 retire(requestId)
-                restoreFailed(seq: seq, draft: draft, quotes: sentQuotes, attachments: sent)
+                // Uploads the Host still does not know come back failed: a tap sends them again.
+                if Self.notStaged(error) {
+                    for index in going.indices {
+                        if case .ready = going[index].upload { going[index].upload = .failed(attachmentErrorText(reason: "FILE_NOT_STAGED")) }
+                    }
+                }
+                restoreFailed(seq: seq, draft: draft, quotes: sentQuotes, attachments: going, requestId: requestId)
                 Haptics.error()
-                app.showToast(errorText(error))
+                app.showToast(EngineClient.unanswered(error) ? String(localized: "引擎没有响应，消息没发出去，已放回输入框") : errorText(error))
             }
         }
     }
 
+    /// The Host refused a prompt for citing a receipt it does not have.
+    private static func notStaged(_ error: Error) -> Bool {
+        guard let error = error as? EngineError, error.code == "session/attachment-invalid" || error.code == "subagent/attachment-invalid" else { return false }
+        return error.detail["details"]["reason"].string == "FILE_NOT_STAGED"
+    }
+
+    /// The Host keeps the receipts of its uploads in memory only, so an engine restart forgets
+    /// them: the stored files stay, but a prompt cites a receipt, never a stored file. Each one
+    /// goes up again from its private copy, one after another (the Host scales images one at a
+    /// time), never as bytes in the prompt. Nil when a copy is gone or an upload fails.
+    private func restage(_ sent: [DraftAttachment]) async -> [DraftAttachment]? {
+        var restaged = sent
+        for index in restaged.indices {
+            guard case .ready = restaged[index].upload else { continue }
+            guard let file = restaged[index].file, FileManager.default.fileExists(atPath: file.path) else { return nil }
+            let mediaType: String? = if case .image(let mediaType, _, _) = restaged[index].kind { mediaType } else { nil }
+            guard let reply = try? await upload(file, name: restaged[index].name, mediaType: mediaType, progress: { _, _ in }) else { return nil }
+            restaged[index].upload = .ready(receiptId: reply.receipt)
+            restaged[index].stored = reply.stored
+        }
+        return restaged
+    }
+
     /// Failed drafts come back in send order, joined by blank lines, only into an
     /// empty input (or one still holding the last restore); attachments always return.
-    private func restoreFailed(seq: Int, draft: String, quotes failed: [String], attachments sent: [DraftAttachment]) {
+    private func restoreFailed(seq: Int, draft: String, quotes failed: [String], attachments sent: [DraftAttachment], requestId: String) {
         attachments = sent + attachments
-        failedDrafts.append((seq, draft, failed))
+        failedDrafts.append((seq, draft, failed, requestId, sent.map(\.id)))
         guard text.isEmpty || text == restoredText, quotes.isEmpty || quotes == restoredQuotes else { return }
         let ordered = failedDrafts.sorted { $0.seq < $1.seq }
         let joined = ordered.map(\.text).filter { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }.joined(separator: "\n\n")
@@ -972,6 +1018,27 @@ final class ComposerModel {
         attachments.first { $0.id == id }?.removeCopy()
         attachments.removeAll { $0.id == id }
         libraryAssets[id] = nil
+    }
+
+    /// 标注 on a picture in the draft: the marked copy takes its place, so only the marked one
+    /// goes, as from the conversation. Returns the refusal to show, if any (the picture stays).
+    @discardableResult
+    func replaceImage(_ id: UUID, with marked: UIImage) -> String? {
+        let name = String(localized: "标注") + ".jpg"
+        guard let index = attachments.firstIndex(where: { $0.id == id }) else { return addImage(marked, name: name) }
+        // Out of the count first, so a full draft can still take the marked copy.
+        let original = attachments.remove(at: index)
+        if let refusal = addImage(marked, name: name, origin: original.origin) {
+            attachments.insert(original, at: index)
+            return refusal
+        }
+        attachments.insert(attachments.removeLast(), at: index)
+        uploadTasks[id]?.cancel()
+        uploadTasks[id] = nil
+        uploadQueue.removeAll { $0 == id }
+        original.removeCopy()
+        libraryAssets[id] = nil
+        return nil
     }
 
     // MARK: A draft sent from another conversation (`ChatWorkspace`)

@@ -15,6 +15,8 @@
 #import "DshCallBridge.h"
 #import "DshDeskPetBridge.h"
 #import "DshMiniAppBridge.h"
+// And the document viewer behind office_render, a hidden WKWebView.
+#import "DshOfficeBridge.h"
 // The engine's filesystem view (DshRoot), so the browser can turn the engine's paths into the app's
 // when it saves a download or uploads a file. Plain C, no Node.
 #import "root.h"

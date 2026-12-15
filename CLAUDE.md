@@ -242,7 +242,8 @@ Agent 通过 `bash` 里的 `browser` 命令操作工作台浏览器（用法在 
 - **应用列表只在可能变了的时候读**（`MiniAppStore`）：读一遍要打开每个应用的 `app.json`、遍历每个应用的全部文件看要不要发布。启动时在后台读一次，之后只在 Agent 一轮结束（后台读）和 App 自己删除、固定应用时重读；页面出现、切 Tab、回到前台都不读。以前「活动」「探索」每次出现都在主线程读一遍，真机上切 Tab 掉帧。以后加列出 Mini Apps 的地方用 `loadIfNeeded()`，不要在 `onAppear` 里调 `refresh()`。
 - **加载**：`app/DshIOS/MiniApps/MiniAppServer.swift` 用自定义协议 `fishapp://<id>/` 提供文件，只给本应用文件夹里的东西；用户那边提供发布版，Agent 浏览器那边提供开发版、返回时用 Sucrase（JavaScriptCore 里跑，没有 JIT，所以只在创作时编译）编译；页面开头注入 import map（`react` 等指向内置的 React）和错误上报脚本。
 - **隔离**：每个应用一个独立的 `WKWebsiteDataStore`（按 id 派生），删应用时一起删；能联网，但用内容规则拦掉 localhost、127.x 等本机地址；本机能力只经 SDK 按上面「本机能力」一条开放。后台脚本不在网页里，没有这些隔离，只能用 SDK 给它的那几样（见「后台运行」）。
-- **入口**：「探索」页「创作」一组的「Mini Apps」、「活动」页状态卡下面常驻的「Mini Apps」一节（一排图标，只列自己做的；一个都没有时才列示例，下面一行小字注明是示例、可能随版本更新或下架；点一下打开，最后是「新建」；下面一行「全部 Mini Apps」进整页，见「活动」一节）、聊天里单独一行的 `[名字](fishapp://<id>)` 链接会显示成卡片、`fishpocket://app/<id>` 链接（旧的 `dsh://app/<id>` 也认）、「Mini Apps」小组件（`app/LiveActivity/MiniAppsWidget.swift`）、快捷指令里的「打开 Mini App」（见「快捷指令和 Siri」）。
+- **联网**（`MiniAppNetwork.swift`）：页面自己的 `fetch` 跑在 WKWebView 里，受浏览器的跨域限制（页面的来源是 `fishapp://<id>`），对方接口不回 `Access-Control-Allow-Origin` 就读不到，哪怕 Agent 用 `curl` 试过能通。所以 SDK 1.2 加了 `fishpocket.net.fetch`：参数和返回的 `Response` 都和 `fetch` 一样，由 App 用 URLSession 代发，不受跨域限制，不经过引擎（打开 Mini App 本来就不需要引擎）。它只转发，方法、请求头、请求体原样发出，不审内容、不要权限；只守几条底线：只发 http、https，不发本机地址（跳转后的也查），不带 Cookie 和用户的登录态，60 秒超时，响应最大 10 MB。请求体和响应体以 base64 过桥，二进制照样收发。Agent 的浏览器里也能用（Agent 边做边试），导入的应用不给（受限模式）。后台脚本的 `fetch` 走同一段代码（`MiniAppNetwork.send`），只是收发文本。ATS 只放开了本地网络，所以公网上只能发 https。
+- **入口**：「探索」页「创作」一组的「Mini Apps」、「活动」页状态卡下面常驻的「Mini Apps」一节（一排图标，只列自己做的；一个都没有时才列示例，下面一行小字注明是示例、可能随版本更新或下架；点一下打开，最后是「新建」；下面一行「全部 Mini Apps」进整页，见「活动」一节）、聊天里单独一行的 `[名字](fishapp://<id>)` 链接会显示成卡片、`fishpocket://app/<id>` 链接（旧的 `dsh://app/<id>` 也认）、「Mini Apps」小组件（`app/LiveActivity/MiniAppsWidget.swift`）、快捷指令里的「打开 Mini App」、控制中心和锁屏上的「Mini App」控件（都见「快捷指令和 Siri」）。
 - **固定成一个 Tab**（`MiniAppPin.swift`）：全屏页左上角的图钉一点就固定（固定后变实心，再点取消；已经固定了别的时先问要不要换），应用 ··· 菜单和 Mini Apps 页的长按菜单里也有「固定到 Tab 栏」，最多固定一个，固定别的就替换它（菜单里写明替换谁）。Agent 用 `mini-app pin <id>` 固定（`engine/runtime/mini-app.mjs` 经本机能力 `miniapp` 到 `MiniAppPinAgent.swift`），已经固定了别的时不换，带 `--replace` 才换，什么时候固定、换之前先问用户写在 mini-apps skill 里。Tab 上是应用自己的图标画的 Tab 样子（见下面「图标」），没画、在等审核或没通过时用统一的 `fp.miniapp` 图标（和会话、Bot 的图标同一个脚本 `scripts/draw-tab-symbols.swift` 生成），标题是应用的名字，Tab 里是应用的整页（同全屏页，没有 ✕）。固定的是哪个存在 UserDefaults 的 `dsh.miniApp.pinned`，删掉应用时一起取消固定；已经固定在 Tab 里的应用从别处打开时直接切到那个 Tab（`bringForward`），不再开一份。
 - **放到主屏幕**：Mini App 和网页版的「添加到主屏幕」只给两种方式（`AddToHomeScreenSheet`）：小组件（「Mini Apps」「网页版」）、快捷指令（「打开 Mini App」「打开网页版」）。两种都直接进 App，不经过网页，但 App 没法替用户建好，只能写明步骤。以后加别的可放到主屏幕的东西，这两种都要有。原来的第三种 Safari 图标（`HomeScreenShortcut`，每次点开都要先加载官网的 `/add-to-home/` 页面）已经从界面上隐藏，代码留着；用户以前加到桌面的这种图标要一直能用，所以官网的 `/add-to-home/` 页面、它跳回 App 的链接（含 `scheme=dsh`）都不能动。
 - **叫法**：界面上叫 Mini App。探索页的那一行、页面标题、小组件这类指一整组的地方用复数 Mini Apps，指其中一个时用单数 Mini App（「删除 Mini App」「3 个 Mini App」）。简体、繁体中文都直接写英文，不译成「小工具」「應用」：繁体里「小工具」是系统对小组件的叫法，「应用」又会让人以为是我们提供的 App；其他语言用各自的写法（Miniapps、ミニアプリ、미니 앱）。替用户写好、发给 Agent 的话（「帮我做一个记账小工具」）照口语写，不受这条限制。
@@ -289,11 +290,12 @@ App 里打开的网页版是 DSH 官方的网页界面（`WebFallbackView`），
 
 App 给系统提供五个操作：新对话、打开 Bot、打开 Mini App、打开网页版、查看余额。用户装好 App 就能在「快捷指令」里看到，也能对 Siri 说，不用设置。
 
-- 操作在 `app/DshIOS/ShortcutIntents.swift`，「新对话」「打开 Mini App」「打开网页版」在 `app/Shared`（小组件和控制中心也用）。「打开 Mini App」「打开网页版」也是把它们放到主屏幕、点开不经过网页的办法之一（见 Mini Apps 一节的「放到主屏幕」）。Siri 说法和「快捷指令」首页的格子在 `app/DshIOS/AppShortcuts.swift`，说法的译文在 `app/DshIOS/AppShortcuts.xcstrings`，`scripts/sync-strings.sh` 不管它，要手动补齐各语言；每句说法都必须带上 App 名。
+- 操作在 `app/DshIOS/ShortcutIntents.swift`，「新对话」「打开 Mini App」「打开网页版」和 Bot 的实体（`BotEntity`）在 `app/Shared`（小组件和控制中心也用）。「打开 Mini App」「打开网页版」也是把它们放到主屏幕、点开不经过网页的办法之一（见 Mini Apps 一节的「放到主屏幕」）。Siri 说法和「快捷指令」首页的格子在 `app/DshIOS/AppShortcuts.swift`，说法的译文在 `app/DshIOS/AppShortcuts.xcstrings`，`scripts/sync-strings.sh` 不管它，要手动补齐各语言；每句说法都必须带上 App 名。
 - Bot 和 Mini App 的列表来自 App Group 里 App 写好的文件（`Share/targets.json`、`mini-apps.json`），系统读它们不需要引擎。列表变了要调 `DshShortcuts.updateAppShortcutParameters()`，Siri 才认得新名字。
 - 「打开 Bot」「打开 Mini App」的参数必须是必填。改成选填后，系统在「快捷指令」首页就不再按 Bot、按 Mini App 展开格子。
 - iOS 26 及以前，新建自动化时那排 App 格子只列基础操作，选不了具体是哪个 Bot，所以要走「新建空白自动化」（iOS 26 叫「创建新快捷指令」）再搜「Bot」：iOS 18 起搜索结果直接列出每个 Bot，iOS 17 只有「打开 Bot」，加上后再点参数选。iOS 27 起自动化并进了普通快捷指令：先点「自动化」设触发条件，再搜「Bot」点选，返回即保存。这些步骤写在探索页的「快捷指令」教程里（`ShortcutsGuidePage`），按系统版本各一套。系统改了这套界面，或者新增、改名了操作，就去 iOS 17、18、26、27 的模拟器上照着走一遍，再改教程。
 - 模拟器上定时自动化不会真的触发，「到点打开」只能在真机上验证。
+- **控制中心、锁屏和操作按钮上的控件**（iOS 18 起，`app/LiveActivity/*Control.swift`）：新对话、Mini App、Bot、DeepSeek 官方网页。Mini App 和 Bot 的控件添加时就让用户选是哪一个（`promptsForUserConfiguration`），放几个各开各的；控件上是它现在的名字，图标是 Tab 栏的 `fp.miniapp`、`fp.bot`（控件只能放符号，`app/Shared/Symbols.xcassets` 主 App 和小组件扩展共用）。选的那个删掉、隐藏了，或者没选，控件显示「Mini Apps」「Bot」，点了打开 Mini Apps 页、Bot 页（`fishpocket://apps`、`fishpocket://bots`），不悄悄换成别的。控件的按钮不管哪种状态只能是同一种操作，所以点按走只带链接的 `ControlLinkIntent`（不在「快捷指令」里列出），不用带实体的「打开 Mini App」「打开 Bot」。列表变了，App 写完 `mini-apps.json`、`targets.json` 时顺手 `ControlCenter.reloadControls`。
 
 ## 系统分享（分享扩展）
 
@@ -308,7 +310,7 @@ App 给系统提供五个操作：新对话、打开 Bot、打开 Mini App、打
 
 ## 链接前缀：`fishpocket`，`dsh` 只作兼容
 
-App 的链接前缀是 `fishpocket://`（`DSH_URL_SCHEME`）。早先用的 `dsh://` 太通用，可能和别的 App（比如 DeepSeek 官方的 DSH App）撞上，几个 App 注册同一个前缀时 iOS 打开哪一个是不确定的，所以换成了独占的前缀。路由都在 `app/Shared/DshLink.swift`：`session`、`new`、`share`、`app`、`web`、`bot`、`balance`。
+App 的链接前缀是 `fishpocket://`（`DSH_URL_SCHEME`）。早先用的 `dsh://` 太通用，可能和别的 App（比如 DeepSeek 官方的 DSH App）撞上，几个 App 注册同一个前缀时 iOS 打开哪一个是不确定的，所以换成了独占的前缀。路由都在 `app/Shared/DshLink.swift`：`session`、`new`、`share`、`app`、`apps`、`web`、`bot`、`bots`、`balance`、`call`。
 
 - **`dsh` 永久保留，只用来兼容。**它写在 `DSH_LEGACY_URL_SCHEME`，主 App 同时注册两个前缀，`DshLink(url:)` 两个都认，`handlesExternalEvents` 两个都交给已开的窗口。用户桌面上已有的网页版和 Mini App 图标网址里写死了 `scheme=dsh`，快捷指令、NFC 自动化、旧聊天记录里也可能有 `dsh://`，所以不能删。
 - **新生成的链接一律用 `fishpocket`**（`DshLink.scheme`）：小组件、灵动岛、分享扩展、主屏幕图标（官网 `/add-to-home/` 的 `scheme=`）、iCTRL 回调、引擎拿到的 `FISH_POCKET_URL_SCHEME`。不要在代码、skill 或文案里新写 `dsh://`。
@@ -578,6 +580,32 @@ App 不内置图片，设置页里「微信交流群」一行是个链接，在�
 ## 服务端公告
 
 大陆版打开 App、回到前台时读 `GET /v1/app/options` 的 `notice`（`id`、`title`、`body`，可选 `url`），有就在「新功能」、绑定手机号之后弹一次（`AppNoticeSheet`），按 `id` 记住看过的，同一条不再弹；没有这个字段时什么都不显示。文字是服务端写的，原样显示、不翻译。Debug 版用 `-dshOpen notice` 看一条演示公告。
+
+## 使用统计（遥测）
+
+App 把使用统计直接发给 Fish Pocket 服务那边自己部署的 Umami（开源统计），用来看用户实际在用哪些功能、哪里出错，登录了的还能按账号查。`Core/Telemetry.swift` 管开关、队列和发送，`Core/TelemetryUpload.swift` 管发出去的格式（Umami 的 `POST /api/batch`），`Core/TelemetryNames.swift` 管事件名，`scripts/test-swift-units.sh` 测后两个。**只记名字、次数和时间，从不记任何人写的文字。**
+
+- **发到哪**：`<FISH_POCKET_STATS_URL>/api/batch`，用本版本在统计里的网站 ID。两个都是构建设置（`FISH_POCKET_STATS_URL`、`FISH_POCKET_STATS_WEBSITE`，写进 Info.plist 的 `FishPocketStatsURL`、`FishPocketStatsWebsite`；云端从工作流的环境变量读，本地从 `.env.local` 读，和服务地址一样）。统计地址和服务地址分开设，两个版本可以共用一套统计。有一个没带，构建就不发，设置里也没有这个开关。App 直接说 Umami 的格式，以后换统计服务要发版。
+- **默认关闭，用户自己打开**：登录页的登录按钮上面有一个「允许发送使用统计」的勾选框（`StatsConsent`，两个版本都有，不勾也能登录），和「设置 → 使用统计」是同一个开关。只有用户勾了、打开了才发，以后也别改成默认开。关掉时还没发的一起丢掉。大陆版同意隐私政策之前什么都不发（`PrivacyConsent`）。勾选框和设置里的说明都写明只记功能的使用和出错情况、不含聊天记录和用户写的内容。
+- **用户的操作一次一条，Agent 的合并计数**：用户自己做的事用 `Telemetry.record("功能.细分")`，一次一条、带它发生的时间；页面出现在屏幕上用 `Telemetry.view`，记成 Umami 的页面浏览：窗口回到前台时的当前 Tab、每次切 Tab，以及主要页面每次出现（页面上加 `.statsPage("名字")`，名字是一个小写词，可以带 `-`）。Agent 做的事（工具调用 `tool.*`、工具出错 `tool.*.error`、命令 `cmd.*`、回合结果 `turn.*`、回合由什么开始 `turn.from.*`）在引擎里数（`engine/plugins/ios-telemetry`），见下一条。另有启动 `app.launch`、每天一次的概况 `config`（见「每天的概况」）。
+- **Agent 做的事在引擎里数**：定时任务、聊天软件发来的消息、群聊成员、Bot 的后台任务都在没人打开的会话里跑，App 看不到，所以 `ios-telemetry` 插件听所有会话的事件，按名字累计，存在 `$DSH_IOS_DATA/telemetry-counts.json`（引擎重启不丢）。App 每次发送前调 `GET /api/ios-telemetry?enabled=1` 取走总数、引擎清零，再按 `Telemetry.count` 发出去：一项一条，`count` 是次数，时间是取走的那一刻（`TelemetryUpload.counted`）。统计关着时 App 调 `?enabled=0`，引擎清掉总数、不再计数；引擎连上时也同步一次开关（`Telemetry.engineConnected`）。工具名和命令的规则只在插件里：连接器的工具一律记 `tool.mcp`，`bash` 只认插件 `COMMANDS` 里的命令和 `device` 的能力名（`engine/test/ios-telemetry.test.mjs` 查这份能力名和 `device` 的能力表一致），别的命令不记名字。`turn.from.*` 是开始这一轮的来源：`app`、`im`（聊天软件）、`api`（Bot API）、`web`（别的客户端）、`schedule`、`group`（群聊转给成员）、`team`（DS Bot 别的转交）、`subagent`、`call-idle`、`other`。
+- **什么时候发**：App 在前台时每 45 秒一次，攒满 30 条马上发，离开前台再发一次，一批最多 100 条；没网、服务停了、被限流（5xx、429）时留在手机上（Application Support 的 `telemetry-pending.json`，最多 1000 条）下次再发，别的错误（格式不对）丢掉不重发。
+- **统计里不放账号，不带 IP**：发给统计的不带运行时密钥，也不带任何账号信息，只带一个随机的安装 ID（UserDefaults 里，删 App 重装就换）。Umami 按 IP、User-Agent 和 `id` 算访客，所以 IP 和 User-Agent 都填固定值（`TelemetryUpload.ip`、`userAgent`），`id` 填安装 ID：同一个安装换网络、升级都是同一个访客，Umami 也不按 IP 查地区。Bundle ID 记在 hostname，版本和 build 记在 tag。
+- **按账号查靠服务端的对照表**：登录了 Fish Pocket 账号、统计开着时，App 每天最多一次（换了账号立刻）调 `POST /v1/telemetry/install`（带 session，`{installId}`），服务端记下这个安装 ID 属于哪个账号，注销账号时删掉（`Telemetry.linkToday`，账号由 `AppModel` 通过 `Telemetry.shared.account` 给）。失败了十分钟后再试。账号只进这张表，不进发给统计的事件。
+- **加事件**：名字是最多四段、点分的小写字母、数字和 `_` `-`，48 字以内，不合格的直接丢掉（`TelemetryNames.counter`）。现在有：
+  - 发消息 `send.<会话类型>.<发送方式>`（在 `PromptRequest.id` 里，所有发消息的入口都经过它）、附件来源 `attach.*`、新会话页的建议卡片 `suggest.<agent|chat>.<第几张>` 和 `suggest.import-deepseek`。
+  - 新用户走到哪一步：统计打开以后第一次发消息 `first.send`、第一次收到完整回复 `first.reply`（`Telemetry.first`，每个安装各一次）。
+  - Fish Pocket 账号：登录 `account.signin.<apple|phone>`、绑定手机号 `account.bind-phone`、注销 `account.delete`（失败的加 `.failed`，带服务端的错误码，不带提示文字）、退出 `account.signout`；购买 `buy.start`、`buy.paid`、`buy.pending`、`buy.cancel`、`buy.failed`、`buy.credited`、`buy.credit-failed`（带 App Store 的商品 ID）、`buy.restore`。打开购买页另记页面浏览（`fishpocket-signin`、`fishpocket`、积分用完时的 `fishpocket-topup`）。
+  - DS Bot 的操作：经 `BotModel.call` 的那几个用户操作（新建、删除、编辑 Bot 和群聊，定时任务，连接器，聊天软件，回答审批和提问等，名单在 `BotModel.counted`）记 `bot.<操作名>`，失败的 `bot.<操作名>.failed`。
+  - 语音：发起通话 `call.<session|bot>`、结束 `call.end`（`by`：用户、对方挂断、没人说话、被系统打断；`seconds`）、失败 `call.failed`（`kind`：没设置好、麦克风、识别、合成被拒、音频）；朗读 `readaloud`、语音消息 `voicemsg.play`。
+  - Mini App（示例按 id，用户自己做的只记 `miniapp.mine`）、插件安装和更新的结果 `plugin.<install|update>.<done|failed|cancel>`、操控手机 `phone-control.<start|stop>`。
+  - 出错：引擎启动 `engine.ready`（`ms`：启动用了多久）、`engine.restart`、`engine.stalled`、`engine.exited`、`engine.install-failed`、`engine.unsupported`；连 Fish Pocket 服务失败按接口和状态计数 `fp.fail.<接口>.<状态码或 offline>`。
+  - 从 App 外面进来：链接 `open.link.<打开的东西>`（小组件、主屏幕图标、NFC、灵动岛）、快捷指令和 Siri `open.shortcut.<打开的东西>`、系统分享 `share.<去处>`（带文件个数）。点通知打开的分不出来，没记。
+
+  以后新加用户能感知的功能，在它的入口加一个 `record`；新加主要页面，加 `.statsPage`。
+- **每天的概况 `config`**：是否登录、默认模型是 Fish Pocket、DeepSeek 账号、DeepSeek API Key 还是其他，Bot、群聊、自己做的 Mini App、连着的连接器、开着的定时任务的个数，连着的聊天软件（平台名）、App 里打开的本机能力（能力名）、语音的接入方式、朗读用哪家、桌宠和后台保活的开关、远程控制配了几台电脑、有没有固定的 Mini App、装了几天（`install_days`），另带系统版本和机型。只放个数、开关和 App 自己定的名字。
+- **不能出现在事件名里的**：用户起的名字（Bot、群聊、Mini App、自定义的模型服务、连接器）、命令的参数、文件名、插件的包名、任何输入和服务端给的提示文字。
+- **改了发出去的内容就改隐私政策**：新的事件名、`config` 里新的字段、新的一类事件（不只是同类里多一个功能），要同时改官网隐私政策和 `PRIVACY.md` 的「使用统计」一节，写清发什么、不发什么。
 
 ## 未成年人模式
 

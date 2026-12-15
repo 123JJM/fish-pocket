@@ -270,7 +270,9 @@ final class FishPocketAccount {
             body["fullName"] = .string(name)
         }
         if let email = credential.email { body["email"] = .string(email) }
-        try await completeSignIn(http.send("POST", "v1/auth/apple", body: .object(body)))
+        try await Self.counted("account.signin.apple") {
+            try await completeSignIn(http.send("POST", "v1/auth/apple", body: .object(body)))
+        }
     }
 
     /// Ask for a code; returns when another may be requested.
@@ -287,7 +289,22 @@ final class FishPocketAccount {
 
     func signInWithPhone(_ phone: String, code: String) async throws {
         guard let http else { throw FishPocketError(status: 0, code: "unavailable", message: "") }
-        try await completeSignIn(http.send("POST", "v1/auth/phone", body: ["phone": .string(phone), "code": .string(code)]))
+        try await Self.counted("account.signin.phone") {
+            try await completeSignIn(http.send("POST", "v1/auth/phone", body: ["phone": .string(phone), "code": .string(code)]))
+        }
+    }
+
+    /// Runs a step of signing in or buying and puts it in usage statistics: `name` once it went
+    /// through, `name.failed` with the service's error code (never its message) when it did not.
+    private static func counted(_ name: String, _ step: () async throws -> Void) async throws {
+        do {
+            try await step()
+            Telemetry.record(name)
+        } catch {
+            let code = (error as? FishPocketError).map { $0.code.isEmpty ? "http-\($0.status)" : $0.code } ?? "error"
+            Telemetry.record("\(name).failed", ["code": .string(String(code.prefix(40)))])
+            throw error
+        }
     }
 
     private func completeSignIn(_ reply: JSON) async throws {
@@ -403,7 +420,10 @@ final class FishPocketAccount {
 
     /// Bind `phone` with the code sent to it, in place of the account's previous number.
     func bindPhone(_ phone: String, code: String) async throws {
-        let reply = try await authorized("POST", "v1/me/phone", body: ["phone": .string(phone), "code": .string(code)])
+        var reply: JSON = .null
+        try await Self.counted("account.bind-phone") {
+            reply = try await authorized("POST", "v1/me/phone", body: ["phone": .string(phone), "code": .string(code)])
+        }
         if reply["user"]["uid"].string != nil { user = User(reply["user"]) }
         phoneRequired = reply["phoneRequired"].bool ?? false
         phonePrompt = false
@@ -515,6 +535,7 @@ final class FishPocketAccount {
 
     /// Sign out this device: the server revokes its session and runtime key, the engine forgets the key.
     func signOut() async {
+        Telemetry.record("account.signout")
         if FishPocketKeychain.read(Stored.refresh) != nil {
             // Built per attempt: a renewal in between rotates the refresh token to revoke.
             _ = try? await authorized("POST", "v1/auth/logout") {
@@ -529,7 +550,7 @@ final class FishPocketAccount {
 
     /// Delete the account; remaining credits are forfeited.
     func deleteAccount() async throws {
-        _ = try await authorized("DELETE", "v1/me")
+        try await Self.counted("account.delete") { _ = try await authorized("DELETE", "v1/me") }
         await forget()
     }
 
@@ -792,21 +813,28 @@ final class FishPocketAccount {
         }
         purchasing = product.id
         defer { purchasing = nil }
+        // The steps of buying, by the product's App Store id (`credits_…`, `go_monthly`): which was
+        // picked, and whether it went through, was left or failed.
+        let item: [String: JSON] = ["product": .string(product.id)]
+        Telemetry.record("buy.start", item)
         // The token ties the purchase to this account on the App Store's side as well.
         var options: Set<Product.PurchaseOption> = []
         if let appAccountToken { options.insert(.appAccountToken(appAccountToken)) }
         do {
             switch try await product.purchase(options: options) {
             case .success(let verification):
+                Telemetry.record("buy.paid", item)
                 await handle(verification)
             case .pending:
+                Telemetry.record("buy.pending", item)
                 toast = String(localized: "购买待确认，确认后额度会自动到账")
             case .userCancelled:
-                break
+                Telemetry.record("buy.cancel", item)
             @unknown default:
                 break
             }
         } catch {
+            Telemetry.record("buy.failed", item)
             toast = String(localized: "购买未完成，请重试")
         }
     }
@@ -816,6 +844,7 @@ final class FishPocketAccount {
     /// Packs are consumed, so there is nothing of theirs to restore.
     func restorePurchases() async {
         guard signedIn, !restoring else { return }
+        Telemetry.record("buy.restore")
         restoring = true
         defer { restoring = false }
         do {
@@ -849,6 +878,7 @@ final class FishPocketAccount {
         do {
             let reply = try await authorized("POST", "v1/purchases/apple", body: ["signedTransaction": .string(verification.jwsRepresentation)])
             await transaction.finish()
+            if !quiet { Telemetry.record("buy.credited", ["product": .string(transaction.productID)]) }
             if let total = reply["balance"].int { balance = total }
             if let granted = reply["granted"].int, granted > 0, reply["alreadyProcessed"].bool != true, !quiet {
                 toast = String(localized: "已到账 \(granted) 积分")
@@ -880,7 +910,10 @@ final class FishPocketAccount {
             // server's redemption is idempotent. Every consumable and subscription here is
             // Fish Pocket's, so even "unknown product" (a catalog not yet seeded) must not drop a
             // paid purchase.
-            if !quiet { toast = String(localized: "额度暂未到账，稍后会自动重试") }
+            if !quiet {
+                Telemetry.record("buy.credit-failed", ["product": .string(transaction.productID)])
+                toast = String(localized: "额度暂未到账，稍后会自动重试")
+            }
         }
     }
 

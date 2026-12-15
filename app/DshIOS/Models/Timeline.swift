@@ -452,6 +452,18 @@ struct TurnInfo: Hashable {
     var deliverables: [Deliverable] = []
     /// The user steered during this turn, so its work stays open (C-32).
     var steered = false
+    /// The user's own message is part of this turn: it is an answer they wait on.
+    var userAsked = false
+    /// The model said something, called a tool or made a picture in this turn, or the Fish Pocket
+    /// service refused it (its own line says so): anything but only thinking.
+    var answered = false
+    /// The turn ended as asked, on the user's message, with no words and nothing done: the model
+    /// only thought. A Bot says nothing then (ds-bot hides only the silent turns Bots start), so
+    /// the timeline says it (`TimelineBuilder.applyTurnEnd`).
+    var silent = false
+    /// DS Bot stopped the turn for a message the user sent meanwhile and answers both in the next
+    /// (its `ds-bot/steer` cut): what it had not said yet is not a reply of its own.
+    var mergedOnward = false
     /// Paths written or edited, by the name a closing message may use for them (C-24).
     var producedPaths: [String] = []
 }
@@ -803,6 +815,7 @@ struct TimelineBuilder {
         }
         // Taken from the next-step inbox: it joined a running turn.
         if let turn = currentTurn, let id, nextStepInbox.claimed.contains(id) { turnInfo[turn, default: TurnInfo()].steered = true }
+        if running, let turn = currentTurn { turnInfo[turn, default: TurnInfo()].userAsked = true }
         if !text.isEmpty, moderatedTexts.contains(text) {
             items.append(.moderated(seq: seq))
             return true
@@ -858,7 +871,14 @@ struct TimelineBuilder {
             items.append(.maxTokens(seq: seq))
             changed = true
         } else if data["reason"]["kind"].string == "aborted" || data["reason"].string == "cancelled" || data["outcome"].string == "cancelled" {
-            items.append(.notice(seq: seq, text: String(localized: "已中断"), isError: false))
+            let cause = data["reason"]["reason"]
+            let merged = cause["kind"].string == "hook" && cause["reason"].string == "ds-bot/steer"
+            turnInfo[turn, default: TurnInfo()].mergedOnward = merged
+            items.append(.notice(seq: seq, text: merged ? String(localized: "已并进下一条回复") : String(localized: "已中断"), isError: false))
+            changed = true
+        } else if data["reason"]["kind"].string ?? "completed" == "completed", let info = turnInfo[turn], info.userAsked, !info.answered {
+            turnInfo[turn]?.silent = true
+            items.append(.notice(seq: seq, text: String(localized: "这一轮没有回复，可以再发一次"), isError: false))
             changed = true
         }
         return changed
@@ -866,7 +886,10 @@ struct TimelineBuilder {
 
     private mutating func applyAssistantMessage(_ data: JSON, seq: Int, time: Date) -> Bool {
         let turn = data["turn"].int ?? currentTurn ?? 0
-        if FishPocketModeration.refused(data["message"]) { return hideRefusedTurn() }
+        if FishPocketModeration.refused(data["message"]) {
+            turnInfo[turn, default: TurnInfo()].answered = true
+            return hideRefusedTurn()
+        }
         var blocks: [AssistantBlock] = []
         var texts: [String] = []
         for (index, part) in data["message"]["content"].array.enumerated() {
@@ -903,7 +926,9 @@ struct TimelineBuilder {
         if !closing.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             info.closingTime = time
             info.closingText = closing
+            info.answered = true
         }
+        if blocks.contains(where: { if case .reasoning = $0 { false } else if case .text = $0 { false } else { true } }) { info.answered = true }
         let exact = !data["usage"]["totalTokens"].isNull || (!data["usage"]["cacheReadTokens"].isNull && !data["usage"]["cacheWriteTokens"].isNull)
         // Without the turn's start or an exact count the sum would be a guess; the capsule hides.
         if info.startedAt == nil || !exact { info.usageBroken = true }

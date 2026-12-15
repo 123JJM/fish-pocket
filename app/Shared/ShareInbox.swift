@@ -203,6 +203,9 @@ struct ShareTargets: Codable, Equatable {
 
     static let empty = ShareTargets(bots: [], rooms: [])
 
+    /// The Bot control (iOS 18), reloaded when the list changes.
+    static let botControlKind = "DshBotControl"
+
     private static var fileURL: URL? { ShareInbox.root?.appending(path: "targets.json") }
     static var avatarFolder: URL? { ShareInbox.root?.appending(path: "avatars", directoryHint: .isDirectory) }
 

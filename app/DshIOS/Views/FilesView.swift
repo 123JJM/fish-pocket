@@ -578,6 +578,9 @@ struct FileContentView: View {
         }
     }
 
+    /// 打开方式 lists 快速查看 among its choices.
+    private var offersQuickLook: Bool { renderers.count > 1 && renderers.contains(.unsupported) }
+
     private var actions: some View {
         Menu {
             if renderers.count > 1 {
@@ -591,7 +594,10 @@ struct FileContentView: View {
             Button { reload() } label: { Label("重新读取文件", systemImage: "arrow.clockwise") }
             if let localURL {
                 Button { copyToPasteboard(localURL.path) } label: { Label("复制路径", systemImage: "doc.on.doc") }
-                Button { preview = localURL } label: { Label("快速查看", systemImage: "eye") }
+                // Not when 打开方式 already offers it: iOS 17 garbles a menu holding two items of one name.
+                if !offersQuickLook {
+                    Button { preview = localURL } label: { Label("快速查看", systemImage: "eye") }
+                }
                 Button { presentShareSheet([localURL]) } label: { Label("分享", systemImage: "square.and.arrow.up") }
             }
         } label: {
@@ -903,6 +909,9 @@ enum FileRenderer: Hashable {
         if ext == "gif" { return [.webImage] }
         if images.contains(ext) { return [.image] }
         if ext == "pdf" { return [.pdf] }
+        // The system's viewer draws the page with its scripts off and nothing fetched from the
+        // network, and still shows pictures next to the file.
+        if ext == "html" || ext == "htm" { return [.unsupported, .text] }
         if binary.contains(ext) { return [.unsupported] }
         return [.text]
     }

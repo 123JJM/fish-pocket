@@ -30242,6 +30242,46 @@
         }
       }
     },
+    "用 iOS 自带的文档预览把 Word、Excel、PowerPoint 文件画成图片或转成 PDF，智能体才看得到文件的样子。全在本机做，文件不上传" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turns Word, Excel and PowerPoint files into images or PDFs with iOS's built-in document preview, so the agent can see what a file looks like. On the device; files are never uploaded"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Convierte archivos de Word, Excel y PowerPoint en imágenes o PDF con la vista previa de documentos integrada en iOS, para que el agente vea cómo es el archivo. En el dispositivo; los archivos nunca se suben"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS に内蔵の書類プレビューで Word、Excel、PowerPoint のファイルを画像や PDF にし、エージェントがファイルの見た目を確かめられるようにします。処理はすべてデバイス上で行われ、ファイルはアップロードされません"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS에 내장된 문서 미리보기로 Word, Excel, PowerPoint 파일을 이미지나 PDF로 만들어 에이전트가 파일의 모양을 볼 수 있게 해요. 모두 기기에서 처리하며 파일은 업로드되지 않아요"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用 iOS 自带的文档预览把 Word、Excel、PowerPoint 文件画成图片或转成 PDF，智能体才看得到文件的样子。全在本机做，文件不上传"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用 iOS 內建的文件預覽把 Word、Excel、PowerPoint 檔案畫成圖片或轉成 PDF，AI 代理才看得到檔案的樣子。全在本機處理，檔案不上傳"
+          }
+        }
+      }
+    },
     "用对话定制 Fish Pocket" : {
       "localizations" : {
         "en" : {
@@ -37825,6 +37865,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Off 以外的等級都需要填寫 API 參數值，且參數值不能為空字串。"
+          }
+        }
+      }
+    },
+    "Office 文档" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Office Documents"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Documentos de Office"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Office 書類"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Office 문서"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Office 文档"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Office 文件"
           }
         }
       }
@@ -104889,6 +104969,74 @@
         }
       }
     },
+    "点一下打开选好的 Mini App。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens the Mini App you picked in one tap."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre con un toque la miniapp que elegiste."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "タップするだけで選んだミニアプリを開きます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "한 번 눌러 고른 미니 앱을 열어요."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "點一下開啟選好的 Mini App。"
+          }
+        }
+      }
+    },
+    "点一下打开和选好的 Bot 的聊天。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Opens your chat with the Bot you picked in one tap."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abre con un toque el chat con el Bot que elegiste."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "タップするだけで選んだ Bot とのチャットを開きます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "한 번 눌러 고른 Bot과의 채팅을 열어요."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "點一下開啟和選好的 Bot 的聊天。"
+          }
+        }
+      }
+    },
     "点一下，这句话会放进输入框，改一改再发也行。" : {
       "localizations" : {
         "en" : {
@@ -136787,6 +136935,74 @@
         }
       }
     },
+    "允许发送使用统计" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow sending usage statistics"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permitir el envío de estadísticas de uso"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "利用統計の送信を許可"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용 통계 보내기 허용"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允許傳送使用統計"
+          }
+        }
+      }
+    },
+    "允许发送使用统计：只记录功能的使用和出错情况，用来改进 App 和排查问题，不包含聊天记录、文件和你写的任何内容。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Allow sending usage statistics: only how features are used and where errors happen, to improve the app and look into problems. No chat history, files or anything you write."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Permitir el envío de estadísticas de uso: solo cómo se usan las funciones y dónde hay errores, para mejorar la app e investigar problemas. Sin historial de chat, archivos ni nada de lo que escribas."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "利用統計の送信を許可：機能の使われ方とエラーだけを記録し、アプリの改善と問題の調査に使います。チャット履歴、ファイル、あなたが書いた内容は含みません。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용 통계 보내기 허용: 기능 사용 현황과 오류만 기록해 앱 개선과 문제 확인에 써요. 채팅 기록, 파일, 직접 쓴 내용은 포함하지 않아요."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "允許傳送使用統計：只記錄功能的使用和出錯情況，用來改進 App 和排查問題，不包含聊天紀錄、檔案和你寫的任何內容。"
+          }
+        }
+      }
+    },
     "允许额外的权限？" : {
       "localizations" : {
         "en" : {
@@ -157122,6 +157338,40 @@
         }
       }
     },
+    "默认关闭。打开后发送功能的使用和出错情况，用来改进 App 和排查问题，不包含聊天记录、文件和你写的任何内容。登录 Fish Pocket 账号时，统计会和你的账号对应。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Off by default. When on, the app sends how features are used and where errors happen, to improve it and look into problems. No chat history, files or anything you write. While you're signed in to Fish Pocket, the statistics are linked to your account."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Desactivado de forma predeterminada. Si lo activas, se envía cómo se usan las funciones y dónde hay errores, para mejorar la app e investigar problemas. Sin historial de chat, archivos ni nada de lo que escribas. Mientras tengas la sesión iniciada en Fish Pocket, las estadísticas se vinculan a tu cuenta."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "既定ではオフです。オンにすると、機能の使われ方とエラーを送信し、アプリの改善と問題の調査に使います。チャット履歴、ファイル、あなたが書いた内容は含みません。Fish Pocket にサインインしている間は、統計がアカウントと結び付けられます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "기본적으로 꺼져 있어요. 켜면 기능 사용 현황과 오류를 보내 앱 개선과 문제 확인에 써요. 채팅 기록, 파일, 직접 쓴 내용은 포함하지 않아요. Fish Pocket에 로그인해 있으면 통계가 계정과 연결돼요."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "預設關閉。開啟後會傳送功能的使用和出錯情況，用來改進 App 和排查問題，不包含聊天紀錄、檔案和你寫的任何內容。登入 Fish Pocket 帳號時，統計會和你的帳號對應。"
+          }
+        }
+      }
+    },
     "点开对话里的图片，用底部的「标注」圈出要改的地方，再说「把这里换成…」，智能体会照着你圈的位置改。" : {
       "localizations" : {
         "en" : {
@@ -164182,6 +164432,40 @@
         }
       }
     },
+    "使用统计" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usage Statistics"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Estadísticas de uso"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "利用状況の統計"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용 통계"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使用統計"
+          }
+        }
+      }
+    },
     "今天 %@" : {
       "localizations" : {
         "en" : {
@@ -165164,6 +165448,142 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "可在「探索 → 桌寵」裡重新開啟"
+          }
+        }
+      }
+    },
+    "引擎没有响应，消息没发出去，已放回输入框" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The engine didn't respond. The message wasn't sent and is back in the input."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El motor no respondió. El mensaje no se envió y volvió al campo de texto."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エンジンが応答しませんでした。メッセージは送信されず、入力欄に戻しました"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "엔진이 응답하지 않아 메시지를 보내지 못했어요. 입력창에 다시 넣었어요"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "引擎沒有回應，訊息沒有送出，已放回輸入框"
+          }
+        }
+      }
+    },
+    "引擎没有响应，这次没有保存，请稍后再试" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The engine didn't respond, so this wasn't saved. Try again later."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El motor no respondió y no se guardó. Inténtalo de nuevo más tarde."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エンジンが応答しなかったため、保存されませんでした。しばらくしてからもう一度お試しください"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "엔진이 응답하지 않아 저장하지 못했어요. 잠시 후 다시 시도하세요"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "引擎沒有回應，這次沒有儲存，請稍後再試"
+          }
+        }
+      }
+    },
+    "已并进下一条回复" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Merged into the next reply"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Se unió a la siguiente respuesta"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "次の返信にまとめました"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "다음 답장에 합쳐졌어요"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已併入下一則回覆"
+          }
+        }
+      }
+    },
+    "这一轮没有回复，可以再发一次" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No reply this time. You can send it again."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta vez no hubo respuesta. Puedes enviarlo de nuevo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今回は返信がありませんでした。もう一度送ってみてください"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이번에는 답장이 없었어요. 다시 보내 보세요"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這一輪沒有回覆，可以再傳一次"
           }
         }
       }

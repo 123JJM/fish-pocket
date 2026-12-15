@@ -50,12 +50,18 @@
   disabled: true
 
 # LibreOffice ships macOS/Windows binaries and a wasm build; neither runs here
-# (scripts/build-engine.sh prunes them), so Office rendering, conversion and
-# recalculation are off, in the web UI's preview and for the model: the presets'
-# office_* tools need this service and stay unregistered without it. The Office
-# skills go with it: they turn those tools on and write files with python-docx
-# and python-pptx, which need lxml, a compiled extension pip cannot install
-# here (skills/ios-environment says so). 0.2.2-rc.3 renamed `office-to-pdf` to `office-kit`; a patch for an id
+# (scripts/build-engine.sh prunes them), so the stock Office service is off,
+# and with it the web UI's Office preview. The presets' office_* tools stay
+# registered and come on when any skill named `office` loads (DS Bot ships one),
+# so office-kit-ios, inserted below, stands in for the service: it renders PDF
+# pages with CoreGraphics, has iOS's document viewer turn Word, Excel and
+# PowerPoint files into PDF first, and fails everything else as unavailable. The
+# stock Office skills stay off for now, although the libraries they use
+# (python-docx, python-pptx, openpyxl, pandas) are bundled
+# (scripts/fetch-python-packages.sh): turning them on adds four skills to every
+# session's catalog, a change to batch with the next ones (CLAUDE.md, model
+# context), and their `office` would meet DS Bot's skill of the same name.
+# 0.2.2-rc.3 renamed `office-to-pdf` to `office-kit`; a patch for an id
 # that no longer exists is skipped without a word at run time, so
 # test/ios-patch.test.mjs checks every id here against the composed profile.
 - id: office-kit
@@ -95,6 +101,10 @@
       name: ./plugins/subprocess-ios/index.mjs
     - id: sandbox-ios
       name: ./plugins/sandbox-ios/index.mjs
+    # ctx.officeKit for office_render and office_convert to PDF: PDFs, and Word, Excel and PowerPoint
+    # files through iOS's own document viewer (see office-kit above).
+    - id: office-kit-ios
+      name: ./plugins/office-kit-ios/index.mjs
     # Restarts the engine (main.mjs replaces its worker) when a plugin change
     # only applies at startup.
     - id: ios-host
@@ -111,6 +121,10 @@
     # keeping the app running off screen while a dev server is up.
     - id: ios-jobs
       name: ./plugins/ios-jobs/index.mjs
+    # Usage statistics of what the agent does in every session (tools, how turns end, what started
+    # them), counted only while the app's statistics are on; the app takes the totals when it sends.
+    - id: ios-telemetry
+      name: ./plugins/ios-telemetry/index.mjs
     # Voice calls from the app's call screen: a session on a call gets a note for the
     # model each turn (answer briefly, aloud). The audio itself never reaches the engine.
     - id: ios-call
