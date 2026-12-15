@@ -6,10 +6,10 @@ labels: enhancement
 
 <!--
 先说清楚你遇到的问题和场景，再说想要的做法，中文或英文都可以。提交前先搜一下已有的 issue。
-打算自己写代码提 PR 的，也先开 issue 把方向讨论好再动手，见 CONTRIBUTING.md。
+打算自己写代码提 PR 的，等维护者在这个 issue 里同意方向后再动手，没经过讨论的功能 PR 会先关掉，见 CONTRIBUTING.md。
 
 Describe the problem and your use case first, then what you'd like, in Chinese or English. Search existing issues before filing.
-If you plan to send a PR, open an issue and agree on the approach first. See CONTRIBUTING.md.
+If you plan to send a PR, wait until a maintainer agrees on the approach in this issue before writing code. Feature PRs without that discussion will be closed first. See CONTRIBUTING.md.
 -->
 
 **想解决什么问题 / Problem**
