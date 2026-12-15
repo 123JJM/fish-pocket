@@ -176,15 +176,88 @@ export function planPython(argv, { cwd, env }) {
   return { executable, argv: [program, ...shebang.slice(1), file, ...args], env: runEnv };
 }
 
+/**
+ * Top-level modules that load only in the app's shared Python interpreter, or
+ * import ones that do (native/python/python.c, "the shared interpreter"). A
+ * program that imports one runs there, one at a time with the others that do;
+ * the rest run each in a subinterpreter of their own, side by side. Mirrors
+ * SHARED_MODULES in boot.py, which decides the same for Python's children.
+ */
+export const SHARED_MODULES = new Set(['numpy', 'pandas', 'lxml', 'PIL', 'docx', 'pptx']);
+const IMPORT = /(?:^|;)[ \t]*(?:from[ \t]+([A-Za-z_][\w.]*)[ \t]+import\b|import[ \t]+([^\n#;]+))/gm;
+const SCAN_BYTES = 512 * 1024;
+const SCAN_FILES = 20;
+
+function readSource(file) {
+  try {
+    const fd = fs.openSync(file, 'r');
+    try {
+      const buffer = Buffer.alloc(Math.min(SCAN_BYTES, fs.fstatSync(fd).size));
+      return buffer.subarray(0, fs.readSync(fd, buffer, 0, buffer.length, 0)).toString('utf8');
+    } finally { fs.closeSync(fd); }
+  } catch { return undefined; }
+}
+
+/** Whether source imports a shared module, itself or through a module of its own directory. */
+function importsShared(source, directory, seen) {
+  for (const match of source.matchAll(IMPORT)) {
+    const names = match[1] ? [match[1]] : match[2].split(',').map((n) => n.trim().split(/\s+/)[0]).filter(Boolean);
+    for (const name of names) {
+      const top = name.split('.')[0];
+      if (SHARED_MODULES.has(top)) return true;
+      if (seen.has(top) || seen.size >= SCAN_FILES || directory === undefined) continue;
+      seen.add(top);
+      for (const candidate of [path.join(directory, `${top}.py`), path.join(directory, top, '__init__.py')]) {
+        if (fileImportsShared(candidate, seen)) return true;
+      }
+    }
+  }
+  return false;
+}
+
+function fileImportsShared(file, seen) {
+  const source = readSource(file);
+  return source !== undefined && importsShared(source, path.dirname(path.resolve(file)), seen);
+}
+
+/**
+ * Whether python's arguments (after the program name) start a program for the
+ * shared interpreter: the script, -c code or -m module imports a shared module,
+ * or DSH_PYTHON_SHARED=1 says so (for one that imports them only indirectly).
+ */
+export function wantsShared(args, cwd, env) {
+  if (env?.DSH_PYTHON_SHARED === '1') return true;
+  let i = 0;
+  scan: while (i < args.length) {
+    const arg = args[i];
+    if (arg === '--') { i += 1; break; }
+    if (!arg.startsWith('-') || arg === '-') break;
+    for (let j = 1; j < arg.length; j += 1) {
+      if (!'cmWX'.includes(arg[j])) continue;
+      const value = arg.slice(j + 1) || (args[i + 1] ?? '');
+      if (arg[j] === 'c') return importsShared(value, cwd, new Set());
+      if (arg[j] === 'm') return SHARED_MODULES.has(value.split('.')[0]) || importsShared(`import ${value}`, cwd, new Set());
+      if (!arg.slice(j + 1)) i += 1;
+      i += 1;
+      continue scan;
+    }
+    i += 1;
+  }
+  if (i < args.length && args[i] !== '-') return fileImportsShared(path.join(cwd, args[i]), new Set());
+  return false;
+}
+
 /** Start a planned Python process: streams and an exit promise (native-process.mjs). */
 export function startPython({ executable, argv, cwd, env }) {
   const python = binding();
   if (!python) throw new Error('python is not available');
+  const where = path.resolve('/', cwd ?? '/');
   return startNativeProcess(python, {
     argv: argv.map(String),
     executable,
-    cwd: path.resolve('/', cwd ?? '/'),
+    cwd: where,
     env: Object.entries(env ?? {}).filter(([, value]) => typeof value === 'string').map(([key, value]) => `${key}=${value}`),
+    shared: wantsShared(argv.slice(1).map(String), where, env ?? {}),
   });
 }
 

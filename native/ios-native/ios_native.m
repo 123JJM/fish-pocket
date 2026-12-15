@@ -17,16 +17,17 @@
 #import "DshNativeCapabilities.h"
 #import "DshNativeAudit.h"
 #import "eventkit_shared.h"
-// alarm, weather, browser, call, deskpet and miniapp are the capabilities implemented in Swift
-// (AlarmKit and WeatherKit have no ObjC surface; the browser, the voice call, the desk pets and
-// the Mini Apps' tab are the app's), so their declarations live with their bridges, not in the shared header the other
-// capabilities use.
+// alarm, weather, browser, call, deskpet, miniapp and office are the capabilities implemented in Swift
+// (AlarmKit and WeatherKit have no ObjC surface; the browser, the voice call, the desk pets, the
+// Mini Apps' tab and the document viewer are the app's), so their declarations live with their
+// bridges, not in the shared header the other capabilities use.
 #import "DshAlarmBridge.h"
 #import "DshWeatherBridge.h"
 #import "DshBrowserBridge.h"
 #import "DshCallBridge.h"
 #import "DshDeskPetBridge.h"
 #import "DshMiniAppBridge.h"
+#import "DshOfficeBridge.h"
 #import <node_api.h>
 
 /// A capability may put a one-line account of what it did under this key. The
@@ -166,6 +167,10 @@ static const dsh_capability CAPABILITIES[] = {
   // The Mini App pinned to the tab bar (the `mini-app` command): which, pin one, take it off. Only
   // the app's own tab, which the user changes from any Mini App's menu. Swift behind DshMiniAppBridge.h.
   {"miniapp",  dsh_native_miniapp, {"pinned", "pin", "unpin", NULL}, NULL, {NULL}, false},
+  // A Word, Excel or PowerPoint file as a PDF, drawn by iOS's own document viewer, for office_render
+  // and office_convert (engine/plugins/office-kit-ios). It reads a copy the engine made in its own
+  // temporary folder and writes the PDF next to it: nothing of the user's. Swift behind DshOfficeBridge.h.
+  {"office",   dsh_native_office,  {"pdf", NULL}, NULL, {NULL}, false},
 };
 static const size_t CAPABILITY_COUNT = sizeof(CAPABILITIES) / sizeof(CAPABILITIES[0]);
 

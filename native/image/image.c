@@ -1,9 +1,11 @@
-// dsh_image: ImageIO behind one N-API call, the codec half of
+// dsh_image: ImageIO behind N-API. pdf.c adds `pdfInfo` and `pdfPage` for
+// office_render (engine/plugins/office-kit-ios); the rest is the codec half of
 // engine/shims/sharp.mjs. `transform(data, width, height, orient, quality)`
 // decodes the first frame, scales it to exactly width x height, flattens it
 // onto white in sRGB, and resolves with JPEG bytes (quality 1-100) or raw RGB
 // (quality 0). The shim reads image headers itself: ImageIO reports properties
 // a file does not have, and decodes truncated files without complaint.
+#include "pdf.h"
 #include <CoreGraphics/CoreGraphics.h>
 #include <ImageIO/ImageIO.h>
 #include <node_api.h>
@@ -154,6 +156,11 @@ static napi_value init(napi_env env, napi_value exports) {
   napi_value fn;
   napi_create_function(env, "transform", NAPI_AUTO_LENGTH, transform, NULL, &fn);
   napi_set_named_property(env, exports, "transform", fn);
+  // PDF pages for office_render (pdf.c).
+  napi_create_function(env, "pdfInfo", NAPI_AUTO_LENGTH, dsh_pdf_info, NULL, &fn);
+  napi_set_named_property(env, exports, "pdfInfo", fn);
+  napi_create_function(env, "pdfPage", NAPI_AUTO_LENGTH, dsh_pdf_page, NULL, &fn);
+  napi_set_named_property(env, exports, "pdfPage", fn);
   return exports;
 }
 

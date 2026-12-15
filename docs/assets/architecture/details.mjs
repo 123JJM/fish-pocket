@@ -146,7 +146,7 @@ function commands() {
   const git = { x: col(1), y: y4, w: w6, h: 72, kind: 'low', title: 'git', lines: ['libgit2', '`native/git`'] };
   const open = { x: col(2), y: y4, w: w6, h: 72, kind: 'bridge', title: 'open', lines: ['xdg-open', '→ 本机桥'] };
   const shims = { x: col(3), y: y4, w: w6, h: 72, kind: 'low', title: '原生模块替身', lines: ['`engine/shims`'] };
-  const py = { x: col(4), y: y4, w: w6, h: 72, kind: 'low', title: 'Python', lines: ['子解释器', '一个进程一个线程'] };
+  const py = { x: col(4), y: y4, w: w6, h: 72, kind: 'low', title: 'Python', lines: ['子解释器各开一个', 'numpy 等共用一个'] };
   const ff = { x: col(5), y: y4, w: w6, h: 72, kind: 'low', title: 'FFmpeg', lines: ['同一时间一个'] };
   const root = { x: 40, y: 490, w: 820, h: 60, kind: 'os', title: '共用一层路径视图 native/root', lines: ['/home/dsh · /tmp · /opt/dsh：看到的文件和引擎完全一样'] };
   return {
@@ -170,15 +170,15 @@ function commands() {
 
 function bridge() {
   const tools = { x: 40, y: 30, w: 240, h: 76, kind: 'eng', title: 'ios-native 插件登记的定义', lines: ['模型只看到常驻的 notify', '其余经下面的命令调用'] };
-  const cmd = { x: 40, y: 128, w: 240, h: 76, kind: 'low', title: 'device · browser · open', lines: ['just-bash 里的命令', '还有 desk-pet · mini-app · end-call'] };
-  const third = { x: 40, y: 226, w: 240, h: 60, kind: 'ext', title: '第三方插件', lines: ['够得到，但不承诺'] };
+  const cmd = { x: 40, y: 124, w: 240, h: 90, kind: 'low', title: 'device · browser · open', lines: ['just-bash 里的命令', '还有 desk-pet · mini-app · end-call', '和 office-kit-ios（Office 文件）'] };
+  const third = { x: 40, y: 232, w: 240, h: 60, kind: 'ext', title: '第三方插件', lines: ['够得到，但不承诺'] };
   const addon = { x: 340, y: 96, w: 230, h: 120, kind: 'bridge', title: '原生 addon', lines: ['`native/ios-native`', '权限 · 写策略 · 使用记录', '检查全在这里，JS 不做决定'] };
   const page = { x: 340, y: 270, w: 230, h: 76, kind: 'app', title: '「本机能力」页 · 聊天卡片', lines: ['开关 · 使用记录', '拒绝时的开启卡 · 结果卡'] };
   const fw = { x: 630, y: 30, w: 230, h: 76, kind: 'os', title: 'iOS 系统框架', lines: ['EventKit · HealthKit · Photos', 'Vision · CoreLocation …'] };
-  const app = { x: 630, y: 150, w: 230, h: 118, kind: 'app', title: 'App（Swift）', lines: ['要界面或 Swift 框架的交给它', '浏览器 BrowserAgent', '写操作确认 NativeBridge', '闹钟 · 天气 · 通话 · 桌宠'] };
+  const app = { x: 630, y: 150, w: 230, h: 136, kind: 'app', title: 'App（Swift）', lines: ['要界面或 Swift 框架的交给它', '浏览器 BrowserAgent', '写操作确认 NativeBridge', '闹钟 · 天气 · 通话 · 桌宠', 'Office 文件的系统预览'] };
   return {
     h: 380,
-    label: '本机桥：device、browser、desk-pet、mini-app、open 等命令和常驻的 notify 工具都经过原生 addon，addon 管权限和记录，再调 iOS 系统框架，要界面的交给 App；命令的结果和拒绝由插件经会话事件交给 App，画成聊天卡片',
+    label: '本机桥：device、browser、desk-pet、mini-app、open 等命令、常驻的 notify 工具和 office-kit-ios 都经过原生 addon，addon 管权限和记录，再调 iOS 系统框架，要界面或网页的交给 App；命令的结果和拒绝由插件经会话事件交给 App，画成聊天卡片',
     boxes: [tools, cmd, third, addon, page, fw, app],
     edges: [
       edge(tools, addon, { from: 'r', to: 'l', toAt: 0.2, via: 310 }),
