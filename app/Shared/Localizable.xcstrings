@@ -30242,6 +30242,46 @@
         }
       }
     },
+    "用 iOS 自带的文档预览把 Word、Excel、PowerPoint 文件画成图片或转成 PDF，智能体才看得到文件的样子。全在本机做，文件不上传" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turns Word, Excel and PowerPoint files into images or PDFs with iOS's built-in document preview, so the agent can see what a file looks like. On the device; files are never uploaded"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Convierte archivos de Word, Excel y PowerPoint en imágenes o PDF con la vista previa de documentos integrada en iOS, para que el agente vea cómo es el archivo. En el dispositivo; los archivos nunca se suben"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS に内蔵の書類プレビューで Word、Excel、PowerPoint のファイルを画像や PDF にし、エージェントがファイルの見た目を確かめられるようにします。処理はすべてデバイス上で行われ、ファイルはアップロードされません"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS에 내장된 문서 미리보기로 Word, Excel, PowerPoint 파일을 이미지나 PDF로 만들어 에이전트가 파일의 모양을 볼 수 있게 해요. 모두 기기에서 처리하며 파일은 업로드되지 않아요"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用 iOS 自带的文档预览把 Word、Excel、PowerPoint 文件画成图片或转成 PDF，智能体才看得到文件的样子。全在本机做，文件不上传"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用 iOS 內建的文件預覽把 Word、Excel、PowerPoint 檔案畫成圖片或轉成 PDF，AI 代理才看得到檔案的樣子。全在本機處理，檔案不上傳"
+          }
+        }
+      }
+    },
     "用对话定制 Fish Pocket" : {
       "localizations" : {
         "en" : {
@@ -37825,6 +37865,46 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "Off 以外的等級都需要填寫 API 參數值，且參數值不能為空字串。"
+          }
+        }
+      }
+    },
+    "Office 文档" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Office Documents"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Documentos de Office"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Office 書類"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Office 문서"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Office 文档"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Office 文件"
           }
         }
       }

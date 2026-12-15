@@ -24,7 +24,9 @@ enum MiniAppSDK {
         var description: String { "\(major).\(minor)" }
     }
 
-    enum Kind: String { case data, agent, native, background }
+    /// `network`: requests sent through Fish Pocket (MiniAppNetwork.swift). Like storage it needs no
+    /// permission and works in the agent's browser too, so the agent can try the app as it builds it.
+    enum Kind: String { case data, agent, native, background, network }
 
     struct Method {
         let name: String
@@ -94,7 +96,7 @@ enum MiniAppSDK {
         for method in catalog.methods.values {
             var available: Bool
             switch method.kind {
-            case .data: available = true
+            case .data, .network: available = true
             case .agent, .background: available = place != .preview
             case .native:
                 if place == .preview { available = false }
@@ -269,6 +271,8 @@ final class MiniAppBridge: NSObject, WKScriptMessageHandlerWithReply {
         switch entry.kind {
         case .data:
             return try storage(method, args, appId: appId)
+        case .network:
+            return .value(try await MiniAppNetwork.fetch(args))
         case .agent, .native, .background:
             let app: MiniApp
             switch context {

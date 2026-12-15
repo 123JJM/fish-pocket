@@ -118,6 +118,8 @@ final class NodeEngine: ObservableObject {
         DeskPetAgent.install()
         // `mini-app`：固定到 Tab 栏的那个 Mini App 由 App 记着（MiniAppPin）。
         MiniAppPinAgent.install()
+        // `office_render` 看 Word、Excel、PPT：用系统自带的文档预览画成 PDF，网页在 Swift 侧。
+        OfficeAgent.install()
         guard EnginePaths.install() else {
             phase = .exited(-1)
             Telemetry.record("engine.install-failed")
