@@ -362,7 +362,7 @@ struct ConversationView: View {
             // in landscape. Cut at the sides only.
             .mask { Rectangle().padding(.vertical, -200) }
         }
-        .background(Palette.background.ignoresSafeArea(edges: .bottom))
+        .conversationBackground()
         .overlayPreferenceValue(DeskPetObstacles.self) { obstacles in
             if presentedInteractionId(model) == nil {
                 DeskPetLayer(model: model, obstacles: obstacles, covered: inputSheetUp, room: deskPetRoom)

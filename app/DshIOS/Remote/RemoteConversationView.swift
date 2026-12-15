@@ -118,7 +118,7 @@ struct RemoteConversationView: View {
                 .padding(.bottom, 8)
                 .readableWidth()
         }
-        .background(Palette.background.ignoresSafeArea(edges: .bottom))
+        .conversationBackground()
         .navigationTitle(model.meta?.displayTitle ?? "")
         .navigationBarTitleDisplayMode(.inline)
         .conversationBar()
