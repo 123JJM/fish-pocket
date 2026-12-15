@@ -28,28 +28,6 @@ body:
     validations:
       required: true
 
-  - type: dropdown
-    id: edition
-    attributes:
-      label: 哪个 App / Edition
-      options:
-        - 大陆版 Fish Pocket
-        - 国际版 Fish Pocket Global
-        - 自己编译的 / Built from source
-    validations:
-      required: true
-
-  - type: dropdown
-    id: install-source
-    attributes:
-      label: 安装方式 / Installed from
-      options:
-        - App Store
-        - TestFlight
-        - 自己用 Xcode 编译 / Built with Xcode
-    validations:
-      required: true
-
   - type: input
     id: device
     attributes:
@@ -68,42 +46,14 @@ body:
     validations:
       required: true
 
-  - type: dropdown
+  - type: input
     id: area
     attributes:
       label: 出问题的功能 / Area
-      description: 可以多选。
-      multiple: true
-      options:
-        - 会话（对话、输入框、工具卡片、附件）
-        - Bot 私聊
-        - 群聊
-        - Mini App
-        - 语音（按住说话、朗读、语音消息、语音通话）
-        - 生图
-        - 模型、Fish Pocket 账号、积分和订阅
-        - 插件、插件市场
-        - 连接器、本机能力
-        - 浏览器、工作台、终端
-        - 操控手机
-        - 远程控制
-        - 聊天软件（微信、QQ、Telegram 等）
-        - 定时任务、自动化、后台保活
-        - 小组件、灵动岛、快捷指令、系统分享、手表
-        - 设置、界面布局、翻译
-        - 引擎启动失败、App 闪退
-        - 其他
+      description: 在 App 的哪个地方、哪个功能里出的问题。
+      placeholder: 例如 Bot 私聊、语音通话、插件市场
     validations:
       required: true
-
-  - type: input
-    id: model
-    attributes:
-      label: 用的模型和连接方式 / Model
-      description: 和对话、Bot、生图、语音有关的问题请填。在新会话顶部的模型名上能看到。
-      placeholder: 例如 Fish Pocket 账号 · deepseek-flash、DeepSeek API Key、自定义 API
-    validations:
-      required: false
 
   - type: textarea
     id: steps
@@ -129,20 +79,8 @@ body:
     id: actual
     attributes:
       label: 实际结果 / Actual
-      description: 看到了什么。有报错文字的，把原文贴上。
+      description: 看到了什么，每次都出现还是偶尔出现。有报错文字的，把原文贴上。
       placeholder: 回复里的文字互相重叠，滑动后也不恢复
-    validations:
-      required: true
-
-  - type: dropdown
-    id: frequency
-    attributes:
-      label: 出现频率 / Frequency
-      options:
-        - 每次都出现
-        - 经常出现
-        - 偶尔出现
-        - 只出现过一次
     validations:
       required: true
 

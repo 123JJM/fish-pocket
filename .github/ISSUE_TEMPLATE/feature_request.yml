@@ -17,18 +17,6 @@ body:
         - label: 我搜索过 [已有的 issue](https://github.com/imsai-sh/fish-pocket/issues?q=is%3Aissue)，没有人提过同样的建议
           required: true
 
-  - type: dropdown
-    id: edition
-    attributes:
-      label: 哪个 App / Edition
-      options:
-        - 大陆版 Fish Pocket
-        - 国际版 Fish Pocket Global
-        - 两个都要
-        - 自己编译的 / Built from source
-    validations:
-      required: true
-
   - type: input
     id: app-version
     attributes:
@@ -44,14 +32,6 @@ body:
       label: 想解决什么问题 / Problem
       description: 你在什么场景下、想做成什么事、现在卡在哪里。
       placeholder: 我经常在通勤时让 Bot 帮我整理邮件，但每次都要……
-    validations:
-      required: true
-
-  - type: textarea
-    id: current
-    attributes:
-      label: 现在怎么做的 / Current workaround
-      description: 现在用什么办法凑合，或者为什么做不到。
     validations:
       required: true
 
