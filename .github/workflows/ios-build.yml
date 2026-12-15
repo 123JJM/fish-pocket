@@ -72,6 +72,20 @@ jobs:
         if: steps.python.outputs.cache-hit != 'true'
         run: scripts/fetch-python.sh
 
+      # numpy, pandas, lxml, Pillow and the Office libraries the app bundles; the
+      # app target stops when vendor/python-packages is missing.
+      - name: Cache Python packages
+        id: python-packages
+        uses: actions/cache@v5
+        with:
+          path: vendor/python-packages
+          key: python-packages-${{ hashFiles('scripts/fetch-python-packages.sh', 'scripts/build-python-packages.sh', 'scripts/fetch-python.sh') }}
+
+      # The published packages, or a build from source when their inputs changed since.
+      - name: Fetch Python packages
+        if: steps.python-packages.outputs.cache-hit != 'true'
+        run: scripts/fetch-python-packages.sh
+
       # A path function new to Node would slip past native/root: stop here instead.
       - name: Check NodeMobile imports
         run: scripts/check-root-imports.sh
