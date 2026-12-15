@@ -1,4 +1,4 @@
-<!-- 提交前先读 CONTRIBUTING.md「提 PR 前必须做完」。没在本机编译、测试过的 PR 不会审，会请你补测后再提。 -->
+<!-- 提交前先读 CONTRIBUTING.md。功能性的改动要先在 issue 里讨论、维护者同意后再提 PR；没在本机编译、测试过的 PR 不会审，会请你补测后再提。 -->
 
 Fixes #<!-- issue 编号 -->
 
@@ -20,7 +20,8 @@ Fixes #<!-- issue 编号 -->
 
 ## 提交前清单
 
-- [ ] 已先开 issue，并在上面用 `Fixes #` 关联
+- [ ] 已开 issue，并在上面用 `Fixes #` 关联
+- [ ] 功能性的改动：维护者已在 issue 里同意这个方向（bug 修复、文档和翻译不用）
 - [ ] 本机用 Xcode 27 或更高版本编译通过（`scripts/run-sim.sh`）
 - [ ] 改了界面：在模拟器上实际跑过、看过，浅色和深色都看了，截图附在上面
 - [ ] 动了 `engine/`：`(cd engine && npm ci && npm test)` 全绿
