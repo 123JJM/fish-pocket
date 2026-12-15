@@ -9,17 +9,7 @@ body:
         - **商用**：拿 Fish Pocket 或它的改造版去卖、收费分发、加内购或广告、打包进收费的产品或服务之前，先取得作者的书面授权。
         - **公开发布改造版**：发布之前，说明改了什么、做什么用、打算怎么发。改造版要写明基于 Fish Pocket 并附上本仓库链接，换成自己的名称和图标。
 
-        这里是公开的，不要填联系方式以外的私人信息。
-
-  - type: dropdown
-    id: kind
-    attributes:
-      label: 类型 / Type
-      options:
-        - 申请商用授权 / Commercial license request
-        - 公开发布改造版的说明 / Fork publication notice
-    validations:
-      required: true
+        标题里写明是「申请商用授权」还是「改造版说明」。这里是公开的，不要填联系方式以外的私人信息。
 
   - type: input
     id: name
