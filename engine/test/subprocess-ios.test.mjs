@@ -44,6 +44,14 @@ test('exit codes and stderr propagate', async () => {
   assert.match(h.collected.stderr.readFrom(0).text, /oops/);
 });
 
+test('sqlite3 points to node:sqlite: the app ships no sql.js for just-bash to run', async () => {
+  const sp = await runtime();
+  const h = sp.spawn(spec(['bash', '-c', 'sqlite3 :memory: "select 1"'], os.tmpdir()));
+  assert.equal((await h.done).exitCode, 1);
+  assert.equal(h.collected.stdout.readFrom(0).text, '');
+  assert.match(h.collected.stderr.readFrom(0).text, /^sqlite3: not available here\. Use node:sqlite/);
+});
+
 test('node runs in a worker thread', async () => {
   const sp = await runtime();
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ios-'));

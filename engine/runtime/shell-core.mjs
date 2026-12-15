@@ -1,6 +1,6 @@
 // The just-bash interpreter itself, with what it needs from us that is plain
 // JavaScript: the filesystem view (and its confinement), rg's ripgrep
-// compatibility and `trap`. Nothing here reaches the app's native addons, so a
+// compatibility, `trap` and `sqlite3`. Nothing here reaches the app's native addons, so a
 // shell worker (shell-worker.mjs) loads it without them; the commands that do
 // need the engine are added by the caller (shell.mjs).
 import path from 'node:path';
@@ -474,8 +474,19 @@ function rgCommand() {
  */
 const trapCommand = () => defineCommand('trap', async () => ({ stdout: '', stderr: '', exitCode: 0 }));
 
+/**
+ * `sqlite3`: just-bash's runs SQLite compiled to WebAssembly (sql.js), which the
+ * app does not ship (scripts/build-engine.sh). Without this its error names the
+ * missing package, and installing one in the workspace would not help.
+ */
+const sqlite3Command = () => defineCommand('sqlite3', async () => ({
+  stdout: '',
+  stderr: "sqlite3: not available here. Use node:sqlite from Node, or Python's sqlite3 module.\n",
+  exitCode: 1,
+}));
+
 /** The interpreter's own commands, which run wherever the interpreter does. */
-export const LOCAL_COMMANDS = [rgCommand(), trapCommand()];
+export const LOCAL_COMMANDS = [rgCommand(), trapCommand(), sqlite3Command()];
 
 // just-bash's real-directory filesystems rooted at "/" return realpath()
 // without the leading slash ("Users/x"), which then leaks into $PWD and pwd.
