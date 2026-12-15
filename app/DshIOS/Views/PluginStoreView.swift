@@ -16,7 +16,9 @@ struct PluginStoreView: View {
 
     private var manager: PluginManagerModel { app.plugins }
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("plugin-store") }
+
+    @ViewBuilder private var statsBody: some View {
         VStack(spacing: 0) {
             if !searching { tabs }
             if tab == "discover" {

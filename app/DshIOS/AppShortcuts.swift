@@ -39,10 +39,10 @@ struct DshShortcuts: AppShortcutsProvider {
         AppShortcut(
             intent: OpenWebIntent(),
             phrases: [
-                "用 \(.applicationName) 打开网页版",
-                "打开 \(.applicationName) 网页版",
+                "用 \(.applicationName) 打开 DeepSeek 官方网页",
+                "在 \(.applicationName) 里打开 DeepSeek 官方网页",
             ],
-            shortTitle: "打开网页版",
+            shortTitle: "打开 DeepSeek 官方网页",
             systemImageName: "globe"
         )
         AppShortcut(

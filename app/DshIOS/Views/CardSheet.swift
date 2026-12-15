@@ -11,6 +11,14 @@ extension View {
     /// words, and a page sheet cannot be resized once it is up. There the card goes up through
     /// UIKit as a form sheet, which keeps to the height the card asks for; iPadOS 18 sizes the
     /// SwiftUI sheet to its detent by itself.
+    ///
+    /// A card that comes while a full-screen page or a sheet covers this page (DeepSeek's web UI,
+    /// the browser full screen, the workbench) goes up over that, through UIKit too (`CardLayer`):
+    /// a SwiftUI sheet from the page under it takes the cover down to get up (#623), and what the
+    /// person was reading or filling in there is gone. The page covering it stays, as it is;
+    /// closed with the card still unanswered, the card comes back over this page. A Mini App
+    /// full screen, which UIKit presents, stops SwiftUI's updates of the page under it: its
+    /// card waits for the Mini App to close.
     func cardSheet<Item: Identifiable, Content: View>(item: Binding<Item?>, isCard: @escaping (Item) -> Bool = { _ in true }, @ViewBuilder content: @escaping (Item) -> Content) -> some View {
         modifier(CardSheetModifier(item: item, isCard: isCard, card: content))
     }
@@ -67,7 +75,7 @@ private struct CardSheetModifier<Item: Identifiable, Card: View>: ViewModifier {
                     dismissed: { id in if item?.id == id { item = nil } }
                 ))
         } else {
-            content.modifier(CardSlot(item: $item, card: card))
+            content.modifier(CardSlot(item: $item, isCard: isCard, card: card))
         }
     }
 }
@@ -81,11 +89,16 @@ private struct CardSheetModifier<Item: Identifiable, Card: View>: ViewModifier {
 /// changed. A sheet going up from nothing has them.
 private struct CardSlot<Item: Identifiable, Card: View>: ViewModifier {
     @Binding var item: Item?
+    let isCard: (Item) -> Bool
     let card: (Item) -> Card
     /// The item the sheet is for: a new one waits for the sheet of the last to be down.
     @State private var slot: Item.ID?
     /// The sheet of `slot` has come up, and is not down yet.
     @State private var up = false
+    /// The item whose card goes up through UIKit over what covers this page (`CardLayer`).
+    @State private var over: Item.ID?
+    @State private var anchor = CardAnchor()
+    @Environment(AppModel.self) private var app: AppModel?
 
     func body(content: Content) -> some View {
         content
@@ -95,14 +108,95 @@ private struct CardSlot<Item: Identifiable, Card: View>: ViewModifier {
                 set: { if $0 == nil, let shown = item, shown.id == slot { item = nil } }
             ), onDismiss: {
                 up = false
-                slot = item?.id
+                place(item)
             }) { shown in
                 card(shown).onAppear { up = true }
             }
+            .background(CardPresenter(
+                item: item.flatMap { $0.id == over ? $0 : nil },
+                card: card,
+                app: app,
+                anchorBox: anchor,
+                overSheets: true,
+                up: { _ in },
+                dismissed: { id in if item?.id == id { item = nil } },
+                // Taken down with the page it stood on: over this page now, as a sheet.
+                gone: { id in if over == id { over = nil; place(item) } }
+            ))
             .onChange(of: item?.id, initial: true) { _, id in
                 // Nothing up to take down first (or never got up): straight to the new one.
-                if !up || id == nil { slot = id }
+                if !up || id == nil { place(item) }
             }
+    }
+
+    /// A SwiftUI sheet from this page, or over what covers it. Decided as the item comes, before
+    /// SwiftUI is handed it: given it, SwiftUI takes the cover down to put the sheet up.
+    private func place(_ item: Item?) {
+        if let item, isCard(item), anchor.covered {
+            slot = nil
+            over = item.id
+        } else {
+            over = nil
+            slot = item?.id
+        }
+    }
+}
+
+/// Where `CardSlot` stands among the presentations of the window: the controller `CardPresenter`
+/// puts on its page.
+@MainActor
+final class CardAnchor {
+    weak var controller: UIViewController?
+
+    /// Something is presented over this page and staying up: a full-screen page or a sheet.
+    var covered: Bool {
+        guard let controller, let base = CardLayer.base(of: controller) else { return false }
+        return CardLayer.cover(over: base) != nil
+    }
+}
+
+/// The layers of presentation a card finds itself among.
+@MainActor
+enum CardLayer {
+    /// The top of the presentation layer `anchor` is on: the window's root, or the sheet or
+    /// full-screen page it sits in. That page need not hold the one under it: a Mini App opened
+    /// from a sheet is presented by the sheet but stands beside it in the window, so a layer
+    /// without the anchor is passed over, not the end. Covered by a full-screen page, the anchor
+    /// is out of the window (UIKit takes the page under such a page away): its own controllers
+    /// lead to the layer.
+    static func base(of anchor: UIViewController) -> UIViewController? {
+        if let window = anchor.viewIfLoaded?.window, var layer = window.rootViewController {
+            var next = layer
+            while let presented = next.presentedViewController {
+                next = presented
+                if anchor.view.isDescendant(of: presented.view) { layer = presented }
+            }
+            return layer
+        }
+        var root = anchor
+        while let parent = root.parent { root = parent }
+        return root === anchor ? nil : root
+    }
+
+    /// The page or sheet presented over `base`, not on its way down. A menu, a popover or an
+    /// alert is not one: SwiftUI takes it down for the card, as before.
+    static func cover(over base: UIViewController) -> UIViewController? {
+        guard let presented = base.presentedViewController, !presented.isBeingDismissed, !(presented is UIAlertController) else { return nil }
+        switch presented.modalPresentationStyle {
+        case .fullScreen, .overFullScreen, .pageSheet, .formSheet: return presented
+        default: return nil
+        }
+    }
+
+    /// The last of what is presented from `cover` on.
+    static func top(from cover: UIViewController) -> UIViewController {
+        var top = cover
+        while let presented = top.presentedViewController, !presented.isBeingDismissed { top = presented }
+        return top
+    }
+
+    static func isFullScreen(_ controller: UIViewController) -> Bool {
+        controller.modalPresentationStyle == .fullScreen || controller.modalPresentationStyle == .overFullScreen
     }
 }
 
@@ -112,10 +206,17 @@ private struct CardPresenter<Item: Identifiable, Card: View>: UIViewControllerRe
     let item: Item?
     let card: (Item) -> Card
     let app: AppModel?
+    /// Told where this page stands (`CardSlot`).
+    var anchorBox: CardAnchor? = nil
+    /// Goes over a sheet covering this page as well as over a full-screen page. Off, it waits for
+    /// the sheet: on iPadOS 17 that is the detail sheet `cardSheet` shares with the cards.
+    var overSheets = false
     /// The card is up, or on its way down.
     let up: (Bool) -> Void
     /// Pulled down, or closed with a tap beside it.
     let dismissed: (Item.ID) -> Void
+    /// Taken down with the page it stood on, still the item. Without it, the card goes up again.
+    var gone: ((Item.ID) -> Void)? = nil
 
     func makeCoordinator() -> CardPresentation<Item, Card> { CardPresentation() }
 
@@ -127,6 +228,7 @@ private struct CardPresenter<Item: Identifiable, Card: View>: UIViewControllerRe
 
     func updateUIViewController(_ anchor: UIViewController, context: Context) {
         context.coordinator.anchor = anchor
+        anchorBox?.controller = anchor
         context.coordinator.update(self, environment: context.environment)
     }
 
@@ -170,6 +272,11 @@ private final class CardPresentation<Item: Identifiable, Card: View>: NSObject, 
         // Taken down along with the page under it.
         if let host, !closing, !host.isBeingPresented, host.presentingViewController == nil {
             self.host = nil
+            if let shown, let gone = presenter?.gone {
+                self.shown = nil
+                gone(shown)
+                return
+            }
             shown = nil
         }
         if let host {
@@ -187,9 +294,8 @@ private final class CardPresentation<Item: Identifiable, Card: View>: NSObject, 
     }
 
     private func present(_ item: Item) {
-        // Not on screen yet, or another sheet is over this layer (a sheet on its way down, or one
-        // opened from elsewhere): the card waits for it, as a second SwiftUI sheet would.
-        guard let layer = layer(), layer.presentedViewController == nil else { return retry() }
+        // Not on screen yet, or something on its way up or down: the card waits for it.
+        guard let layer = target() else { return retry() }
         size = CardSheetSize()
         let host = UIHostingController(rootView: root(item))
         host.modalPresentationStyle = .formSheet
@@ -238,22 +344,33 @@ private final class CardPresentation<Item: Identifiable, Card: View>: NSObject, 
         }
     }
 
-    /// The top of the presentation layer the anchor is on: the window's root, or the sheet or
-    /// full-screen page it sits in. That page need not hold the one under it: a Mini App opened
-    /// from a sheet (Mini Apps in the iPadOS 17 sidebar) is presented by the sheet but stands
-    /// beside it in the window, so a layer without the anchor is passed over, not the end.
-    private func layer() -> UIViewController? {
-        guard let anchor, let window = anchor.viewIfLoaded?.window, var layer = window.rootViewController else { return nil }
-        var next = layer
-        while let presented = next.presentedViewController {
-            next = presented
-            if anchor.view.isDescendant(of: presented.view) { layer = presented }
-        }
-        return layer
+    /// Where the card goes up from: this page's layer, or the top of what covers it (`cardSheet`).
+    private func target() -> UIViewController? {
+        guard let anchor, let base = CardLayer.base(of: anchor) else { return nil }
+        if base.presentedViewController == nil { return base }
+        // A sheet on its way down; or one opened over the page where the card waits for sheets.
+        guard let cover = CardLayer.cover(over: base), presenter?.overSheets == true || CardLayer.isFullScreen(cover) else { return nil }
+        let top = CardLayer.top(from: cover)
+        if top.isBeingPresented || top is UIAlertController { return nil }
+        return top
     }
 
     private func root(_ item: Item) -> CardRoot<Card> {
-        CardRoot(card: presenter?.card(item), app: presenter?.app, environment: environment, sizing: sizing)
+        CardRoot(card: presenter?.card(item), app: presenter?.app, environment: environment, sizing: sizing) { [weak self] in self?.left() }
+    }
+
+    /// The card left the screen. Taken down with the page it stood on (a full-screen page closed
+    /// under it), it is told no more than that: found out here, once that page is down.
+    private func left(tries: Int = 10) {
+        guard host != nil, !closing else { return }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+            guard let self, let host = self.host, !self.closing else { return }
+            if host.presentingViewController == nil, !host.isBeingPresented {
+                self.settle()
+            } else if host.viewIfLoaded?.window == nil, tries > 0 {
+                self.left(tries: tries - 1)
+            }
+        }
     }
 
     private func resize(_ size: CardSheetSize) {
@@ -299,6 +416,7 @@ private struct CardRoot<Card: View>: View {
     let app: AppModel?
     let environment: EnvironmentValues
     let sizing: CardSheetSizing
+    let left: () -> Void
 
     var body: some View {
         card
@@ -311,5 +429,8 @@ private struct CardRoot<Card: View>: View {
             .environment(\.browserPreviewRoom, environment.browserPreviewRoom)
             .environment(\.systemLists, environment.systemLists)
             .environment(\.openURL, environment.openURL)
+            // The tint is not carried over with the rest: the app's own, as everywhere else.
+            .inkTint()
+            .onDisappear(perform: left)
     }
 }

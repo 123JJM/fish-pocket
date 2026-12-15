@@ -16,11 +16,11 @@ import { EventEmitter } from 'node:events';
 import { MessageChannel, Worker, receiveMessageOnPort } from 'node:worker_threads';
 import { PassThrough, Writable } from 'node:stream';
 import { syncBuiltinESMExports } from 'node:module';
-import { parseNodeArgv, startNodeWorker } from './node-worker.mjs';
+import { parseNodeArgv, readToEnd, startNodeWorker } from './node-worker.mjs';
 import { planDirect } from './direct.mjs';
 import { COMMANDS, planArgv, stringEnv } from './shell.mjs';
 import { execShell } from './shell-pool.mjs';
-import { drained, planNative, startNative } from './native-programs.mjs';
+import { planNative, startNative } from './native-programs.mjs';
 
 let nextPid = 10000;
 // When a caller keeps stdin open without ending it, run a non-JS command with
@@ -54,6 +54,10 @@ function normalizeStdio(stdio) {
     if (value === 'pipe' || value === 'overlapped') return 'pipe';
     if (i === 0) return 'ignore';
     if (value === 'inherit') return { std: i };
+    // Our own streams themselves. In a child they hold no descriptor to go by:
+    // they are its thread's, not a process's.
+    if (value === process.stdout) return { std: 1 };
+    if (value === process.stderr) return { std: 2 };
     // A descriptor, or a stream holding one (`process.stderr`).
     const fd = typeof value === 'number' ? value : value?.fd;
     // Ours, in either slot: a real child would write where we do, so it goes
@@ -159,8 +163,27 @@ function writeAll(fd, data) {
   }
 }
 
+/**
+ * The arguments and the options of a call, as Node reads them
+ * (normalizeSpawnArguments): either may be left out, and arguments that are
+ * undefined or null are none, with the options still the ones that follow.
+ */
+function argsAndOptions(args, options) {
+  if (Array.isArray(args)) return [args, options];
+  return args == null ? [[], options] : [[], args];
+}
+
+/** Node's AbortError (lib/internal/errors.js): what a child tells that its `signal` stopped, with the signal's reason for its cause. */
+class AbortError extends Error {
+  constructor(reason) {
+    super('The operation was aborted', { cause: reason });
+    this.code = 'ABORT_ERR';
+    this.name = 'AbortError';
+  }
+}
+
 function spawn(file, args, options) {
-  if (!Array.isArray(args)) { options = args; args = []; }
+  [args, options] = argsAndOptions(args, options);
   options = { ...options, cwd: options?.cwd ? path.resolve(String(options.cwd)) : process.cwd() };
   args = args.map(String);
   const stdio = normalizeStdio(options.stdio);
@@ -174,7 +197,10 @@ function spawn(file, args, options) {
     stdout: stdio[1] === 'pipe' ? new PassThrough() : null,
     stderr: stdio[2] === 'pipe' ? new PassThrough() : null,
   });
-  child.stdio = [child.stdin, child.stdout, child.stderr];
+  // As in Node, an entry for each one `stdio` has. Past the third there is no
+  // stream to give: an 'ipc' has none, and none other is served.
+  const beyond = Array.isArray(options.stdio) ? options.stdio.slice(3) : [];
+  child.stdio = [child.stdin, child.stdout, child.stderr, ...beyond.map(() => null)];
   const sinks = [];
   const sink = (i) => {
     if (stdio[i] === 'pipe') return child.stdio[i];
@@ -182,19 +208,57 @@ function spawn(file, args, options) {
     if (stdio[i]?.fd !== undefined) return (sinks[i] ??= fdSink(stdio[i].fd));
     return null;
   };
-  // Worker output still on its way to an fd sink when the worker exits.
+  // What the child's output is read from. Going to a descriptor or to our own
+  // stream, it is awaited before 'exit': a process has written it by then.
+  // Going to a stream of the caller's, that stream ends when it has all of it.
   const draining = [];
+  const fed = new Map();
+  const feed = (source, target) => {
+    if (!target) { source.resume(); return; }
+    source.pipe(target, { end: false });
+    if (target === child.stdout || target === child.stderr) fed.set(target, readToEnd(source));
+    else draining.push(readToEnd(source));
+  };
   const env = stringEnv(options.env ?? process.env);
   const plan = route(file, args, options, env);
   trace(`${plan.kind} ${described(file, args, stdio)} shell=${Boolean(options.shell)}`);
-  let stop = () => {};
-  // fork(): messages sent before the worker starts are queued.
+  // An 'ipc' among the stdio asks for a channel, as fork's does. A child that is
+  // Node has one: process.send and 'message' there, send and 'message' here.
+  // What the shell serves and the programs linked into the app have none.
+  const ipc = plan.kind === 'node' && Array.isArray(options.stdio) && options.stdio.includes('ipc');
+  // Until the child has started there is nothing to stop: a kill in the tick of
+  // the call is kept for when it has, the first one if there are several.
+  let early = null;
+  let stop = (signal) => { early ??= signal; };
+  // What is sent before the worker starts is queued.
   const outbox = [];
-  let postIpc = (message) => { outbox.push(message); };
-  if (options.ipc) {
+  let post = (data) => { outbox.push(data); };
+  // The channel is gone: the child closed it, or has ended.
+  const disconnected = () => {
+    if (!child.connected) return;
+    child.connected = false;
+    child.emit('disconnect');
+  };
+  if (ipc) {
+    const error = (message, code) => Object.assign(new Error(message), { code });
     child.connected = true;
-    child.send = (message, ...rest) => { try { postIpc(message); } catch {} rest.find((a) => typeof a === 'function')?.(null); return true; };
-    child.disconnect = () => { child.connected = false; child.emit('disconnect'); };
+    child.send = (message, handle, sendOptions, callback) => {
+      callback = [handle, sendOptions, callback].find((value) => typeof value === 'function');
+      if (!child.connected) {
+        const failure = error('Channel closed', 'ERR_IPC_CHANNEL_CLOSED');
+        process.nextTick(() => (callback ? callback(failure) : child.emit('error', failure)));
+        return false;
+      }
+      try { post({ ipc: message }); } catch {}
+      if (callback) process.nextTick(callback, null);
+      return true;
+    };
+    child.disconnect = () => {
+      if (!child.connected) { child.emit('error', error('IPC channel is already disconnected', 'ERR_IPC_DISCONNECTED')); return; }
+      post({ ipcDisconnect: true });
+      child.connected = false;
+      process.nextTick(() => child.emit('disconnect'));
+    };
   }
   child.ref = () => {};
   child.unref = () => {};
@@ -205,19 +269,33 @@ function spawn(file, args, options) {
     return true;
   };
 
+  /**
+   * The child is gone, and what it wrote may not be read yet: a reader slower
+   * than the child has megabytes still to come. As in Node
+   * (lib/internal/child_process.js), 'exit' says so at once, whoever is reading;
+   * each stream of the caller's ends when all the child wrote has gone through
+   * it; a tick after 'exit' what nobody reads is pulled through (flushStdio), so
+   * that it ends too; and 'close' follows the last stream to close.
+   */
   const finish = async (code, signal) => {
     await Promise.all(draining);
     for (const fd of dups) { try { fs.closeSync(fd); } catch {} }
     child.exitCode = code;
     child.signalCode = signal;
+    disconnected();
     child.emit('exit', code, signal);
     // Node destroys the stdin pipe of a child that has exited. execa waits for
     // every stdio stream to settle, so one left open hangs it — pnpm resolving a
     // git dependency (`git config --get core.sshCommand`) never got past it.
     if (child.stdin && !child.stdin.destroyed) child.stdin.destroy();
-    const open = [child.stdout, child.stderr].filter((s) => s && !s.readableEnded);
-    for (const s of open) s.end();
-    Promise.all(open.map((s) => new Promise((r) => { s.once('end', r); s.once('close', r); s.resume?.(); }))).then(() => child.emit('close', code, signal));
+    const streams = [child.stdout, child.stderr].filter(Boolean);
+    for (const stream of streams) {
+      const source = fed.get(stream);
+      if (source) source.then(() => stream.end()); else stream.end();
+    }
+    process.nextTick(() => { for (const stream of streams) if (stream.readable) stream.resume(); });
+    await Promise.all(streams.map((stream) => new Promise((resolve) => (stream.closed ? resolve() : stream.once('close', resolve)))));
+    child.emit('close', code, signal);
   };
 
   process.nextTick(() => {
@@ -232,27 +310,47 @@ function spawn(file, args, options) {
       return;
     }
     child.emit('spawn');
+    // Killed before it started: it ends there, as a process just started would, having done nothing.
+    if (early) { finish(null, early); return; }
     if (plan.kind === 'node') runNode(plan);
     else if (plan.kind === 'native') runNative(plan.native);
     else runShell(plan.plan);
   });
 
+  // What stops the child before its time, as in Node's spawn (lib/child_process.js),
+  // whatever serves it: a `timeout` that has passed, called off when the child ends
+  // first, and a `signal` that aborts, each with `killSignal`. A signal that had
+  // aborted before the call stops the child a tick after it has started. When the
+  // kill has gone out the child tells an 'error' of it, an AbortError. To a child
+  // that has ended none goes out, and nothing listens to the signal by then.
+  const killSignal = options.killSignal ?? 'SIGTERM';
+  if (options.timeout > 0) {
+    const timer = setTimeout(() => child.kill(killSignal), options.timeout);
+    child.once('exit', () => clearTimeout(timer));
+  }
+  if (options.signal) {
+    const aborted = () => { if (child.kill(killSignal)) child.emit('error', new AbortError(options.signal.reason)); };
+    if (options.signal.aborted) process.nextTick(aborted);
+    else {
+      options.signal.addEventListener('abort', aborted, { once: true });
+      child.once('exit', () => options.signal.removeEventListener('abort', aborted));
+    }
+  }
+
   function runNode(parsed) {
     if (parsed.version) { sink(1)?.write(`${process.version}\n`); return finish(0, null); }
-    const worker = startNodeWorker({ ...parsed, cwd: options.cwd, env: parsed.env ?? env, stdin: stdio[0] === 'pipe', ipc: options.ipc === true });
-    if (options.ipc) {
-      worker.worker.on('message', (data) => { if (data && 'ipc' in data) child.emit('message', data.ipc); });
-      for (const message of outbox.splice(0)) worker.worker.postMessage({ ipc: message });
-      postIpc = (message) => worker.worker.postMessage({ ipc: message });
+    const worker = startNodeWorker({ ...parsed, cwd: options.cwd, env: parsed.env ?? env, stdin: stdio[0] === 'pipe', ipc });
+    if (ipc) {
+      worker.worker.on('message', (data) => {
+        if (data?.ipcDisconnect) disconnected();
+        else if (data && 'ipc' in data) child.emit('message', data.ipc);
+      });
+      post = (data) => worker.worker.postMessage(data);
+      for (const data of outbox.splice(0)) post(data);
     }
     if (child.stdin) child.stdin.pipe(worker.stdin);
-    const out = sink(1);
-    const err = sink(2);
-    for (const [source, target] of [[worker.stdout, out], [worker.stderr, err]]) {
-      if (target) source.pipe(target, { end: false }); else source.resume();
-      if (target && target !== child.stdout && target !== child.stderr) draining.push(new Promise((r) => { source.once('end', r); source.once('close', r); }));
-    }
-    if (options.signal) options.signal.addEventListener('abort', () => child.kill(), { once: true });
+    feed(worker.stdout, sink(1));
+    feed(worker.stderr, sink(2));
     let killedWith = null;
     stop = (signal) => { killedWith = signal; worker.worker.terminate(); };
     worker.exited.then((code) => {
@@ -270,22 +368,17 @@ function spawn(file, args, options) {
       return finish(127, null);
     }
     if (child.stdin) child.stdin.pipe(running.stdin); else running.stdin.end();
-    for (const [source, target] of [[running.stdout, sink(1)], [running.stderr, sink(2)]]) {
-      if (target) source.pipe(target, { end: false }); else source.resume();
-    }
-    if (options.signal) options.signal.addEventListener('abort', () => child.kill(), { once: true });
+    // A linked program closes its pipes as it ends (native/python, native/ffmpeg), so each of these is read to its end.
+    feed(running.stdout, sink(1));
+    feed(running.stderr, sink(2));
     stop = (signal) => running.kill(signal);
-    running.exited.then(async ({ code, signal }) => {
-      await Promise.race([drained(running), new Promise((resolve) => setTimeout(resolve, 100))]);
-      finish(code, signal);
-    });
+    running.exited.then(({ code, signal }) => finish(code, signal));
   }
 
   async function runShell({ script, args: shellArgs, scriptFromStdin }) {
     const abort = new AbortController();
     let killedWith = null;
     stop = (signal) => { killedWith = signal; abort.abort(); };
-    if (options.signal) options.signal.addEventListener('abort', () => child.kill(), { once: true });
     const input = await readStdin(child.stdin);
     let result;
     try {
@@ -319,32 +412,92 @@ function readStdin(stream) {
   });
 }
 
+/** What exec, execFile and the synchronous three collect of a child's output, unless the caller says: Node's 1 MB. */
+const DEFAULT_MAX_BUFFER = 1024 * 1024;
+
+/** Node's check of a `maxBuffer`, and its error (validateMaxBuffer). */
+function checkMaxBuffer(maxBuffer) {
+  if (maxBuffer == null || (typeof maxBuffer === 'number' && maxBuffer >= 0)) return;
+  throw Object.assign(new RangeError(`The value of "options.maxBuffer" is out of range. It must be a positive number. Received ${util.inspect(maxBuffer)}`), { code: 'ERR_OUT_OF_RANGE' });
+}
+
+/**
+ * execFile(), collecting the child's output as Node does (lib/child_process.js):
+ * stdout and stderr each up to `maxBuffer`, decoded as it comes and counted in
+ * bytes. The chunk that passes the limit is cut where the count says, in
+ * characters when it is text, the child is killed, and the callback gets what
+ * was read with ERR_CHILD_PROCESS_STDIO_MAXBUFFER.
+ */
 function execFile(file, args, options, callback) {
-  if (typeof args === 'function') { callback = args; args = []; options = {}; }
-  else if (!Array.isArray(args)) { callback = options; options = args; args = []; }
-  if (typeof options === 'function') { callback = options; options = {}; }
-  options = { encoding: 'utf8', ...options };
-  const child = spawn(file, args, options);
-  const out = [];
-  const err = [];
-  child.stdout?.on('data', (c) => out.push(Buffer.from(c)));
-  child.stderr?.on('data', (c) => err.push(Buffer.from(c)));
-  const decode = (parts) => (options.encoding === 'buffer' ? Buffer.concat(parts) : Buffer.concat(parts).toString(options.encoding));
+  // The arguments, the options and the callback as Node reads them
+  // (normalizeExecFileArgs): each may be left out, and arguments or options
+  // that are undefined or null are none, with the rest where it stands. So
+  // what stands first and is no list of arguments is the options, with the
+  // callback after it, and a function where the options would be is the callback.
+  if (args != null && !Array.isArray(args)) { callback = options; options = args; args = null; }
+  if (typeof options === 'function') { callback = options; options = null; }
+  args ??= [];
+  options = { encoding: 'utf8', maxBuffer: DEFAULT_MAX_BUFFER, ...options };
+  checkMaxBuffer(options.maxBuffer);
+  // Of the options, spawn is handed what Node's execFile hands it and no more:
+  // where the child runs, its environment, whether a shell runs it, and what
+  // aborts it. (Node's hands on four more, which nothing here acts on: uid, gid,
+  // windowsHide, windowsVerbatimArguments.) So nothing is read of a `stdio`: the
+  // child's stdin, stdout and stderr are pipes whatever it says, its output
+  // being what the callback is handed, and an 'ipc' in it gets no channel.
+  const child = spawn(file, args, { cwd: options.cwd, env: options.env, shell: options.shell, signal: options.signal });
+  const encoding = options.encoding !== 'buffer' && Buffer.isEncoding(options.encoding) ? options.encoding : null;
+  let past;
+  /** Collect `child[name]`; the result gives what was read. */
+  const collect = (name) => {
+    const stream = child[name];
+    const parts = [];
+    let length = 0;
+    if (encoding) stream?.setEncoding(encoding);
+    stream?.on('data', (chunk) => {
+      const text = stream.readableEncoding;
+      const size = text ? Buffer.byteLength(chunk, text) : chunk.length;
+      length += size;
+      // Nothing is past Infinity, nor past a maxBuffer that is there and undefined.
+      if (!(length > options.maxBuffer)) { parts.push(chunk); return; }
+      const room = options.maxBuffer - (length - size);
+      parts.push(text ? chunk.slice(0, room) : chunk.subarray(0, room));
+      past = Object.assign(new RangeError(`${name} maxBuffer length exceeded`), { code: 'ERR_CHILD_PROCESS_STDIO_MAXBUFFER' });
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+      child.kill(options.killSignal ?? 'SIGTERM');
+    });
+    return () => (encoding || stream?.readableEncoding ? parts.join('') : Buffer.concat(parts));
+  };
+  const out = collect('stdout');
+  const err = collect('stderr');
   let timer;
   if (options.timeout > 0) timer = setTimeout(() => child.kill(options.killSignal ?? 'SIGTERM'), options.timeout);
+  let settled = false;
   const settle = (error, code, signal) => {
+    if (settled) return;
+    settled = true;
     clearTimeout(timer);
-    const stdout = decode(out);
-    const stderr = decode(err);
+    const stdout = out();
+    const stderr = err();
     const cmd = [file, ...args].join(' ');
+    error ??= past;
     if (!error && (code !== 0 || signal)) {
-      error = Object.assign(new Error(`Command failed: ${cmd}\n${stderr}`), { code, killed: child.killed, signal, cmd });
+      error = Object.assign(new Error(`Command failed: ${cmd}\n${stderr}`), { code, killed: child.killed, signal });
     }
-    if (error) Object.assign(error, { stdout, stderr });
+    if (error) error.cmd = cmd;
     callback?.(error ?? null, stdout, stderr);
   };
-  child.once('error', (error) => settle(error, error.errno, null));
-  child.once('close', (code, signal) => { if (code !== -2) settle(null, code, signal); });
+  // An 'error' of the child is the callback's at once, as in Node (errorhandler):
+  // the command is not there, or the signal stopped the child. The callback has
+  // what was read by then, nothing more is read, and how the child ends after
+  // that is not told a second time.
+  child.on('error', (error) => {
+    child.stdout?.destroy();
+    child.stderr?.destroy();
+    settle(error);
+  });
+  child.once('close', (code, signal) => settle(null, code, signal));
   return child;
 }
 
@@ -358,7 +511,7 @@ for (const fn of [execFile, exec]) {
     value: (...args) => {
       let child;
       const promise = new Promise((resolve, reject) => {
-        child = fn(...args, (error, stdout, stderr) => (error ? reject(error) : resolve({ stdout, stderr })));
+        child = fn(...args, (error, stdout, stderr) => (error ? reject(Object.assign(error, { stdout, stderr })) : resolve({ stdout, stderr })));
       });
       promise.child = child;
       return promise;
@@ -366,10 +519,33 @@ for (const fn of [execFile, exec]) {
   });
 }
 
-/** fork(): a Node worker with an IPC channel (process.send / 'message'). */
+/**
+ * fork(): a Node worker with an IPC channel (process.send / 'message'), started
+ * with the `execArgv` it is given: node's own options, ahead of the script.
+ * Given none, the child gets none, where Node passes on those of the process
+ * that forks. Here process.execArgv is not that: in the engine it is the app's
+ * own, and in a child what its thread was started with (node-worker.mjs), not
+ * the options the child was given.
+ *
+ * The child's stdin, stdout and stderr are what `stdio` names, read as Node's
+ * fork reads it: one word for all three, or an array, whose first three they
+ * are and which has to ask for the channel with an 'ipc' of its own. Given
+ * neither, all three are piped when `silent`, and the caller's own otherwise.
+ * The 'ipc' is what gets the child its channel, as for any spawn.
+ */
 function fork(modulePath, args, options) {
-  if (!Array.isArray(args)) { options = args; args = []; }
-  return spawn(process.execPath, [String(modulePath), ...(args ?? [])], { ...options, stdio: options?.silent ? 'pipe' : 'inherit', ipc: true });
+  [args, options] = argsAndOptions(args, options);
+  const all = (word) => [word, word, word, 'ipc'];
+  let stdio = options?.stdio;
+  if (typeof stdio === 'string') {
+    if (!['pipe', 'overlapped', 'ignore', 'inherit'].includes(stdio)) throw Object.assign(new TypeError(`The argument 'stdio' is invalid. Received ${util.inspect(stdio)}`), { code: 'ERR_INVALID_ARG_VALUE' });
+    stdio = all(stdio);
+  } else if (!Array.isArray(stdio)) {
+    stdio = all(options?.silent ? 'pipe' : 'inherit');
+  } else if (!stdio.includes('ipc')) {
+    throw Object.assign(new Error("Forked processes must have an IPC channel, missing value 'ipc' in options.stdio"), { code: 'ERR_CHILD_PROCESS_IPC_REQUIRED' });
+  }
+  return spawn(process.execPath, [...(options?.execArgv ?? []), String(modulePath), ...args], { ...options, stdio });
 }
 
 // One helper per thread, created on first use; unref'd so it never keeps the thread alive.
@@ -382,13 +558,21 @@ function syncHelper() {
   return helper;
 }
 
-const DEFAULT_MAX_BUFFER = 1024 * 1024;
-
-/** spawnSync(): run the emulated spawn on the helper thread and block until it settles. */
+/**
+ * spawnSync(): run the emulated spawn on the helper thread and block until it
+ * settles. The helper holds what the caller reads of stdout and stderr to
+ * `maxBuffer`, the two together, as Node's spawnSync does; 0, null and a
+ * maxBuffer that is there and undefined are no limit there.
+ */
 function spawnSync(file, args, options) {
-  if (!Array.isArray(args)) { options = args; args = []; }
-  options = { ...options };
-  const { input, timeout = 0, killSignal = 'SIGTERM', maxBuffer = DEFAULT_MAX_BUFFER, encoding = 'buffer' } = options;
+  [args, options] = argsAndOptions(args, options);
+  options = { maxBuffer: DEFAULT_MAX_BUFFER, ...options };
+  checkMaxBuffer(options.maxBuffer);
+  const { input, timeout = 0, killSignal = 'SIGTERM', maxBuffer, encoding = 'buffer' } = options;
+  const stdio = normalizeStdio(options.stdio);
+  // What Node's errors call the command: run by a shell, the shell and its `-c`.
+  const shell = options.shell ? (typeof options.shell === 'string' ? options.shell : '/bin/sh') : undefined;
+  const named = shell ? { file: shell, args: ['-c', [file, ...args].join(' ')] } : { file: String(file), args: args.map(String) };
   const request = {
     file: String(file),
     args: args.map(String),
@@ -399,6 +583,9 @@ function spawnSync(file, args, options) {
     },
     input: input === undefined ? undefined : typeof input === 'string' ? Buffer.from(input, options.encoding && options.encoding !== 'buffer' ? options.encoding : 'utf8') : Buffer.from(input),
     timeout, killSignal, maxBuffer,
+    name: named.file,
+    // Of stdout and stderr: what the caller reads, what is written elsewhere once the command is done, what nobody gets.
+    kept: [1, 2].map((i) => (stdio[i] === 'pipe' ? 'read' : stdio[i] === 'ignore' ? 'dropped' : 'passed')),
   };
   const flag = new Int32Array(new SharedArrayBuffer(4));
   const { port1, port2 } = new MessageChannel();
@@ -411,7 +598,6 @@ function spawnSync(file, args, options) {
   const stderr = decode(result.stderr);
   // Output not piped back goes out once the command has finished: to our own
   // stream, or to the caller's descriptor, still open since the caller was blocked.
-  const stdio = normalizeStdio(options.stdio);
   trace(`sync ${described(file, args, stdio)} status=${result.status} out=${result.stdout.length}B err=${result.stderr.length}B`);
   for (const [i, data] of [[1, result.stdout], [2, result.stderr]]) {
     if (stdio[i].std) ourStream(stdio[i].std).write(data);
@@ -426,18 +612,19 @@ function spawnSync(file, args, options) {
     signal: result.signal,
   };
   if (result.error) {
-    out.error = Object.assign(new Error(result.error.message), result.error, { spawnargs: request.args });
+    out.error = Object.assign(new Error(result.error.message), result.error, { spawnargs: named.args });
   }
   return out;
 }
 
 /** execFileSync(): stdout on success, or a thrown error carrying status/stdout/stderr — as Node does. */
 function execFileSync(file, args, options) {
-  if (!Array.isArray(args)) { options = args; args = []; }
-  // Node defaults stderr to the parent's stderr for the exec*Sync family.
-  const stdio = options?.stdio ?? ['pipe', 'pipe', 'inherit'];
-  const result = spawnSync(file, args, { ...options, stdio });
-  if (result.error) throw Object.assign(result.error, { status: result.status, signal: result.signal, stdout: result.stdout, stderr: result.stderr, output: result.output });
+  [args, options] = argsAndOptions(args, options);
+  // As Node: given no stdio, stderr is read like stdout, counted with it against
+  // maxBuffer, and shown on our own stderr once the command is done.
+  const result = spawnSync(file, args, options);
+  if (!options?.stdio && result.stderr) process.stderr.write(result.stderr);
+  if (result.error) throw Object.assign(result.error, result);
   if (result.status !== 0 || result.signal) {
     const command = [file, ...args].join(' ');
     const stderr = Buffer.isBuffer(result.stderr) ? result.stderr.toString() : result.stderr;

@@ -155,9 +155,8 @@ extension View {
     /// text view lie over it, so the message neither moves nor changes size. (Laid out on its own,
     /// a text view sets Chinese in taller lines and breaks lines around a formula differently.)
     /// `tint`: the selection's colour where the app's ink would not show (a Bot's coloured bubble).
-    /// `byAI`: a reply's text, copied with 「内容由 AI 生成」 after it (`AIMark.copied`).
-    func pickedOver(_ text: NSAttributedString, lineLimit: Int? = nil, tint: UIColor? = nil, byAI: Bool = false) -> some View {
-        PickedOver(content: self, text: text, lineLimit: lineLimit, tint: tint, byAI: byAI)
+    func pickedOver(_ text: NSAttributedString, lineLimit: Int? = nil, tint: UIColor? = nil) -> some View {
+        PickedOver(content: self, text: text, lineLimit: lineLimit, tint: tint)
     }
 
     /// A block of a reply picked from as one (`MarkdownView`): one text view over all of it, as
@@ -166,8 +165,8 @@ extension View {
     /// lines: `pickedPart`) is one character in it as big as that is, which draws nothing. So a
     /// selection runs on from one paragraph into the next, as in a page, and takes a code block
     /// whole on its way; a copy has the code as written.
-    func pickedBlock(_ parts: [PickedRuns.Part], byAI: Bool) -> some View {
-        PickedBlockOver(content: self, parts: parts, byAI: byAI)
+    func pickedBlock(_ parts: [PickedRuns.Part]) -> some View {
+        PickedBlockOver(content: self, parts: parts)
     }
 
     /// The `Text` of a block's run `index` (`pickedBlock`): unseen, the text view drawing its words.
@@ -235,7 +234,6 @@ private struct PickedOver<Content: View>: View {
     let text: NSAttributedString
     let lineLimit: Int?
     let tint: UIColor?
-    let byAI: Bool
     @State private var runs = PickedRuns(whole: true)
 
     var body: some View {
@@ -249,7 +247,7 @@ private struct PickedOver<Content: View>: View {
         }
         .overlay(alignment: .topLeading) {
             PickableText(text: text, runs: runs, layout: [.init(range: NSRange(location: 0, length: text.length))],
-                         lineLimit: lineLimit, tint: tint, byAI: byAI)
+                         lineLimit: lineLimit, tint: tint)
         }
     }
 }
@@ -258,7 +256,6 @@ private struct PickedOver<Content: View>: View {
 private struct PickedBlockOver<Content: View>: View {
     let content: Content
     let parts: [PickedRuns.Part]
-    let byAI: Bool
     @State private var runs = PickedRuns(whole: false)
 
     var body: some View {
@@ -267,7 +264,7 @@ private struct PickedBlockOver<Content: View>: View {
             .environment(\.pickedRuns, runs)
             .coordinateSpace(.named(PickedRuns.space))
             .overlay(alignment: .topLeading) {
-                PickableText(text: joined.text, runs: runs, layout: joined.runs, byAI: byAI)
+                PickableText(text: joined.text, runs: runs, layout: joined.runs)
             }
     }
 }
@@ -546,7 +543,6 @@ struct PickableText: UIViewRepresentable {
     /// A folded message's lines, cut off as its `Text` was.
     var lineLimit: Int?
     var tint: UIColor?
-    var byAI = false
     @Environment(\.inlineSelection) private var selection
     @Environment(\.conversationActions) private var actions
     @Environment(\.openURL) private var openURL
@@ -581,7 +577,6 @@ struct PickableText: UIViewRepresentable {
         view.textContainer.maximumNumberOfLines = lineLimit ?? 0
         view.textContainer.lineBreakMode = lineLimit == nil ? .byWordWrapping : .byTruncatingTail
         view.tintColor = tint
-        view.byAI = byAI
         view.selection = selection
         if let runs {
             runs.runs = layout
@@ -701,8 +696,6 @@ final class PickingTextView: UITextView, UIEditMenuInteractionDelegate, NSLayout
     weak var selection: InlineSelection?
     /// Its runs of text, and where the `Text`s they stand for are (`PickedRuns`); nil in 「选择文本」.
     var runs: PickedRuns?
-    /// A reply's text: a copy carries 「内容由 AI 生成」 after it, as a copy of the whole reply does.
-    var byAI = false
     /// Each run as last laid out (`textLinesChanged`). (Optional: `init(usingTextLayoutManager:)`
     /// leaves a subclass's stored properties zeroed, not at their initial values.)
     private var regions: [Region]?
@@ -1111,7 +1104,7 @@ final class PickingTextView: UITextView, UIEditMenuInteractionDelegate, NSLayout
     }
 
     override func copy(_ sender: Any?) {
-        UIPasteboard.general.string = AIMark.copied(writtenSelection, byAI: byAI)
+        UIPasteboard.general.string = writtenSelection
     }
 
     /// The selection as shown changed: inline code's shade is left out of it, as the shade is

@@ -6,7 +6,9 @@ struct BotTeamSettingsView: View {
     @Environment(AppModel.self) private var app
     @State private var releasing: JSON?
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("team-settings") }
+
+    @ViewBuilder private var statsBody: some View {
         let team = app.botTeam
         List {
             Section {
@@ -42,11 +44,16 @@ struct BotTeamSettingsView: View {
                         Text(team.prefs["defaultBotModel"].string.flatMap(team.modelName) ?? String(localized: "跟随会话"))
                     } label: { Label("新 Bot 的默认模型", systemImage: "cpu") }
                 }
+                NavigationLink { BotPresetPage() } label: {
+                    LabeledContent {
+                        Text(BotPresetPage.name(of: team.prefs["defaultBotPreset"].string))
+                    } label: { Label("新 Bot 的 Agent 预设", systemImage: "square.stack.3d.up") }
+                }
             } header: {
                 Text("偏好")
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
-                    Text("打开后，Bot 回复的步骤里会带上它的思考和用时。这两项和网页版共用。")
+                    Text("打开后，Bot 回复的步骤里会带上它的思考和用时。这几项和 DeepSeek 官方网页共用。")
                     // Temporary: ds-bot pins every group's own Session to this model and DSH refuses
                     // images on a text-only one (Fei2411/DS-Bot#1857). Drop once upstream fixes it.
                     Text("群聊能不能发图片也由默认模型决定：选了不支持图片的模型，群里发图会被拒绝，和成员各自用什么模型无关。改完后重启 App，已有的群聊才会生效。")
@@ -212,7 +219,7 @@ struct BotCapabilitiesPage: View {
         .groupedList()
         .navigationTitle("能力")
         .navigationBarTitleDisplayMode(.inline)
-        .sheet(isPresented: $adding) { NavigationStack { BotCapabilityEditor(original: nil) } }
+        .sheet(isPresented: $adding) { NavigationStack { BotCapabilityEditor(original: nil) }.sheetNotices() }
     }
 }
 
@@ -354,6 +361,12 @@ struct BotCapabilityEditor: View {
         }
         saving = true
         Task {
+            // Its name, description and skill are checked first, signed in first (mainland edition), in one call.
+            let texts = [name, detail, kind == .skill ? content : ""].map { (kind: NameCheck.Kind.capability, text: $0) }
+            guard await NameCheck.approve(texts, scene: .capability, app: app) else {
+                saving = false
+                return
+            }
             if await app.botTeam.run("capability-save", payload) { dismiss() }
             saving = false
         }
@@ -500,7 +513,14 @@ struct BotMailPage: View {
                     }
                 }
                 Button { adding = true } label: { Label("添加邮箱", systemImage: "plus") }
-            } header: { Text("邮箱") } footer: { Text("用邮箱的授权码或应用专用密码，不是登录密码。QQ、163、126、Gmail、iCloud 会自动填好服务器。") }
+            } header: { Text("邮箱") } footer: {
+                // The mainland edition names no Google service.
+                if Edition.isMainland {
+                    Text("用邮箱的授权码或应用专用密码，不是登录密码。QQ、163、126、iCloud 会自动填好服务器。")
+                } else {
+                    Text("用邮箱的授权码或应用专用密码，不是登录密码。QQ、163、126、Gmail、iCloud 会自动填好服务器。")
+                }
+            }
             .groupedRow()
             Section {
                 ForEach(mail["allowedRecipients"].array.compactMap(\.string), id: \.self) { address in

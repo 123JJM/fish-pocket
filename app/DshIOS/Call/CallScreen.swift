@@ -733,7 +733,8 @@ extension View {
 // MARK: - Bubble
 
 /// A minimized call: the face of the one on the line with the call's ring around it (vermilion
-/// while she speaks, ink while the user does) and the call's length. A tap brings the call back.
+/// while she speaks, ink while the user does) and the call's length; no AI badge, the call screen
+/// carries the label. A tap brings the call back.
 struct CallBubble: View {
     let call: VoiceCall
 

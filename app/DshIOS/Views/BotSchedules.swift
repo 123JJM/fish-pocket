@@ -93,7 +93,7 @@ extension View {
     /// Reads a page's scheduled tasks and presents their new-task sheet.
     func botSchedules(_ schedules: BotSchedules, app: AppModel) -> some View {
         sheet(isPresented: Binding(get: { schedules.creating }, set: { schedules.creating = $0 })) {
-            BotScheduleCreateSheet(target: schedules.target) { schedules.apply($0) }
+            BotScheduleCreateSheet(target: schedules.target) { schedules.apply($0) }.sheetNotices()
         }
         .task(id: app.revision("schedule/changed")) { await schedules.load(app) }
     }
@@ -288,6 +288,11 @@ struct BotScheduleCreateSheet: View {
     private func save() {
         saving = true
         Task {
+            // The name and the task are checked first, signed in first (mainland edition), in one call.
+            guard await NameCheck.approve([(.scheduleTitle, title), (.schedulePrompt, prompt)], scene: .botScheduleCreate, app: app) else {
+                saving = false
+                return
+            }
             do {
                 let value = try await app.botTeam.call("schedule-create", [
                     "target": .string(target.id),

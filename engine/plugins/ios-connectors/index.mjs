@@ -128,7 +128,7 @@ export function runConnectors(argv, owner, list = catalog) {
     throw new Error('this is a Bot chat: use list_connectors, and request_connector to ask the user for one.');
   }
   if (list === undefined) {
-    throw new Error('the app has not shared its connectors yet. The user connects services on the Connectors page of the app\'s Explore tab (in the sidebar on an iPad before iOS 18).');
+    throw new Error('the app has not shared its connectors yet. The user connects services on the Connectors page of the app\'s Explore tab.');
   }
   if (verb === undefined || verb === 'list') return listing(list.connectors);
   if (verb !== 'connect') throw new Error(`unknown action ${verb}\n\nUsage:\n${USAGE}`);
@@ -162,7 +162,7 @@ export function runConnectors(argv, owner, list = catalog) {
     return `${now(name, connector.state)}. The user now sees a card right under this command that connects it in a tap or two. ${stop(name)}`;
   }
   return `${now(name, connector.state)}, and the user is not looking at this conversation in the app right now. `
-    + `Tell them to connect ${name} on the Connectors page of the app's Explore tab (in the sidebar on an iPad before iOS 18), `
+    + `Tell them to connect ${name} on the Connectors page of the app's Explore tab, `
     + 'and go on without it until they say it is done.';
 }
 

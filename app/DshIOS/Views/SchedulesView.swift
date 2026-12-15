@@ -88,7 +88,9 @@ struct SchedulesView: View {
             .sorted { (ScheduleFormat.date($0["scheduledAt"].string) ?? .distantFuture) < (ScheduleFormat.date($1["scheduledAt"].string) ?? .distantFuture) }
     }
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("schedules") }
+
+    @ViewBuilder private var statsBody: some View {
         List {
             Section {
                 if catalog.status == .error && !catalog.records.isEmpty {
@@ -132,7 +134,7 @@ struct SchedulesView: View {
         }
         .overlay { overlay }
         .groupedList()
-        .searchable(text: $query, prompt: "搜索自动化任务")
+        .searchableDrawn(text: $query, prompt: "搜索自动化任务")
         .navigationTitle(String(localized: "schedules.title", defaultValue: "自动化任务", comment: "The list page; the same words on a timeline card name one task"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -542,7 +544,12 @@ struct ScheduleDetailView: View {
     private func save() async {
         guard let task, let current = shown, let stored else { return }
         if ScheduleRule.draftError(current, unit: unit) != nil { failure = .local; Haptics.warning(); return }
+        // A changed name or task is checked first, signed in first (mainland edition), in one call.
+        var texts: [(kind: NameCheck.Kind, text: String)] = []
+        if current.title.trimmed != stored.title { texts.append((.scheduleTitle, current.title)) }
+        if current.prompt.trimmed != stored.prompt { texts.append((.schedulePrompt, current.prompt)) }
         pending = true
+        guard await NameCheck.approve(texts, scene: .scheduleEdit, app: app) else { pending = false; return }
         failure = nil
         var patch = ScheduleRule.contentChange(current, stored)
         if current.timingKey != stored.timingKey { patch["timing"] = ScheduleRule.change(current.draft, current.kind, current.weekdays) }
@@ -763,20 +770,26 @@ private struct SavedPrompt: View {
 // MARK: Web fallback
 
 /// The engine's own web UI, for plugin interfaces that only exist in the browser. Its icon on the
-/// home screen (更多 → 添加到主屏幕) opens the app straight on it (`fishpocket://web`).
+/// home screen (更多 → 添加到主屏幕) opens the app straight on it (`fishpocket://web`). In the
+/// mainland edition the bar keeps the AI label under the title all the time (`WebTitle`).
 struct WebFallbackView: View {
     @Environment(AppModel.self) private var app
     @Environment(\.dismiss) private var dismiss
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var addingToHome = false
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("web-ui") }
+
+    @ViewBuilder private var statsBody: some View {
         NavigationStack {
             EngineWebView(url: app.client.launchURL)
-                .modifier(FloatingBar())
-                .navigationTitle("网页版")
+                .modifier(FloatingBar(titled: Edition.isMainland))
+                .navigationTitle("DeepSeek 官方网页")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
+                    if Edition.isMainland {
+                        ToolbarItem(placement: .principal) { WebTitle() }
+                    }
                     ToolbarItemGroup(placement: .topBarTrailing) {
                         Group {
                             Menu {
@@ -801,17 +814,35 @@ struct WebFallbackView: View {
     }
 }
 
-/// From iOS 26 the bar floats as a conversation's does: no title, the buttons on glass, the page
-/// running on under them and under the sides' safe area (a phone on its side, the column iPhone
-/// Duo keeps at its trailing edge for the buttons). WebKit lays the page out inside the safe area
-/// and paints the rest in the page's own background, so no strip of the window's colour frames it.
-/// Before, the bar stays as it was.
+/// DeepSeek 官方网页 with the AI label under it, as a conversation's title has them (`SessionTitleMenu`), on
+/// glass from iOS 26 like the bar's buttons.
+private struct WebTitle: View {
+    var body: some View {
+        VStack(spacing: 0) {
+            Text("DeepSeek 官方网页").font(.callout.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
+            AIContentLabel()
+        }
+        .padding(.horizontal, 8)
+        .frame(minHeight: 44)
+        .barTitleGlass()
+        .accessibilityElement(children: .combine)
+        .accessibilityAddTraits(.isHeader)
+    }
+}
+
+/// From iOS 26 the bar floats as a conversation's does: no title (or `titled`, the title's own
+/// item, `WebTitle`), the buttons on glass, the page running on under them and under the sides'
+/// safe area (a phone on its side, the column iPhone Duo keeps at its trailing edge for the
+/// buttons). WebKit lays the page out inside the safe area and paints the rest in the page's own
+/// background, so no strip of the window's colour frames it. Before, the bar stays as it was.
 private struct FloatingBar: ViewModifier {
+    var titled = false
+
     func body(content: Content) -> some View {
         if #available(iOS 26, *) {
             content
                 .ignoresSafeArea()
-                .toolbar(removing: .title)
+                .toolbar(removing: titled ? nil : .title)
                 .toolbarBackgroundVisibility(.hidden, for: .navigationBar)
         } else {
             content.ignoresSafeArea(edges: .bottom)

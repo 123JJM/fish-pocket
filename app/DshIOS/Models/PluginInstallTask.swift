@@ -162,8 +162,18 @@ final class PluginInstallTask {
 
     // MARK: Opening
 
+    /// Minor mode installs and updates nothing without the guardian's passcode (`GuardianPrompt`).
+    private func afterGuardian(_ action: @escaping @MainActor () -> Void) {
+        guard !Wellbeing.shared.guardianOpen else { return action() }
+        Task { if await GuardianPrompt.ask("未成年人模式下，安装插件要监护人输入密码。") { action() } }
+    }
+
     /// 添加插件: a new dialog starts from the registry last used; a hidden install reopens as it is.
     func openDialog() {
+        afterGuardian { [self] in openDialogNow() }
+    }
+
+    private func openDialogNow() {
         if requestId == nil && !busy {
             reset()
             transientRegistry = false
@@ -177,6 +187,10 @@ final class PluginInstallTask {
     /// MK-08: install a market version straight from the check, without the form. `enabled`
     /// is the switch an update keeps from the version it replaced.
     func installFrom(spec: String, registry: String?, title: String, version: String, enabled: Bool? = nil) {
+        afterGuardian { [self] in installFromNow(spec: spec, registry: registry, title: title, version: version, enabled: enabled) }
+    }
+
+    private func installFromNow(spec: String, registry: String?, title: String, version: String, enabled: Bool?) {
         guard requestId == nil && !busy else { show(); return }
         reset()
         keptSelection = enabled
@@ -191,6 +205,10 @@ final class PluginInstallTask {
 
     /// P-05 / P-11: install an official catalog target with an explicit selection, skipping the check.
     func openCatalogInstall(_ package: PluginPackage, target: JSON, enabled: Bool) {
+        afterGuardian { [self] in openCatalogInstallNow(package, target: target, enabled: enabled) }
+    }
+
+    private func openCatalogInstallNow(_ package: PluginPackage, target: JSON, enabled: Bool) {
         if busy { show(); return }
         let spec = target["spec"].string ?? ""
         let local = spec.hasPrefix("link:")
@@ -226,6 +244,10 @@ final class PluginInstallTask {
     /// running version is not removed first, so a failed install leaves it as it was. The install inside
     /// carries this request's id, so its progress, output and cancelling are the install sheet's own.
     func updateTo(name: String, title: String, from: String, to: String, registry: String?, spec: String? = nil) {
+        afterGuardian { [self] in updateToNow(name: name, title: title, from: from, to: to, registry: registry, spec: spec) }
+    }
+
+    private func updateToNow(name: String, title: String, from: String, to: String, registry: String?, spec: String?) {
         guard requestId == nil && !busy else { show(); return }
         reset()
         update = (name, from, to)
@@ -571,12 +593,16 @@ final class PluginInstallTask {
         switch result["application"].string {
         case "cancelled":
             let updating = update != nil
+            // Usage statistics: how installs and updates end, never which package.
+            Telemetry.record(updating ? "plugin.update.cancel" : "plugin.install.cancel")
             backToSpec()
             app.showToast(updating ? String(localized: "已取消更新，仍是原来的版本") : String(localized: "已取消安装，插件未启用，下载的文件可能保留"))
         case "failed":
             let package = result["packageResult"]
             settleRuns(package["exitCode"].int)
             phase = .failed
+            Telemetry.record(update != nil ? "plugin.update.failed" : "plugin.install.failed",
+                             ["code": .string(String((result["error"]["code"].string ?? "unknown").prefix(40)))])
             failure = InstallFailure(
                 reason: result["error"]["diagnostic"].string ?? "",
                 code: result["error"]["code"].string,
@@ -590,6 +616,7 @@ final class PluginInstallTask {
         default:
             settleRuns(0)
             phase = .done
+            Telemetry.record(update != nil ? "plugin.update.done" : "plugin.install.done")
             failure = nil
             installed = result["bundle"].string
             installedVersion = result["version"].string

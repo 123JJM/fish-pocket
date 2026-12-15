@@ -458,6 +458,8 @@ struct WorkbenchBrowser: View {
                 Palette.background.onAppear { model.reviveSelected() }
             }
         }
+        // Minor mode: the pages, here and full screen, wait for the guardian.
+        .guardianLocked("未成年人模式下，浏览网页要监护人输入密码。")
         .onChange(of: model.selectedId) { _, _ in model.reviveSelected() }
         .onDisappear {
             // The conversation was archived while its page was on screen, where it was left alone:

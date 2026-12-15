@@ -219,7 +219,8 @@ final class ModelCatalog {
                     model: m["id"].string ?? "",
                     name: m["name"].string ?? m["id"].string ?? "",
                     reasoningEfforts: m["reasoning"]["efforts"].array.map { ($0["id"].string ?? "", $0["name"].string ?? "") },
-                    defaultEffort: m["reasoning"]["defaultEffort"].string
+                    defaultEffort: m["reasoning"]["defaultEffort"].string,
+                    badge: ModelBadge(m["badge"])
                 )
             })
         })
@@ -315,7 +316,7 @@ final class ComposerContext {
         switch id {
         case "deepseek-account": String(localized: "DeepSeek 账号")
         case FishPocketAPI.provider: String(localized: "Fish Pocket 账号")
-        default: name ?? id
+        default: Edition.providerName(id) ?? name ?? id
         }
     }
 

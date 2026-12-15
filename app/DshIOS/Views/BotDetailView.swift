@@ -24,7 +24,9 @@ struct BotDetailView: View {
         _schedules = State(initialValue: BotSchedules(target: .bot(botId)))
     }
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("bot-profile") }
+
+    @ViewBuilder private var statsBody: some View {
         let team = app.botTeam
         NavigationStack(path: $path) {
             Group {
@@ -36,16 +38,12 @@ struct BotDetailView: View {
                         profile(bot)
                     }
                     .groupedList()
-                    .sheet(isPresented: $appearanceOpen) { BotAppearanceSheet(botId: bot.id) }
+                    .sheet(isPresented: $appearanceOpen) { BotAppearanceSheet(botId: bot.id).sheetNotices() }
                     .sheet(item: $exchange) { BotExchangeSheet(pair: $0) }
-                    // An alert, not a confirmation dialog: from iOS 26 the dialog is a popover
-                    // pointing at the middle of the list, and on iOS 27 it has no 取消.
-                    .alert("删除\(bot.name)？", isPresented: $confirmingDelete) {
-                        Button("取消", role: .cancel) {}
-                        Button("删除", role: .destructive) { Task { await delete(bot) } }
-                    } message: {
-                        Text("它的私聊记录会永久删除，无法恢复；记忆和定时任务也会移除，它会退出所有群聊。") + Text(verbatim: "\n") + SessionDeletion.warning
-                    }
+                    .permanentDeleteConfirmation(
+                        isPresented: $confirmingDelete, title: Text("删除\(bot.name)？"),
+                        detail: Text(deleteDetail(bot))
+                    ) { Task { await delete(bot) } }
                 } else {
                     ContentUnavailableView("这个 Bot 已不在团队里", systemImage: "person.slash")
                 }
@@ -109,15 +107,15 @@ struct BotDetailView: View {
         let team = app.botTeam
         Section {
             NavigationLink {
-                BotTextPage(title: "名字", value: bot.name, limit: 40, placeholder: "名字") { await team.update(bot, ["name": .string($0)]) }
+                BotTextPage(title: "名字", value: bot.name, limit: 40, placeholder: "名字", checked: .bot) { await team.update(bot, ["name": .string($0)]) }
             } label: { row("名字", "person.text.rectangle", bot.name) }
             NavigationLink {
                 BotTextPage(title: "角色", value: bot.role, limit: 24, placeholder: "比如：研究员、文案", optional: true,
-                            note: "一句话说清它负责什么。改了之后它会收到通知，按新角色继续。") { await team.update(bot, ["role": .string($0)]) }
+                            note: "一句话说清它负责什么。改了之后它会收到通知，按新角色继续。", checked: .botRole) { await team.update(bot, ["role": .string($0)]) }
             } label: { row("角色", "briefcase", bot.role.isEmpty ? String(localized: "未填写") : bot.role) }
             NavigationLink {
                 BotTextPage(title: "工作说明", value: bot.instructions, multiline: true, placeholder: "它做事时要遵守的要求、偏好和背景", optional: true,
-                            note: "每一轮工作都会先读这段说明。改了之后它会收到通知，按新说明继续。") { await team.update(bot, ["instructions": .string($0)]) }
+                            note: "每一轮工作都会先读这段说明。改了之后它会收到通知，按新说明继续。", checked: .botInstructions) { await team.update(bot, ["instructions": .string($0)]) }
             } label: {
                 row("工作说明", "doc.text", bot.instructions.isEmpty ? String(localized: "未填写") : ToolCall.firstLine(bot.instructions))
             }
@@ -206,7 +204,7 @@ struct BotDetailView: View {
         }
         Section {
             Button { dismiss(); app.webRequest = UUID() } label: {
-                Text("在网页版中打开").font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity)
+                Text("在 DeepSeek 官方网页中打开").font(.footnote).foregroundStyle(.secondary).frame(maxWidth: .infinity)
             }
             Link(destination: BotModel.websiteURL) {
                 HStack(spacing: 4) {
@@ -296,6 +294,16 @@ struct BotDetailView: View {
         } header: {
             Text("连接器")
         }
+    }
+
+    /// What deleting it takes away, and the groups it runs that are left without an admin
+    /// (ds-bot clears the admin of the groups the Bot is in).
+    private func deleteDetail(_ bot: BotInfo) -> String {
+        let base = String(localized: "它的私聊记录会永久删除，记忆和定时任务也会移除，无法恢复。它会退出所有群聊，以前在群里说过的话还留在群里。")
+        let team = app.botTeam
+        let orphaned = team.rooms.filter { $0.admin == bot.id && $0.members.contains(bot.id) }.map { team.name(of: $0) }
+        guard !orphaned.isEmpty else { return base }
+        return base + String(localized: "\(orphaned.joined(separator: String(localized: "、")))将没有管理员。")
     }
 
     private func delete(_ bot: BotInfo) async {

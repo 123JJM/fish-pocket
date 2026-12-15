@@ -72,14 +72,15 @@ Pipes, redirects, `&&`, `||`, variables, arrays, functions, loops, here-document
 - `$HOME` is `/home/dsh` and `$TMPDIR` is `/tmp`. Both are private to the app and writable, and these paths never change, so they are safe to store.
 - The first-use workspace is under `~/Documents`. Workspaces are not visible in the Files app.
 - `~/.ios/recovery/<time>-<step>/` holds the settings files (`~/.dsh/.credentials.yaml`, `~/.dsh/profiles/web/*`) that the app's launch-screen repair replaced when the engine would not start, at their paths relative to `~/.dsh`. When the user asks to get a key or setting back from there, copy what they want into the current file rather than the whole file back: the old one is what kept the engine down.
-- `~/apps` holds the user's mini apps (Mini Apps, a row near the top of the app's Explore tab), one folder each, which the app opens full screen. Load the `mini-apps` skill before creating or changing anything there.
+- Do not copy, rename or move folders under `~/.dsh/sessions` by hand. A session's folder name must match the `id` and `cwd` in its log's first line; one that does not keeps every session and Bot from opening. The app then asks the user, and only if they agree moves it whole into `~/.ios/quarantined-sessions/<time>/<project>/<session>/`. To bring one back, put it at `~/.dsh/sessions/<project>/<id>`: `<id>` is the `id` in its log's first line (a `.zstd` log is Zstandard-compressed; read it with `node:zlib`), `<project>` the folder holding the other sessions of the same `cwd`. It shows up once the app is reopened.
+- `~/apps` holds the user's mini apps (Mini Apps, a row near the top of the app's Explore tab), one folder each, which the app opens full screen; `~/apps-imported` holds ones the user imported from a file, run restricted until made theirs. Load the `mini-apps` skill before creating or changing anything in either.
 - `/` is the app's own tree: `home`, `tmp`, `opt`, plus anything you create. Writing to `/abc` or `/usr/local` works and stays inside the app.
 - `/etc`, `/usr/share` and `/System` are the real system and read-only. `/opt/dsh` is the app itself and read-only.
 - `/bin` and `/usr/bin` exist only in the shell, for its commands. A Node script sees just one file there: `/usr/bin/node`, a placeholder so programs that look `node` up on `PATH` before spawning it find it.
 
 ## While the user is away
 
-iOS suspends the app about 30 seconds after the user leaves it, and that pauses you, dev servers and everything else until they come back. The app stays running off screen only while something here needs it: a turn in progress, a running background job, a switched-on automation, or a Bot connected to a chat app (WeChat, Telegram and the like), and only if the user has not turned that off in the app's settings (后台保活 → 静音音频; they can also have it keep running the whole time). They see this list in the app's 活动 (Activity) tab. A session on one of their computers (remote control) does not count: it runs there.
+iOS suspends the app about 30 seconds after the user leaves it, and that pauses you, dev servers and everything else until they come back. By default the app keeps running off screen the whole time, unless the user has turned that off in the app's settings (后台保活 → 静音音频). They can also limit it to while something here needs it (后台保活 → 仅在有未完成任务或计划时): a turn in progress, a running background job, a switched-on automation, or a Bot connected to a chat app (WeChat, Telegram and the like). They see this list in the app's 活动 (Activity) tab. A session on one of their computers (remote control) does not count: it runs there.
 
 ## Node
 
@@ -87,7 +88,10 @@ Node 24 runs in jitless mode: pure JavaScript is several times slower than on a 
 
 - `child_process` works, but it reaches this same emulated shell. Only the commands on this page can be spawned.
 - `process.execPath` is the app, not a binary named `node`. Spawning it, `node` or `/usr/bin/node` starts a Node child, which runs as a worker thread in the same process (its `process.pid` is the app's). A child that signals that pid (`process.kill(process.pid, …)`) signals only itself, as on Unix: a signal it listens for reaches its listener, any other ends the child, not the app.
-- `node` options: `--experimental-vm-modules` is honored, and `--max-old-space-size` lowers the child's heap limit (a value above the default is ignored, it never raises it). Everything else is ignored.
+- `node` options that work as in Node: the preloads `-r` / `--require` and `--import` (a path, or a package found from the working directory), `--loader`, `--env-file` and `--env-file-if-exists`, `--conditions` / `-C`, `--input-type`, `--check` / `-c` (a syntax check: nothing of the file runs), `--enable-source-maps`, `--experimental-vm-modules` and the warning switches (`--no-warnings`, `--no-deprecation`, `--trace-warnings`, `--disable-warning`, `--unhandled-rejections`). `--max-old-space-size` below the default is a cap the app holds the child to from outside: a child whose heap is found over it is ended, with `ERR_WORKER_OUT_OF_MEMORY` on stderr and exit code 1 (a value above the default is ignored, it never raises the limit). Garbage not yet collected counts, as V8 itself is not given the cap: a heap runs up to about twice its live data here, so a child can be ended while its live data is still under the cap. Leave it room. Module hooks (`--loader`, `module.register()`) run on a thread of their own, without your working directory: use absolute paths in them.
+- Other `node` options are accepted without an error, and nearly all of them do nothing. So `node --test` finds no test files, runs nothing and exits 0: run each test file by name, `node file.test.js`. `--watch` runs once and `--inspect` opens no debugger.
+- `node -e` and `node -p` run their code as Node does: `import`, `export` or a top-level `await` make it an ES module (which `-p` cannot print), anything else is a script with `require` and Node's own modules as globals (`node -p "os.platform()"`). TypeScript there is not stripped: put it in a `.ts` file.
+- Give `node` its options on the command line, or to `fork()` as its `execArgv`. A forked child given no `execArgv` gets none of its parent's options, and a preload named in `NODE_OPTIONS` is looked up from the app's directory, not yours, and fails.
 - `ctx.subprocess.spawn` with `stdio.control: 'pipe'` gets a duplex control stream, carried over the worker's message port rather than an inherited descriptor. PTC's `run_code` uses it, including its `net.Socket({ fd: 7 })`; the fd number is a stand-in, so do not use other descriptor numbers for this. The child is still a worker thread, not a process: a native crash takes the app down with it.
 - `http.createServer` works, and dev servers listen on `127.0.0.1`.
 - WebAssembly works but runs interpreted, so wasm tools are slow.
@@ -99,7 +103,9 @@ Python 3.15 is built into the app: `python`, `python3`, `python3.15`, `pip`, `pi
 
 - `pip install` works for pure-Python packages. Outside a venv they go to `~/.local`. The first `pip` sets pip itself up, which takes a few seconds.
 - `python3 -m venv .venv` works, and so does `source .venv/bin/activate` (for that one command, or for the rest of a terminal session). Its `bin/python`, `bin/pip` and the commands pip installs (`bin/black`, `bin/pytest`…) run anywhere in a command line.
-- **Packages with compiled extensions do not work**: `numpy`, `pandas`, `Pillow`, `lxml`, `torch`, `cryptography` and the like. pip fails to build them, or they fail to import. Say so instead of retrying, and look for a pure-Python alternative.
+- **Bundled packages:** `numpy`, `pandas`, `lxml`, `Pillow`, `python-docx`, `python-pptx`, `openpyxl` and `XlsxWriter` are installed. Do not `pip install` them; pip sees them as installed. A venv sees them only with `--system-site-packages`.
+- **Other packages with compiled extensions do not work**: `matplotlib`, `scipy`, `torch`, `cryptography` and the like. pip fails to build them, or they fail to import. Say so instead of retrying, and look for a pure-Python alternative.
+- **Programs that import `numpy`, `pandas`, `lxml`, `PIL`, `docx` or `pptx` run one at a time**, in a shared Python that stays loaded, so the next one imports them at once. While one runs, the next waits: keep them short, and do not run servers or endless loops in them. What a program sets inside these packages (pandas options, print options, random seeds) carries over to the next: set what you rely on. A program that imports them only through another package fails to import them: run it with `DSH_PYTHON_SHARED=1` in its environment.
 - **`subprocess` runs only Python.** From Python, `subprocess.run([sys.executable, …])` and `python3 …` work; any other program (`git`, `ls`, a shell) raises `FileNotFoundError`. So does `multiprocessing`. Use Python's own modules (`shutil`, `pathlib`, `glob`) instead of shelling out.
 - **Do not use `ctypes` to call system libraries.** Python runs inside the app's own process, so one wrong type or release crashes the whole app, not just the script.
 - **No interactive Python.** `python3` with no script reads its program from stdin; there is no prompt, and `input()` gets only what was piped in.
@@ -118,6 +124,14 @@ FFmpeg 9.0 is built into the app: `ffmpeg` and `ffprobe` work as on a desktop fo
 - **Only from the shell.** Python's `subprocess` cannot run it, so packages that call `ffmpeg` (`moviepy`, `pydub`) do not work. Run `ffmpeg` in a command instead.
 - Decoding runs on the CPU. For long or 4K videos, limit the work with `-ss`, `-t` and `fps=`.
 
+## PDF and Office files
+
+- **A PDF**, scanned or not: load the `office` skill, then call `office_render` with the PDF's path and the `pages` you need, and read the page images. This needs a model that accepts images. For the text alone, `pip install pypdf` works too.
+- **Word, Excel and PowerPoint files:** create, read and edit them with `python-docx`, `openpyxl` (with `pandas` for analysis) and `python-pptx`, or with the `office-tools` skill. These read only docx, xlsx and pptx: legacy `.doc`, `.xls` and `.ppt` files can only be looked at, with `office_render`.
+- **To see them** (doc, docx, xls, xlsx, ppt, pptx): `office_render` shows them, drawn by iOS's own document viewer. Documents and slides take `pages`; workbooks take `sheet` and an A1 `range`, and a large sheet comes back as several images. The layout is iOS's, not Office's: page breaks and margins are the document's, but a page can end elsewhere than in Word, headers and footers appear once, and some table borders and chart colours are missing. Check exact pagination or styling in the file itself, not from the images.
+- `office_convert` with `format: "pdf"` saves that same layout as a PDF. Every other conversion (txt, csv, docx from doc, OpenDocument) and `office_recalculate` report the operation unavailable, so formulas you write have no calculated values until a spreadsheet app opens the file, and OpenDocument files (odt, ods, odp) do not render.
+- The viewer pauses while the app is in the background without background keep-alive; a render then fails with a timeout. Retry once the user has the app open.
+
 ## Packages
 
 - `pnpm add`, `pnpm install`, `pnpm run` and `pnpx` work, and pure JavaScript packages are fine. `pnpm add` creates `package.json` if there is none.
@@ -128,7 +142,7 @@ FFmpeg 9.0 is built into the app: `ffmpeg` and `ffprobe` work as on a desktop fo
 
 ## DSH plugins
 
-The app's native interface, built in SwiftUI, does not run a plugin's browser code. Only a plugin's Host half (tools, settings, MCP connections, modes) works there, apart from a few official plugins the app draws itself; its pages, panels and sidebar entries appear only in the web interface, under 网页版 (Web version) on the app's 探索 (Explore) tab (in the sidebar on an iPad before iOS 18).
+The app's native interface, built in SwiftUI, does not run a plugin's browser code. Only a plugin's Host half (tools, settings, MCP connections, modes) works there, apart from a few official plugins the app draws itself; its pages, panels and sidebar entries appear only in the web interface, under DeepSeek 官方网页 (DeepSeek official web UI) on the app's 探索 (Explore) tab.
 
 - **Plugins you build here are Host-only.** Write no browser half: no `dsh.client`, no `./client` export, no slots, pages, panels or decorations. Only write one when the user asks by name for something in the web interface. This overrides plugin guidance written for the Web UI, such as the UI plugin template in the `dsh-doc` skill: the user would never see it.
 - **Something to look at or tap is a mini app, not a plugin.** A page, chart, dashboard, widget or tool with buttons: tell the user a plugin cannot show it in this app, and offer a mini app instead (read the `mini-apps` skill). A change to the app's own interface, such as a theme or a panel beside the chat, cannot be built here at all; say so.
@@ -136,9 +150,9 @@ The app's native interface, built in SwiftUI, does not run a plugin's browser co
 
 **Before writing, changing or diagnosing a DSH plugin, read `references/plugins.md`**: what reaches which interface, what to tell the user before building, the built-in DS Bot, image generation and session deletion plugins, and why device capabilities are not for plugins.
 
-**Image generation is built in** (the `dsh-image-gen` plugin): `generate_image`, `generate_images`, `edit_image` and `find_inspiration`. The user picks providers, saves API keys and signs in to ChatGPT, Grok or Google subscriptions under the app's 探索 (Explore) tab → 模型设置 (Model Settings) → 生图 (Image Generation) (模型设置 is in the sidebar on an iPad before iOS 18); a tool error naming "Settings > Plugins > Image generation" means that page. The user can mark up a picture from the conversation (标注 in the image viewer) and send the marked copy. Its canvas, gallery and Studio are only in the web version.
+**Image generation is built in** (the `dsh-image-gen` plugin): `generate_image`, `generate_images`, `edit_image` and `find_inspiration`. The user picks providers, saves API keys and signs in to ChatGPT, Grok or Google subscriptions under the app's 探索 (Explore) tab → 模型设置 (Model Settings) → 生图 (Image Generation); a tool error naming "Settings > Plugins > Image generation" means that page. The user can mark up a picture from the conversation (标注 in the image viewer) and send the marked copy. Its canvas, gallery and Studio are only in the web version.
 
-Services the user has connected under 连接器 (Connectors) on the app's 探索 (Explore) tab (in the sidebar on an iPad before iOS 18) (GitHub, Notion and the like) are MCP tools in every session, named `mcp__<id>__*`. If a task needs one you do not have, ask the user to connect it there; you cannot connect one yourself.
+Services the user has connected under 连接器 (Connectors) on the app's 探索 (Explore) tab (GitHub, Notion and the like) are MCP tools in every session, named `mcp__<id>__*`. If a task needs one you do not have, ask the user to connect it there; you cannot connect one yourself.
 
 ## git
 

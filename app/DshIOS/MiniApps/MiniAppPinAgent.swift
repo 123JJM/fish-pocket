@@ -33,12 +33,21 @@ import UIKit
         init(_ message: String) { self.message = message }
     }
 
-    /// iOS 17 的 iPad 没有 Tab 栏，固定的应用是侧边栏里的一行。
-    @MainActor private static var place: String {
-        if #available(iOS 18.0, *) { "tabBar" } else { UIDevice.current.userInterfaceIdiom == .pad ? "sidebar" : "tabBar" }
-    }
+    /// 固定的应用在哪：每台设备都是 Tab 栏。
+    private static let place = "tabBar"
 
     private static func entry(_ app: MiniApp) -> [String: Any] { ["id": app.id, "name": app.name] }
+
+    /// Tab 栏上显示的是什么，告诉 Agent：`icon.svg` 画的 Tab 图标（`own`）；默认图标（`default`，
+    /// 没画 `.tab` 的样子）；图标等内容审核时的默认图标（`review`，要先登录账号时是 `sign-in`）；
+    /// 审核没通过（`refused`）。
+    private static func tabMark(_ app: MiniApp) -> String {
+        switch app.iconReview {
+        case .refused: return "refused"
+        case .waiting: return FishPocketAccount.storedRuntimeKey == nil ? "sign-in" : "review"
+        case .clear: return app.tabArt == nil ? "default" : "own"
+        }
+    }
 
     @MainActor
     private static func perform(_ op: String, _ args: [String: Any]) throws -> [String: Any] {
@@ -59,9 +68,10 @@ import UIKit
             if let other, args["replace"] as? Bool != true {
                 throw Failure("\(other.id) (\"\(other.name)\") is pinned already, and only one can be. Nothing was changed. Ask the user whether to put \(app.id) in its place; if they say so, run mini-app pin \(app.id) --replace.")
             }
-            pin.pin(app.id)
+            // As when the person pins it: an icon that waits for the review asks for the account.
+            pin.pin(app, asking: UIApplication.shared.applicationState == .active ? MiniAppPresenter.model : nil)
             MiniAppStore.shared.refresh()
-            var result: [String: Any] = ["app": entry(app), "place": place]
+            var result: [String: Any] = ["app": entry(app), "place": place, "tab": tabMark(app)]
             if let other { result["replaced"] = entry(other) }
             return result
         case "unpin":

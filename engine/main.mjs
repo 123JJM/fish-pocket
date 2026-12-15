@@ -17,6 +17,7 @@ import { Worker } from 'node:worker_threads';
 import { PRELOAD } from './runtime/real-paths.mjs';
 import { placeNodeEntry } from './runtime/node-entry.mjs';
 import { removeOwnLocks } from './runtime/own-locks.mjs';
+import { findMisplacedSessions, narrowCredentials, quarantineSessions } from './runtime/self-repair.mjs';
 import { disableThirdParty } from './runtime/safe-mode.mjs';
 import { stopWorker } from './runtime/worker-stop.mjs';
 import {
@@ -72,6 +73,29 @@ const recoveryReport = path.join(data, 'recovery-report.json');
 const checkpointDir = path.join(data, 'last-good');
 /** What recovery replaced: never deleted, only moved here. */
 const backupRoot = path.join(data, 'recovery');
+/** Session folders whose log names another place, moved here once the user agrees (runtime/self-repair.mjs). */
+const quarantineRoot = path.join(data, 'quarantined-sessions');
+/** The session folders found misplaced at this start, for the app to ask about. */
+let misplacedSessions = [];
+
+/** Before a start: put right what costs nothing, and find what the user has to be asked about. Never keeps the engine from starting. */
+function selfRepair() {
+  try {
+    const mode = narrowCredentials(dirs.DSH_HOME);
+    if (mode !== undefined) console.log(`[dsh-ios] .credentials.yaml was mode ${mode.toString(8)}; narrowed to 600`);
+  } catch (error) {
+    console.error('[dsh-ios] could not check .credentials.yaml', error);
+  }
+  try {
+    misplacedSessions = findMisplacedSessions(dirs.DSH_HOME);
+  } catch (error) {
+    misplacedSessions = [];
+    console.error('[dsh-ios] could not check the session folders', error);
+  }
+  if (misplacedSessions.length > 0) {
+    console.log(`[dsh-ios] session folders holding a log of another session, which keep every session from listing; the app asks before moving them: ${misplacedSessions.map(shown).join(', ')}`);
+  }
+}
 /** `starting` until the URL is out; `failed` once restarting has stopped. */
 let phase = 'starting';
 /** While starting: the engine is up and only third-party plugins are still loading. */
@@ -141,6 +165,7 @@ function start() {
   // held it, and would keep every next one from starting (runtime/own-locks.mjs).
   const leftover = removeOwnLocks(dirs.DSH_HOME);
   if (leftover.length > 0) console.log(`[dsh-ios] removed locks a stopped engine left: ${leftover.map(shown).join(', ')}`);
+  selfRepair();
   published = false;
   phase = 'starting';
   thirdPartyStarting = false;
@@ -223,6 +248,7 @@ function publishState() {
         action: lastAction,
         checkpoint: running ? undefined : await checkpointChanges(dirs.DSH_HOME, checkpointDir).catch(() => null),
         files: running ? [] : await settingsFiles(dirs.DSH_HOME).catch(() => []),
+        misplacedSessions: misplacedSessions.map(shown),
       };
       fs.writeFileSync(`${recoveryState}.tmp`, JSON.stringify(state), { mode: 0o600 });
       fs.renameSync(`${recoveryState}.tmp`, recoveryState);
@@ -259,6 +285,13 @@ async function recover(request) {
       await editSetting(home, request.path, String(request.text ?? ''), backup);
       console.log(`[dsh-ios] recovery: ${request.path} rewritten by hand; what was there is in ${backup}`);
       return { files: [request.path], backup: shown(backup) };
+    }
+    case 'quarantine-sessions': {
+      // The folders the user was shown and agreed to; `~/…` as `shown` wrote them.
+      const asked = (Array.isArray(request.paths) ? request.paths : []).map((file) => String(file).replace(/^~(?=\/)/, dirs.HOME));
+      const { moved, folder } = quarantineSessions(home, quarantineRoot, asked);
+      console.log(`[dsh-ios] recovery: moved ${moved.length} session folder(s) into ${shown(folder)}: ${moved.map(({ from }) => shown(from)).join(', ')}`);
+      return { sessions: moved.map(({ from }) => shown(from)), backup: shown(folder) };
     }
     case 'restart':
       return {};

@@ -5,19 +5,14 @@ import WatchConnectivity
 /// Settings: only what people come here for (插件, 自动化, 后台保活 (`KeepAliveSection`), 小组件), then
 /// the rarely touched 外观, App 图标 and 语言. The accounts, models, voice, 生图 and the default
 /// access mode are 模型设置, a page of their own (`ModelSettingsPage`). Developer pages sit behind 高级, versions and
-/// engine status behind 关于, and 已归档会话 on its own below them. 本机能力 (under 连接器) and 远程控制 are on the 探索 tab (in the sidebar on an iPad before iOS 18), not here.
-/// 分享 Fish Pocket and Apple Watch open the list and the rating, website, feedback and community
-/// links close it (`SupportLink`) only on an iPad before iOS 18: elsewhere they are on the 探索 tab.
-/// The engine card shows here only while the engine is not running. Every page reads the shared
-/// settings mirror, so a write anywhere shows everywhere.
+/// engine status behind 关于, and 已归档会话 on its own below them. 本机能力 (under 连接器), 远程控制, 分享
+/// Fish Pocket, Apple Watch and the rating, website, feedback and community links (`SupportLink`)
+/// are on the 探索 tab, not here. A page of that tab, pushed by its gear: the tab's navigation stack
+/// and back button, no ✕; the stack sets the settings look for it (`ExploreTabView`). The engine card
+/// shows here only while the engine is not running. Every page reads the shared settings mirror, so
+/// a write anywhere shows everywhere.
 struct SettingsView: View {
-    /// A page of the 探索 tab, pushed from its top row, rather than a sheet: that tab's navigation
-    /// stack and back button, no ✕. The stack sets the settings look for it (`ExploreTabView`).
-    var pushed = false
-
-    var body: some View {
-        if pushed { SettingsList(pushed: true) } else { SettingsSheet() }
-    }
+    var body: some View { SettingsList().statsPage("settings") }
 }
 
 extension SettingsView {
@@ -33,20 +28,6 @@ extension SettingsView {
     }
 }
 
-/// 设置 as a sheet, with its ✕. `dismiss` is read here, outside the stack, and not by the list:
-/// the list pushes further, and a pushed page that reads it and pushes on freezes the app before
-/// iOS 26 (see `dismisses(when:)`). Pushed from the 探索 tab the list is such a page: there
-/// 插件 and 自动化 never opened and the app had to be killed.
-private struct SettingsSheet: View {
-    @Environment(\.dismiss) private var dismiss
-
-    var body: some View {
-        NavigationStack { SettingsList(pushed: false).closeButton(dismiss) }
-            // 设置 and every page pushed or presented from it: the system's lists, not the monochrome ones.
-            .settingsStyle()
-    }
-}
-
 private struct SettingsList: View {
     @Environment(AppModel.self) private var app
     @EnvironmentObject private var engine: NodeEngine
@@ -56,8 +37,7 @@ private struct SettingsList: View {
     @State private var languageChoice = AppLanguage.chosen ?? "system"
     @State private var languageChanged = false
     @AppStorage(WidgetSnapshotWriter.showTitlesKey) private var widgetTitles = true
-    /// Pushed from the 探索 tab rather than the root of the sheet (`SettingsView.pushed`).
-    let pushed: Bool
+    @State private var telemetryOn = Telemetry.enabled
 
     private var mirror: SettingsMirror { app.settings }
 
@@ -70,17 +50,6 @@ private struct SettingsList: View {
         List {
             if !engineRunning {
                 Section { EngineCard() }
-            }
-
-            // Pushed from the 探索 tab, these two are on that page.
-            if !pushed {
-                Section {
-                    NavigationLink { ShareAppPage() } label: { ShareAppRow() }
-                    // iPad pairs with no watch.
-                    if WCSession.isSupported() {
-                        NavigationLink { WatchSetupPage() } label: { WatchSetupRow() }
-                    }
-                }
             }
 
             Section {
@@ -134,11 +103,28 @@ private struct SettingsList: View {
                 }
             }
 
-            // Bots, minor mode and the help lines (`Wellbeing`), in the mainland edition.
-            if Wellbeing.applies {
+            // Bots, minor mode and the help lines (`Wellbeing`), and what the user can do about their
+            // personal information, in the mainland edition.
+            if Wellbeing.applies || PrivacyConsent.applies {
                 Section {
-                    NavigationLink { WellbeingPage() } label: { row("安全使用", "checkmark.shield", Wellbeing.shared.minorOn ? String(localized: "未成年人模式") : "") }
+                    if Wellbeing.applies {
+                        NavigationLink { WellbeingPage() } label: { row("安全使用", "checkmark.shield", Wellbeing.shared.minorOn ? String(localized: "未成年人模式") : "") }
+                    }
+                    if PrivacyConsent.applies {
+                        NavigationLink { PersonalInfoPage() } label: { row("个人信息与权利", "person.text.rectangle") }
+                    }
                 }
+            }
+
+            // Usage statistics (`Telemetry`): only in builds that can send them.
+            if Telemetry.available {
+                Section {
+                    Toggle(isOn: $telemetryOn) { Label("使用统计", systemImage: "chart.bar") }
+                        .onChange(of: telemetryOn) { _, on in Telemetry.setEnabled(on) }
+                } footer: {
+                    Text("默认关闭。打开后发送功能的使用和出错情况，用来改进 App 和排查问题，不包含聊天记录、文件和你写的任何内容。登录 Fish Pocket 账号时，统计会和你的账号对应。")
+                }
+                .onAppear { telemetryOn = Telemetry.enabled }
             }
 
             Section {
@@ -157,12 +143,10 @@ private struct SettingsList: View {
                 NavigationLink { DataExportPage() } label: { row("导出 Bot", "square.and.arrow.up") }
             }
 
-            // On the 探索 tab when there is one; an iPad before iOS 18 has 设置 as a sheet and no such tab.
-            if !pushed { SupportLinksSection() }
 
         }
         .navigationTitle("设置")
-        .navigationBarTitleDisplayMode(pushed ? .inline : .large)
+        .navigationBarTitleDisplayMode(.inline)
         .alert("重启 App 后生效", isPresented: $languageChanged) {
             Button("好", role: .cancel) {}
         } message: {
@@ -211,7 +195,9 @@ private struct AdvancedSettingsPage: View {
     @State private var showWeb = false
     @State private var showCordis = false
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("advanced") }
+
+    @ViewBuilder private var statsBody: some View {
         List {
             Section {
                 NavigationLink("内置插件") { PluginInventoryPage() }
@@ -227,15 +213,15 @@ private struct AdvancedSettingsPage: View {
                     NavigationLink("配置文件") { ConfigDocumentView() }
                 }
                 NavigationLink("引擎日志") { EngineLogView(file: engine.logFile) }
-                Button("网页版") { showWeb = true }
+                Button("DeepSeek 官方网页") { showWeb = true }
             } footer: {
-                Text("网页版用于只有网页界面的插件，设置与这里共用同一份配置。")
+                Text("DeepSeek 官方网页用于只有网页界面的插件，设置与这里共用同一份配置。")
             }
         }
         .sheet(isPresented: $showCordis) { CordisPanelView(currentSession: nil) }
         .navigationTitle("高级")
         .navigationBarTitleDisplayMode(.inline)
-        .fullScreenCover(isPresented: $showWeb) { WebFallbackView() }
+        .fullScreenCover(isPresented: $showWeb) { WebFallbackView().guardianLocked("未成年人模式下，打开 DeepSeek 官方网页要监护人输入密码。") { showWeb = false } }
     }
 }
 
@@ -272,7 +258,9 @@ private struct AboutPage: View {
     @EnvironmentObject private var engine: NodeEngine
     let engineVersion: String?
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("about") }
+
+    @ViewBuilder private var statsBody: some View {
         List {
             Section { EngineCard() }
             Section {
@@ -394,7 +382,7 @@ private struct AllSettingsPage: View {
                     }
                 }
             } footer: {
-                Text("这些设置和网页版、桌面版共用同一份配置。")
+                Text("这些设置和 DeepSeek 官方网页、桌面版共用同一份配置。")
             }
         }
         .navigationTitle("全部设置")
@@ -603,15 +591,11 @@ private struct ShareAppRow: View {
 }
 
 /// The rating, website, feedback and community links that close the 探索 tab, drawn there as its
-/// other rows are (`ExploreTabView`), and 设置 in the system's look on an iPad before iOS 18,
-/// which has no such tab (`SupportLinksSection`). Each opens in the browser.
+/// other rows are (`ExploreTabView`). Each opens in the browser.
 struct SupportLink: Identifiable {
     let title: LocalizedStringKey
-    let symbol: String
     let glyph: ExploreGlyph.Kind
-    /// What it says on the right in 设置.
-    let value: String
-    /// The line under the name on the 探索 tab.
+    /// The line under the name.
     let detail: Text
     let url: URL
     /// The App Store page: opening it settles the rating ask (`SupportPrompt`).
@@ -623,23 +607,22 @@ struct SupportLink: Identifiable {
         let site = AppLinks.site.host() ?? ""
         var links = [
             // The App Store page, from any install: rating it there is what helps most now.
-            SupportLink(title: "给个评分", symbol: "star", glyph: .rate, value: "App Store",
+            SupportLink(title: "给个评分", glyph: .rate,
                         detail: Text("在 App Store 打分、写评价"), url: AppLinks.appStore, rates: true),
-            SupportLink(title: "官网", symbol: "safari", glyph: .site, value: site,
+            SupportLink(title: "官网", glyph: .site,
                         detail: Text(verbatim: site), url: AppLinks.site),
-            SupportLink(title: "问题反馈", symbol: "exclamationmark.bubble", glyph: .feedback, value: "GitHub Issues",
+            SupportLink(title: "问题反馈", glyph: .feedback,
                         detail: Text("在 GitHub Issues 提问题和建议"), url: AppLinks.repository.appending(path: "issues")),
-            SupportLink(title: "关注我们", symbol: "at", glyph: .follow, value: "imsai.cc",
+            SupportLink(title: "关注我们", glyph: .follow,
                         detail: Text(verbatim: "imsai.cc"), url: URL(string: "https://imsai.cc")!),
         ]
         // One community per edition: the WeChat group in the mainland edition, Discord in the global one.
         if Edition.isMainland {
             // The site's picture is swapped in place when the 7-day code expires: always the current one.
-            links.insert(SupportLink(title: "微信交流群", symbol: "bubble.left.and.bubble.right", glyph: .wechat,
-                                     value: String(localized: "扫码加群"), detail: Text("扫码加群"),
+            links.insert(SupportLink(title: "微信交流群", glyph: .wechat, detail: Text("扫码加群"),
                                      url: AppLinks.wechatGroupCode), at: 3)
         } else {
-            links.insert(SupportLink(title: "Discord 社区", symbol: "person.2.circle", glyph: .discord, value: "discord.gg",
+            links.insert(SupportLink(title: "Discord 社区", glyph: .discord,
                                      detail: Text(verbatim: "discord.gg"), url: AppLinks.discord), at: 3)
         }
         return links
@@ -656,52 +639,5 @@ extension View {
         } else {
             self
         }
-    }
-}
-
-/// `SupportLink`s in 设置 on an iPad before iOS 18; the arrow says each leaves the app.
-struct SupportLinksSection: View {
-    @Environment(AppModel.self) private var app
-
-    var body: some View {
-        Section {
-            // 实物小店 is a row of the 探索 tab elsewhere (see there): Chinese only, when the service says so.
-            if app.fishPocket.shopEntry && AppLinks.shopsHere {
-                Link(destination: AppLinks.shop) {
-                    LabeledContent {
-                        Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(.tertiary)
-                    } label: {
-                        Label { Text(verbatim: "实物小店") } icon: { Image(systemName: "wave.3.right.circle") }
-                    }
-                }
-            }
-            // 国际版 is a row of the 探索 tab elsewhere (see there).
-            if GlobalEditionOffer.shared.applies, let page = AppStoreApp.globalPage {
-                Link(destination: page) {
-                    LabeledContent {
-                        Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(.tertiary)
-                    } label: {
-                        Label("国际版", systemImage: "globe")
-                    }
-                }
-            }
-            ForEach(SupportLink.all) { link in
-                Link(destination: link.url) {
-                    LabeledContent {
-                        HStack(spacing: 6) {
-                            Text(link.value).lineLimit(1)
-                            Image(systemName: "arrow.up.right").font(.caption).foregroundStyle(.tertiary)
-                        }
-                        .foregroundStyle(.secondary)
-                    } label: {
-                        Label(link.title, systemImage: link.symbol)
-                    }
-                }
-                .settlesRating(link.rates)
-            }
-        } footer: {
-            SupportLink.footer
-        }
-        .task { await app.fishPocket.loadAppOptions() }
     }
 }

@@ -196,6 +196,11 @@ struct EngineRepair: View {
             return String(localized: "设置已重置为默认，原来的设置文件在 \(backup)。模型、Key、插件开关等要重新配置。")
         case "edit":
             return String(localized: "已保存 \(done.files?.first ?? "")，修改前的版本在 \(backup)。")
+        case "quarantine-sessions":
+            let count = done.sessions?.count ?? 0
+            return count == 0
+                ? ""
+                : String(localized: "已把 \(count) 个出错的会话文件夹移到 \(backup)，其他会话已恢复正常。想找回它们，可以让 Agent 按记录里的名字放回会话目录。")
         default:
             return ""
         }

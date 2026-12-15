@@ -67,10 +67,13 @@ final class NodeEngine: ObservableObject {
     @discardableResult
     func requestRecovery(_ action: RecoveryAction) -> String {
         let id = UUID().uuidString
-        var body: [String: String] = ["id": id, "action": action.name]
+        var body: [String: Any] = ["id": id, "action": action.name]
         if case .edit(let path, let text) = action {
             body["path"] = path
             body["text"] = text
+        }
+        if case .quarantineSessions(let paths) = action {
+            body["paths"] = paths
         }
         if let data = try? JSONSerialization.data(withJSONObject: body) {
             try? data.write(to: Self.recoveryRequest, options: [.atomic, .completeFileProtectionUntilFirstUserAuthentication])
@@ -92,6 +95,7 @@ final class NodeEngine: ObservableObject {
         started = true
         guard Self.cpuRunsEngine else {
             phase = .unsupported
+            Telemetry.record("engine.unsupported")
             return
         }
         startedAt = Date()
@@ -114,8 +118,11 @@ final class NodeEngine: ObservableObject {
         DeskPetAgent.install()
         // `mini-app`：固定到 Tab 栏的那个 Mini App 由 App 记着（MiniAppPin）。
         MiniAppPinAgent.install()
+        // `office_render` 看 Word、Excel、PPT：用系统自带的文档预览画成 PDF，网页在 Swift 侧。
+        OfficeAgent.install()
         guard EnginePaths.install() else {
             phase = .exited(-1)
+            Telemetry.record("engine.install-failed")
             return
         }
         let urlFile = EnginePaths.real(EnginePaths.shared + "/web-url")
@@ -132,9 +139,6 @@ final class NodeEngine: ObservableObject {
         if let url = FishPocketAPI.baseURL { setenv("FISH_POCKET_API_URL", url.absoluteString, 1) }
         // Which app the route's requests name (`x-client-bundle`): the service offers each edition its own models.
         setenv("FISH_POCKET_CLIENT_BUNDLE", FishPocketAPI.clientBundle, 1)
-        // The mainland edition holds the model and image services the user set up with their own key
-        // to a signed-in account and the service's review (engine/plugins/fish-pocket/own-keys.mjs).
-        setenv("FISH_POCKET_EDITION", Edition.current.rawValue, 1)
         // The agent ends an iCTRL task by opening this app's own link (references/phone-control.md).
         // Not DSH_-prefixed: dsh keeps those to itself and strips them from every command's
         // environment (dsh-subprocess `scrubbedParentEnv`), so the agent would never see it.
@@ -146,6 +150,7 @@ final class NodeEngine: ObservableObject {
 
         let thread = Thread {
             let code = NodeEngine.runNode(["node", "--expose-internals", EnginePaths.script])
+            Telemetry.record("engine.exited", ["code": .number(Double(code))])
             Task { @MainActor in NodeEngine.shared.phase = .exited(code) }
         }
         thread.name = "node"
@@ -188,6 +193,13 @@ final class NodeEngine: ObservableObject {
                 seen = modified
                 generation += 1
                 LaunchTrace.log("engine up, generation \(generation)")
+                // Usage statistics: how long the launch screen was up, and the restarts after.
+                if case .starting = phase, let startedAt {
+                    let ms = (Date().timeIntervalSince(startedAt) * 10).rounded() * 100
+                    Telemetry.record("engine.ready", ["ms": .number(ms), "relaunch": .bool(generation > 1)])
+                } else {
+                    Telemetry.record("engine.restart")
+                }
                 phase = .running(url, generation: generation)
                 runningSince = Date()
                 stalled = false
@@ -195,7 +207,10 @@ final class NodeEngine: ObservableObject {
             // `main.mjs` has stopped restarting: no point waiting out the rest of the 20 s.
             if case .starting = phase, let startedAt,
                Date().timeIntervalSince(startedAt) > Self.stallAfter || recovery?.state == .failed {
-                if !stalled { stalled = true }
+                if !stalled {
+                    stalled = true
+                    Telemetry.record("engine.stalled", ["failed": .bool(recovery?.state == .failed)])
+                }
             }
             // The launch screen is up until the URL comes: look often then. Once running,
             // this only notices an engine restart, which can wait half a second.
@@ -255,6 +270,9 @@ enum RecoveryAction: Equatable {
     case edit(path: String, text: String)
     /// Only start the engine again.
     case restart
+    /// Move aside the session folders that keep every session from listing (`RecoveryState.misplacedSessions`),
+    /// as the user agreed; the engine then starts again.
+    case quarantineSessions(paths: [String])
 
     var name: String {
         switch self {
@@ -263,6 +281,7 @@ enum RecoveryAction: Equatable {
         case .reset: "reset"
         case .edit: "edit"
         case .restart: "restart"
+        case .quarantineSessions: "quarantine-sessions"
         }
     }
 }
@@ -286,6 +305,8 @@ struct RecoveryState: Decodable, Equatable {
         let checkpoint: Date?
         /// Where what was replaced went, as `~/…`.
         let backup: String?
+        /// The session folders moved aside (quarantine-sessions), as `~/…`.
+        let sessions: [String]?
     }
 
     struct Change: Decodable, Equatable, Hashable {
@@ -314,6 +335,10 @@ struct RecoveryState: Decodable, Equatable {
     let checkpoint: Checkpoint?
     /// The settings files, relative to `~/.dsh`.
     let files: [String]
+    /// Session folders whose log names another session, as `~/…`: they keep every session
+    /// from listing, and the user is asked before they are moved (MisplacedSessionsSheet).
+    /// Absent from an engine that predates it.
+    let misplacedSessions: [String]?
 
     static let decoder: JSONDecoder = {
         let decoder = JSONDecoder()

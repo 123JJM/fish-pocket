@@ -15,6 +15,9 @@ struct BotInfo: Identifiable, Hashable {
     /// Every Session of its own chat: the current part and the earlier ones. Parts a Bot opened
     /// while busy (ds-bot before 0.4) are earlier parts since ds-bot folded them in.
     var chatSessions: [String] { ([sessionId] + parts).filter { !$0.isEmpty } }
+    /// The current part was started clean (no handoff): its earlier parts are not drawn above
+    /// it but opened from the chat's menu, as ds-bot's web does (`followsCleanPart`).
+    var followsCleanPart: Bool { BotInfo.followsCleanPart(parts: parts, clean: json["cleanParts"]) }
     var colorKey: String? { json["color"].string }
     /// Holds its greeting until the user picks a model (web: the model picker).
     var waiting: Bool { json["waiting"].bool ?? false }
@@ -60,6 +63,13 @@ struct BotInfo: Identifiable, Hashable {
         guard let ms = value.double, ms > 0 else { return nil }
         return Date(timeIntervalSince1970: ms / 1000)
     }
+
+    /// ds-bot lists in `cleanParts` the earlier parts a clean part followed; the current part
+    /// is one when the part before it is listed.
+    static func followsCleanPart(parts: [String], clean: JSON) -> Bool {
+        guard let last = parts.last else { return false }
+        return clean.array.contains { $0.string == last }
+    }
 }
 
 /// One group chat.
@@ -102,6 +112,10 @@ struct RoomInfo: Identifiable, Hashable {
     var sessionId: String { json["sessionId"].string ?? "" }
     /// Every Session the group runs: its own earlier parts and the members' hidden ones.
     var sessions: [String] { json["parts"].array.compactMap(\.string) + json["ownParts"].array.compactMap(\.string) }
+    /// Earlier parts of the group's own Session.
+    var ownParts: [String] { json["ownParts"].array.compactMap(\.string) }
+    /// As a Bot's (`BotInfo.followsCleanPart`).
+    var followsCleanPart: Bool { BotInfo.followsCleanPart(parts: ownParts, clean: json["cleanParts"]) }
     /// The last line, `名字：内容` (the user's own lines bare).
     var preview: String? { json["preview"].string }
     /// When that last line landed.
@@ -663,19 +677,40 @@ final class BotModel {
         var errorDescription: String? { String(localized: "Bot 插件没有响应") }
     }
 
-    /// One endpoint call; returns `value`, throws the plugin's error.
+    /// The calls that are something the user did (made, joined, connected or removed a thing, or
+    /// answered the agent), each one in usage statistics; the rest (reading, refreshing) are not.
+    private static let counted: Set<String> = [
+        "create-bot", "create-room", "duplicate-bot", "delete-bot", "delete-room", "update-bot", "update-room",
+        "set-main", "avatar-import", "schedule-create", "schedule-delete", "schedule-pause",
+        "connector-add", "connector-connect", "connector-disconnect", "connector-remove",
+        "im-add", "im-pair", "im-unpair", "im-remove", "mail-account-add", "capability-save", "capability-delete",
+        "secret-set", "memory-forget", "approval-answer", "answer-question",
+    ]
+
+    /// One endpoint call; returns `value`, throws the plugin's error. `timeout` as in `EngineClient.call`.
     @discardableResult
-    func call(_ endpoint: String, _ payload: JSON = [:]) async throws -> JSON {
+    func call(_ endpoint: String, _ payload: JSON = [:], timeout: TimeInterval? = nil) async throws -> JSON {
         let client = app.client
         var request = client.request(client.origin.appendingPathComponent("api/bot"))
+        if let timeout { request.timeoutInterval = timeout }
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "content-type")
         request.httpBody = try JSONEncoder().encode(["endpoint": .string(endpoint), "payload": payload] as JSON)
-        let (data, response) = try await client.session.data(for: request)
+        let data: Data, response: URLResponse
+        do {
+            (data, response) = try await client.session.data(for: request)
+        } catch {
+            EngineClient.noteUnanswered("bot \(endpoint)", error, timeout: timeout)
+            throw error
+        }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard let reply = try? JSON.parse(data), reply["ok"].bool != nil else {
             if status == 404 { throw Unreachable() }
             throw EngineError(code: "HTTP_\(status)", message: String(localized: "Bot 插件返回了无法解析的响应（HTTP \(status)）"), detail: .null)
+        }
+        // What the user set up or changed through these pages, by the action's name only (`Telemetry`).
+        if Self.counted.contains(endpoint) {
+            Telemetry.record(reply["ok"].bool == true ? "bot.\(endpoint)" : "bot.\(endpoint).failed")
         }
         if reply["ok"].bool == true { return reply["value"] }
         let error = reply["error"]
@@ -741,6 +776,8 @@ final class BotModel {
                 // go, and where the `connectors` command leaves it to DS Bot.
                 VoiceMessageSync.shared.sync()
                 ConnectorsSync.shared.sync()
+                // Minor mode keeps chat apps paused, however they were switched on.
+                MinorChats.shared.settle()
             }
             if !value["activity"].isNull, activity != value["activity"].object { activity = value["activity"].object }
             if !value["work"].isNull, work != value["work"] { work = value["work"]; announceApprovals() }
@@ -987,18 +1024,20 @@ final class BotModel {
     func update(_ bot: BotInfo, _ patch: [String: JSON]) async -> Bool {
         var payload = patch
         payload["id"] = .string(bot.id)
-        return await run("update-bot", payload)
+        return await run("update-bot", payload, timeout: EngineClient.writeTimeout)
     }
 
+    /// `timeout`, for a change the user waits on (`EngineClient.writeTimeout`); other actions can
+    /// rightly take long (a sign-in, a summary) and keep the session's.
     @discardableResult
-    func run(_ endpoint: String, _ payload: [String: JSON]) async -> Bool {
+    func run(_ endpoint: String, _ payload: [String: JSON], timeout: TimeInterval? = nil) async -> Bool {
         do {
-            let value = try await call(endpoint, .object(payload))
+            let value = try await call(endpoint, .object(payload), timeout: timeout)
             if endpoint.hasPrefix("connector-") { applyConnectors(value) }
             await refreshState()
             return true
         } catch {
-            app.showToast(error.localizedDescription, tone: .warning)
+            app.showToast(EngineClient.unanswered(error) ? String(localized: "引擎没有响应，这次没有保存，请稍后再试") : error.localizedDescription, tone: .warning)
             return false
         }
     }
@@ -1008,42 +1047,63 @@ final class BotModel {
         try await call("engine-archived-list")["sessions"].array.compactMap { $0["id"].string }
     }
 
-    /// Delete a Bot, then its chat for good. ds-bot archives the Bot's sessions (its chat and
-    /// every earlier part) and stops counting them as the team's: they are what its archive list
-    /// has after and did not before, and `SessionDeletion` removes them. One still settling from
-    /// the turn ds-bot just stopped is tried again a moment later. What is left (the plugin off,
-    /// a failure) stays archived, in 设置 → 已归档会话, where it can be deleted.
+    /// Delete a Bot, then its chat for good (every earlier part too). Its memory and scheduled
+    /// tasks go the way ds-bot deletes them: the memory folder is archived, not deleted. What it
+    /// said in group chats stays there, as the group's. See `deleteForGood`.
     func deleteBot(_ bot: BotInfo) async -> Bool {
+        await deleteForGood(name: bot.name, action: "delete-bot", id: bot.id, expect: Set(bot.chatSessions))
+    }
+
+    /// Delete a group chat, then its chat for good (every member's part and every earlier part).
+    /// Its memory is archived by ds-bot, as for a Bot; the members' own chats and memories stay.
+    func deleteRoom(_ room: RoomInfo) async -> Bool {
+        await deleteForGood(name: name(of: room), action: "delete-room", id: room.id,
+                            expect: Set(room.sessions + [room.sessionId]).subtracting([""]))
+    }
+
+    /// ds-bot deletes a Bot or a group by archiving it: its sessions are archived and no longer
+    /// the team's, and its memory folder moves to `memory/archive/`. The sessions are what its
+    /// archive list has after and did not before; `SessionDeletion` removes them, one still
+    /// settling from the turn ds-bot just stopped a moment later. A group's member parts are
+    /// archived without being waited for, so the list is read again, for a few seconds at most,
+    /// until every session it had (`expect`) has come by.
+    /// The memory is left as ds-bot archived it: the app does not touch ds-bot's memory files.
+    /// What is left of the sessions (the plugin off, a failure) is said in a toast; they stay
+    /// archived, in 设置 → 已归档会话, where they can be deleted.
+    private func deleteForGood(name: String, action: String, id: String, expect: Set<String>) async -> Bool {
         let before: Set<String>
         do {
             before = Set(try await archivedOutsideTeam())
-            try await call("delete-bot", ["id": .string(bot.id)])
+            try await call(action, ["id": .string(id)])
         } catch {
             app.showToast(error.localizedDescription, tone: .warning)
             return false
         }
         await refreshState()
-        var pending: [String] = []
-        var left = 0
+        var pending = Set<String>()
+        var done = Set<String>()
+        var failed = 0
         var reason: String?
         do {
-            pending = try await archivedOutsideTeam().filter { !before.contains($0) }
             let deletion = SessionDeletion(app: app)
-            for attempt in 0..<3 where !pending.isEmpty {
+            for attempt in 0..<4 {
                 if attempt > 0 { try? await Task.sleep(for: .seconds(1)) }
-                let outcome = try await deletion.delete(pending)
-                left += outcome.failed.count
+                pending.formUnion(try await archivedOutsideTeam().filter { !before.contains($0) && !done.contains($0) })
+                if pending.isEmpty && expect.isSubset(of: done) { break }
+                let outcome = try await deletion.delete(Array(pending))
+                done.formUnion(outcome.deleted)
+                done.formUnion(outcome.failed.keys)
+                failed += outcome.failed.count
                 reason = outcome.failed.values.first ?? reason
-                pending = pending.filter(outcome.running.contains)
+                pending = pending.intersection(outcome.running)
             }
         } catch {
             reason = error.localizedDescription
-            left += max(pending.count, 1)
+            failed += max(pending.count, 1)
             pending = []
         }
-        left += pending.count
-        if left > 0 {
-            app.showToast(String(localized: "\(bot.name)已删除，但还有聊天记录没删掉，可以在「设置 → 已归档会话」里删除") + (reason.map { "（\($0)）" } ?? ""), tone: .warning)
+        if failed + pending.count > 0 {
+            app.showToast(String(localized: "\(name)已删除，但还有聊天记录没删掉，可以在「设置 → 已归档会话」里删除") + (reason.map { "（\($0)）" } ?? ""), tone: .warning)
         }
         return true
     }

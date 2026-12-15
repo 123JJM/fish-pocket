@@ -58,7 +58,9 @@ struct StoragePage: View {
 
     private enum Route: Hashable { case cache, data }
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("storage") }
+
+    @ViewBuilder private var statsBody: some View {
         List {
             Section {
                 spaceBlock

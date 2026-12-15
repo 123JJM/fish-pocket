@@ -24,7 +24,9 @@ enum MiniAppSDK {
         var description: String { "\(major).\(minor)" }
     }
 
-    enum Kind: String { case data, agent, native, background }
+    /// `network`: requests sent through Fish Pocket (MiniAppNetwork.swift). Like storage it needs no
+    /// permission and works in the agent's browser too, so the agent can try the app as it builds it.
+    enum Kind: String { case data, agent, native, background, network }
 
     struct Method {
         let name: String
@@ -34,6 +36,9 @@ enum MiniAppSDK {
         let permission: String?
         /// It also works in the app's background script (MiniAppBackground.swift).
         let inBackground: Bool
+        /// It also works in an app imported from a file (`MiniApp.imported`): only what a web page
+        /// has anyway, its own storage and the like.
+        let inImported: Bool
     }
 
     struct Catalog {
@@ -53,7 +58,8 @@ enum MiniAppSDK {
         for (name, entry) in json["methods"].object {
             methods[name] = Method(name: name, since: entry["since"].string.flatMap(Version.init) ?? version,
                                    kind: entry["kind"].string.flatMap(Kind.init) ?? .data, permission: entry["permission"].string,
-                                   inBackground: entry["inBackground"].bool ?? false)
+                                   inBackground: entry["inBackground"].bool ?? false,
+                                   inImported: entry["inImported"].bool ?? false)
         }
         return Catalog(version: version, methods: methods, permissions: json["permissions"].array.compactMap(\.string))
     }()
@@ -83,14 +89,14 @@ enum MiniAppSDK {
     /// What the page learns before its own scripts run: the version, and which methods it can call
     /// here (`fishpocket.canUse`). The agent's browser has data only: the agent and the phone's
     /// capabilities are the user's to use, from the app they opened. A background script has what
-    /// sdk.json marks `inBackground`.
+    /// sdk.json marks `inBackground`, an imported app what it marks `inImported`.
     static func boot(for app: MiniApp?, context place: Place) -> String {
         let declared = Set(app?.permissions.keys.map { $0 } ?? [])
         var methods: [String: JSON] = [:]
         for method in catalog.methods.values {
             var available: Bool
             switch method.kind {
-            case .data: available = true
+            case .data, .network: available = true
             case .agent, .background: available = place != .preview
             case .native:
                 if place == .preview { available = false }
@@ -100,6 +106,7 @@ enum MiniAppSDK {
             }
             if let permission = method.permission, !declared.contains(permission) { available = false }
             if place == .background, !method.inBackground { available = false }
+            if app?.imported == true, place != .preview, !method.inImported { available = false }
             methods[method.name] = ["available": .bool(available)]
         }
         let boot: JSON = [
@@ -129,6 +136,11 @@ struct MiniAppSDKError: Error {
     init(_ code: String, _ message: String) {
         self.code = code
         self.message = message
+    }
+
+    /// A call an imported app may not make (`MiniApp.imported`).
+    static func restricted(_ method: String) -> MiniAppSDKError {
+        MiniAppSDKError("restricted", "This Mini App was imported from a file and runs restricted: fishpocket.\(method) works once the user has their own Agent make it theirs.")
     }
 }
 
@@ -166,7 +178,7 @@ final class MiniAppBridge: NSObject, WKScriptMessageHandlerWithReply {
             self?.page?.report(String(localized: "数据文件 .data/\(key).json 不是有效的 JSON，页面仍用原来的数据。"))
         })
         watcher?.start()
-        if app.permissions[MiniAppPermission.music.rawValue] != nil {
+        if !app.imported, app.permissions[MiniAppPermission.music.rawValue] != nil {
             musicWatcher = MiniAppMusicWatcher(app: app) { [weak self] state in
                 self?.emit("music.change", "{\"state\":\(MiniAppServer.jsString(state))}")
             }
@@ -248,9 +260,19 @@ final class MiniAppBridge: NSObject, WKScriptMessageHandlerWithReply {
         if case .background = context, !entry.inBackground {
             throw MiniAppSDKError("unavailable", "fishpocket.\(method) does not work in a background script: it needs the page.")
         }
+        // Someone else's code: what a web page has, and no more, until the user's Agent makes it theirs.
+        // `navigator.geolocation` is a page's in Safari too (the SDK marks its call `web`); called
+        // straight with the mark, it gets no more than that, through the same card.
+        let web = method == "location.getCurrent" && args["web"].bool == true
+        if case .user(let app) = context, app.imported, !entry.inImported, !web {
+            page?.noteRestricted()
+            throw MiniAppSDKError.restricted(method)
+        }
         switch entry.kind {
         case .data:
             return try storage(method, args, appId: appId)
+        case .network:
+            return .value(try await MiniAppNetwork.fetch(args))
         case .agent, .native, .background:
             let app: MiniApp
             switch context {

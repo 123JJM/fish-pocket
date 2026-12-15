@@ -5,8 +5,9 @@ import UIKit
 import WidgetKit
 
 /// A voice call outside the app: in the Dynamic Island a voice mark (vermilion while she speaks)
-/// and the call's length; expanded and on the lock screen, who is on the line, what the call is
-/// doing, the AI label, and 静音 and 结束. A tap opens the call's screen (`fishpocket://call`).
+/// and the call's length; expanded, who is on the line, what the call is doing, and 静音 and 结束.
+/// The lock screen shows the same with the AI label; the Dynamic Island goes without it. A tap opens
+/// the call's screen (`fishpocket://call`).
 struct CallLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: CallActivityAttributes.self) { context in
@@ -30,7 +31,6 @@ struct CallLiveActivity: Widget {
                     VStack(spacing: 2) {
                         Text(context.attributes.title).font(.headline).lineLimit(1)
                         Text(CallPhaseLabel.text(state)).font(.caption).foregroundStyle(CallTint.of(state))
-                        CallAILabel()
                     }
                 }
                 DynamicIslandExpandedRegion(.bottom) {
@@ -119,14 +119,20 @@ private struct CallMark: View {
     }
 }
 
-/// The AI label, as the app shows it under a conversation's title.
+/// The AI label, as the app shows it under a conversation's title: on the lock screen only, and
+/// in the mainland edition only (the extension's `DshEdition`; unset counts as mainland, as in the app).
 private struct CallAILabel: View {
+    private static let shown = (Bundle.main.object(forInfoDictionaryKey: "DshEdition") as? String)?
+        .trimmingCharacters(in: .whitespaces) != "global"
+
     var body: some View {
-        Text("内容由 AI 生成")
-            .font(.caption2)
-            .foregroundStyle(.secondary)
-            .lineLimit(1)
-            .minimumScaleFactor(0.8)
+        if Self.shown {
+            Text("内容由 AI 生成")
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+                .lineLimit(1)
+                .minimumScaleFactor(0.8)
+        }
     }
 }
 

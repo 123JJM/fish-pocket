@@ -71,6 +71,41 @@ channel.write('hello\\n');
   }
 });
 
+// What Node 22 and 24 print for the same program on a real pipe at fd 7, once its other end closes.
+test('a child on a control pipe gets its beforeExit when the pipe closes, once', async () => {
+  const sp = await runtime();
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ptc-leaving-')));
+  const script = path.join(dir, 'leaving.mjs');
+  fs.writeFileSync(script, `
+import net from 'node:net';
+const channel = new net.Socket({ fd: 7, readable: true, writable: true, allowHalfOpen: true });
+channel.on('data', (chunk) => channel.write('echo:' + chunk));
+channel.on('end', () => console.log('channel ended'));
+channel.write('hello\\n');
+process.on('beforeExit', () => console.log('bye'));
+`);
+  const h = sp.spawn(spec([process.execPath, script], dir));
+  // A child that prints without end is stopped here.
+  const timer = setTimeout(() => h.terminate(), 5000);
+  try {
+    let received = '';
+    h.control.on('data', (chunk) => { received += chunk; });
+    assert.ok(await waitFor(() => received, /^hello\n/), received);
+    h.control.write('ping\n');
+    assert.ok(await waitFor(() => received, /echo:ping\n/), received);
+    // It has nothing else to do, and stays for the pipe.
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal(h.collected.stdout.readFrom(0).text, '');
+    h.control.end();
+    assert.deepEqual(await h.done, { exitCode: 0, signal: null });
+    assert.equal(h.collected.stdout.readFrom(0).text.slice(0, 200), 'channel ended\nbye\n');
+  } finally {
+    clearTimeout(timer);
+    h.terminate();
+    await h.done;
+  }
+});
+
 test('the real PTC bootstrap starts and runs a program', async () => {
   const sp = await runtime();
   const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ptc-run-')));

@@ -1,3 +1,4 @@
+import PhotosUI
 import SwiftUI
 
 /// Where the Bot pages go: the list, a Bot's own chat, a group chat. `Codable` for the one place
@@ -101,9 +102,11 @@ struct RoomAvatar: View {
                 Image(systemName: "person.2.fill").font(.system(size: size * 0.4)).foregroundStyle(Palette.secondary)
                     .frame(width: size, height: size).background(Palette.control, in: Circle())
             } else {
+                // One left (the other Bot deleted): in the middle, not in the corner of a pair.
+                let alone = members.count == 1
                 ForEach(Array(members.enumerated()), id: \.offset) { index, bot in
                     BotAvatar(bot: bot, size: size * 0.68, outline: Palette.background)
-                        .offset(x: index == 0 ? 0 : size * 0.32, y: index == 0 ? 0 : size * 0.32)
+                        .offset(x: alone ? size * 0.16 : index == 0 ? 0 : size * 0.32, y: alone ? size * 0.16 : index == 0 ? 0 : size * 0.32)
                 }
             }
         }
@@ -113,103 +116,6 @@ struct RoomAvatar: View {
 }
 
 // MARK: - Drawer entry
-
-/// The Bot entry, first of the drawer's rows: a row like 插件 and the others under it, the
-/// main Bot's face where they have an icon, and on the right the one thing that matters most
-/// right now — what waits on the user, then who is working, then news.
-struct BotDrawerEntry: View {
-    @Environment(AppModel.self) private var app
-
-    var body: some View {
-        let team = app.botTeam
-        Button {
-            Haptics.tap()
-            team.openRequest = BotOpenRequest(route: nil)
-        } label: {
-            HStack(spacing: 12) {
-                faces
-                Text("Bot").font(.subheadline).foregroundStyle(Palette.ink).layoutPriority(1)
-                Spacer(minLength: 8)
-                status
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .frame(minHeight: 46)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .padding(.bottom, 2)
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("打开 Bot 列表")
-    }
-
-    /// The main Bot in front, up to two more tucked behind it, where the rows under it have
-    /// their icon; wider than that icon, so the title sits further in than theirs. Behind it
-    /// go the Bots the status on the right is about: those waiting on the user, then those
-    /// working, then the rest in the team's order.
-    private var faces: some View {
-        let team = app.botTeam
-        let main = team.mainBot
-        let rest = team.bots.filter { $0.id != main?.id }
-        let waiting = rest.filter { team.pendingCount(of: $0) > 0 }
-        let working = rest.filter { team.pendingCount(of: $0) == 0 && team.isWorking($0.id) }
-        let others = (waiting + working + rest.filter { team.pendingCount(of: $0) == 0 && !team.isWorking($0.id) }).prefix(2)
-        let shown = ([main].compactMap { $0 } + others)
-        return HStack(spacing: -20) {
-            if shown.isEmpty {
-                Image("LaunchMark").resizable().scaledToFill().frame(width: 56, height: 56).clipShape(Circle())
-            }
-            ForEach(Array(shown.enumerated()), id: \.element.id) { index, bot in
-                BotAvatar(bot: bot, size: 56, live: true, outline: Palette.background)
-                    .zIndex(Double(shown.count - index))
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var status: some View {
-        let team = app.botTeam
-        let waiting = team.bots.filter { team.pendingCount(of: $0) > 0 }
-        // As the Bot tab's badge: a group that stopped for the user counts too.
-        let pending = waiting.reduce(0) { $0 + team.pendingCount(of: $1) } + team.rooms.filter(team.roomPaused).count
-        let working = team.bots.filter { team.isWorking($0.id) }
-        if team.status != .ready {
-            Text(team.status == .unknown ? String(localized: "正在准备…") : String(localized: "暂时用不了")).font(.footnote).foregroundStyle(Palette.secondary)
-        } else if pending > 0 {
-            Text(pending == 1 ? waiting.first.map(waitingLine) ?? String(localized: "群聊先停下了") : String(localized: "\(pending) 件事等你处理"))
-                .font(.footnote).foregroundStyle(Palette.waiting).lineLimit(1)
-        } else if let first = working.first {
-            HStack(spacing: 5) {
-                StatusDot(state: .running, size: 6)
-                Text(working.count == 1 ? String(localized: "\(first.name)在干活") : String(localized: "\(working.count) 个 Bot 在干活"))
-                    .font(.footnote).foregroundStyle(Palette.running).lineLimit(1)
-            }
-        } else if unread {
-            HStack(spacing: 6) {
-                Circle().fill(Palette.ink).frame(width: 7, height: 7)
-                Text("有新消息").font(.footnote).foregroundStyle(Palette.ink)
-            }
-        } else {
-            Text("\(team.bots.count) 个 Bot · \(team.rooms.count) 个群聊").font(.footnote).foregroundStyle(Palette.secondary)
-        }
-    }
-
-    private func waitingLine(_ bot: BotInfo) -> String {
-        switch app.botTeam.rowLine(for: bot) {
-        case .needsModel: String(localized: "\(bot.name)等你选模型")
-        case .question: String(localized: "\(bot.name)等你回答")
-        case .waiting(let text): "\(bot.name)：\(text)"
-        default: String(localized: "\(bot.name)等你处理")
-        }
-    }
-
-    /// A Bot's chat or a group finished a turn the user has not seen.
-    private var unread: Bool {
-        let team = app.botTeam
-        return team.bots.contains { app.completionUnread.contains($0.sessionId) }
-            || team.rooms.contains { app.completionUnread.contains($0.sessionId) }
-    }
-}
 
 /// Ask the root view to show the Bot pages (nil: the list).
 struct BotOpenRequest: Equatable {
@@ -235,16 +141,19 @@ struct BotRowText: View {
     let line: BotRowLine
     var tag: String?
     var compact = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 6) {
-                Text(title).font(compact ? .subheadline.weight(.semibold) : .body.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
-                if let tag {
-                    Text(tag).font(.caption2).foregroundStyle(Palette.secondary)
-                        .padding(.horizontal, 6).padding(.vertical, 1)
-                        .background(Palette.control, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+            if typeSize.isAccessibilitySize, tag != nil {
+                // At the largest text sizes a name and its tag don't fit side by side in a narrow
+                // column (the iPad list): the tag squeezed the name down to "…". It goes under it.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) { name; tagLabel }
+                    VStack(alignment: .leading, spacing: 2) { name; tagLabel }
                 }
+            } else {
+                HStack(spacing: 6) { name; tagLabel }
             }
             switch line {
             case .none: EmptyView()
@@ -256,6 +165,19 @@ struct BotRowText: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var name: some View {
+        Text(title).font(compact ? .subheadline.weight(.semibold) : .body.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
+    }
+
+    @ViewBuilder private var tagLabel: some View {
+        if let tag {
+            Text(tag).font(.caption2).foregroundStyle(Palette.secondary).lineLimit(1)
+                .padding(.horizontal, 6).padding(.vertical, 1)
+                .background(Palette.control, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                .fixedSize()
+        }
     }
 }
 
@@ -284,6 +206,7 @@ extension BotModel {
 /// The Bot page: the team's Bots and group chats, or the way to switch the feature on.
 struct BotHomeView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.dynamicTypeSize) private var typeSize
     let openDrawer: (() -> Void)?
     /// The chat beside the list, where they are side by side; nil where a row pushes its chat.
     var selection: Binding<BotRoute?>?
@@ -347,9 +270,10 @@ struct BotHomeView: View {
                 }
             }
             .settingsStyle()
+            .sheetNotices()
         }
         // Its own sheet, as 设置 is: the pages inside are the system's lists.
-        .sheet(isPresented: $settingsOpen) { SheetStack { BotTeamSettingsView() }.settingsStyle() }
+        .sheet(isPresented: $settingsOpen) { SheetStack { BotTeamSettingsView() }.settingsStyle().sheetNotices() }
         .refreshable { await team.refreshState() }
         .task(id: query) { await searchMessages() }
         // A key or a provider set in 设置 changes the models a Bot can run on; nothing on the
@@ -551,9 +475,12 @@ struct BotHomeView: View {
         let team = app.botTeam
         return HStack(spacing: 12) {
             BotAvatar(bot: bot, size: 44, live: true)
-            BotRowText(title: bot.name, line: team.rowLine(for: bot), tag: team.isMain(bot) ? String(localized: "主 Bot") : nil)
+            VStack(alignment: .leading, spacing: 4) {
+                BotRowText(title: bot.name, line: team.rowLine(for: bot), tag: team.isMain(bot) ? String(localized: "主 Bot") : nil)
+                if stacked { trailing(.bot(bot)) }
+            }
             if bot.pinned { Image(systemName: "pin.fill").font(.caption2).foregroundStyle(Palette.faint) }
-            trailing(.bot(bot))
+            if !stacked { trailing(.bot(bot)) }
         }
         .padding(.vertical, 4)
         .opacity(bot.hidden ? 0.5 : 1)
@@ -563,9 +490,12 @@ struct BotHomeView: View {
     private func roomRow(_ room: RoomInfo) -> some View {
         HStack(spacing: 12) {
             RoomAvatar(room: room, size: 44)
-            BotRowText(title: app.botTeam.name(of: room), line: app.botTeam.roomPaused(room) ? .waiting(String(localized: "群聊先停下了")) : room.preview.map { .text($0) } ?? .none)
+            VStack(alignment: .leading, spacing: 4) {
+                BotRowText(title: app.botTeam.name(of: room), line: app.botTeam.roomPaused(room) ? .waiting(String(localized: "群聊先停下了")) : room.preview.map { .text($0) } ?? .none)
+                if stacked { trailing(.room(room)) }
+            }
             if room.pinned { Image(systemName: "pin.fill").font(.caption2).foregroundStyle(Palette.faint) }
-            trailing(.room(room))
+            if !stacked { trailing(.room(room)) }
         }
         .padding(.vertical, 4)
         .opacity(room.hidden ? 0.5 : 1)
@@ -640,8 +570,13 @@ struct BotHomeView: View {
         .tint(Palette.secondary)
     }
 
+    /// At the largest text sizes the time and the unread dot go under the name, as Mail has them:
+    /// beside it they took most of a phone's row, and the name was left a letter and "…".
+    private var stacked: Bool { typeSize.isAccessibilitySize }
+
     private func trailing(_ entry: BotListEntry) -> some View {
-        VStack(alignment: .trailing, spacing: 6) {
+        let layout = stacked ? AnyLayout(HStackLayout(spacing: 6)) : AnyLayout(VStackLayout(alignment: .trailing, spacing: 6))
+        return layout {
             if let date = app.botTeam.activeAt(entry) {
                 // As the 会话 list says it. The system's relative format counts seconds, which stand still
                 // until the row is drawn again, and a reply stamped just ahead of this clock read "in 0 seconds".
@@ -810,45 +745,134 @@ struct BotCreateSheet: View {
     @State private var model = ""
     @State private var instructions = ""
     @State private var brief = ""
+    /// A photo of its own (`data:` URL, as the Bot keeps it), checked when it was picked; nil: the look above.
+    @State private var picture: String?
+    @State private var photo: PhotosPickerItem?
     @State private var saving = false
+    /// The texts the service said cannot be used (`NameCheck`).
+    @State private var refused: Set<NameCheck.Kind> = []
+    /// The model picked was put back after 取消 on the line notice; that change asks nothing.
+    @State private var reverting = false
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("new-bot") }
+
+    @ViewBuilder private var statsBody: some View {
         let team = app.botTeam
         let fallback = team.prefs["defaultBotModel"].string ?? team.team["defaultModel"].string
         NavigationStack {
-            Form {
-                Section {
-                    BotLookPreview(shape: shape, color: color, mood: saving ? .working : .idle)
+            ScrollViewReader { scroller in
+                Form {
+                    Section {
+                        Group {
+                            if let picture, let image = BotPicture.image(picture) {
+                                HStack {
+                                    Spacer()
+                                    Image(uiImage: image).resizable().scaledToFill()
+                                        .frame(width: 104, height: 104).clipShape(Circle())
+                                        .padding(.vertical, 12)
+                                    Spacer()
+                                }
+                            } else {
+                                BotLookPreview(shape: shape, color: color, mood: saving ? .working : .idle)
+                            }
+                        }
                         .listRowBackground(Color.clear)
                         .listRowInsets(EdgeInsets())
-                }
-                Section {
-                    TextField("名字，比如：研究员", text: $name)
-                    TextField("负责什么，比如：查资料、给出处", text: $role)
-                }
-                Section("形象") { BotLookPicker(shape: $shape, color: $color) }
-                Section {
-                    Picker("模型", selection: $model) {
-                        Text(fallback.flatMap(team.modelName).map { String(localized: "默认（\($0)）") } ?? String(localized: "稍后再选")).tag("")
-                        ForEach(team.models.compactMap { item in item["ref"].string.map { (ref: $0, name: item["name"].string ?? $0) } }, id: \.ref) { item in
-                            Text(item.name).tag(item.ref)
+                    }
+                    Section {
+                        TextField("名字，比如：研究员", text: $name)
+                        TextField("负责什么，比如：查资料、给出处", text: $role)
+                    } footer: {
+                        refusals(.bot, .botRole)
+                    }
+                    .id(NameCheck.Kind.bot)
+                    Section {
+                        PhotosPicker(selection: $photo, matching: .images) { Label("选一张照片", systemImage: "photo") }
+                        if picture != nil { Button("移除照片", role: .destructive) { picture = nil } }
+                    } header: { Text("头像") }
+                    Section {
+                        BotLookPicker(shape: Binding(get: { picture == nil ? shape : nil }, set: { picked in
+                            shape = picked
+                            picture = nil
+                        }), color: $color)
+                    } header: { Text("内置形象") }
+                    Section {
+                        Picker("模型", selection: $model) {
+                            Text(fallback.flatMap(team.modelName).map { String(localized: "默认（\($0)）") } ?? String(localized: "稍后再选")).tag("")
+                            ForEach(team.models.compactMap { item in item["ref"].string.map { (ref: $0, name: item["name"].string ?? $0) } }, id: \.ref) { item in
+                                Text(item.name).tag(item.ref)
+                            }
+                        }
+                        .pickerValueTint()
+                    }
+                    Section {
+                        TextField("它做事时要遵守的要求、偏好和背景", text: $instructions, axis: .vertical).lineLimit(3...8)
+                    } header: { Text("工作说明（可不填）") } footer: { refusals(.botInstructions) }
+                    .id(NameCheck.Kind.botInstructions)
+                    Section {
+                        TextField("比如：帮我整理这周的行业新闻", text: $brief, axis: .vertical).lineLimit(2...6)
+                    } header: { Text("先交给它一件事（可不填）") } footer: {
+                        VStack(alignment: .leading, spacing: 4) {
+                            refusals(.botBrief)
+                            Text("不填的话，新 Bot 会先打个招呼。之后可以私聊，也可以拉进群。")
                         }
                     }
-                    .pickerValueTint()
+                    .id(NameCheck.Kind.botBrief)
                 }
-                Section {
-                    TextField("它做事时要遵守的要求、偏好和背景", text: $instructions, axis: .vertical).lineLimit(3...8)
-                } header: { Text("工作说明（可不填）") }
-                Section {
-                    TextField("比如：帮我整理这周的行业新闻", text: $brief, axis: .vertical).lineLimit(2...6)
-                } header: { Text("先交给它一件事（可不填）") } footer: {
-                    Text("不填的话，新 Bot 会先打个招呼。之后可以私聊，也可以拉进群。")
+                .navigationTitle("新建 Bot")
+                .navigationBarTitleDisplayMode(.inline)
+                .saveToolbar(canSave: !name.trimmingCharacters(in: .whitespaces).isEmpty, saving: saving, cancel: { dismiss() }) { create() }
+                .onAppear { if color == nil { color = team.colorKeys.filter { !["charcoal", "graphite", "black", "gray", "brown"].contains($0) }.randomElement() } }
+                .onChange(of: name) { refused.remove(.bot) }
+                .onChange(of: role) { refused.remove(.botRole) }
+                .onChange(of: instructions) { refused.remove(.botInstructions) }
+                .onChange(of: brief) { refused.remove(.botBrief) }
+                .onChange(of: photo) { _, item in
+                    guard let item else { return }
+                    Task {
+                        defer { photo = nil }
+                        guard let data = try? await item.loadTransferable(type: Data.self), let url = BotPicture.dataURL(from: data) else {
+                            app.showToast(String(localized: "这张照片读不出来"), tone: .warning)
+                            return
+                        }
+                        // Signed in and checked first (mainland edition), as on the Bot's own page.
+                        guard await AvatarCheck.approve(url, kind: .bot, scene: .botCreate, app: app) else { return }
+                        picture = url
+                    }
+                }
+                .onChange(of: refused) { old, new in
+                    // To the first text turned down; the role is in the name's section.
+                    guard new.count > old.count, let first = Self.order.first(where: new.contains) else { return }
+                    withAnimation { scroller.scrollTo(first == .botRole ? NameCheck.Kind.bot : first, anchor: .top) }
+                }
+                // Onto a line that is not Fish Pocket (mainland edition), as in the model list.
+                .onChange(of: model) { old, new in
+                    if reverting { reverting = false; return }
+                    let line = { (ref: String?) in ref?.split(separator: "/", maxSplits: 1).first.map(String.init) }
+                    guard let to = line(new) else { return }
+                    let from = line(old.isEmpty ? fallback : old)
+                    guard LineNotice.asks(from: from, to: to) else { return }
+                    Task {
+                        if await !LineNotice.confirmSwitch(from: from, to: to, name: ComposerContext.providerName(to, nil)) {
+                            reverting = true
+                            model = old
+                        }
+                    }
                 }
             }
-            .navigationTitle("新建 Bot")
-            .navigationBarTitleDisplayMode(.inline)
-            .saveToolbar(canSave: !name.trimmingCharacters(in: .whitespaces).isEmpty, saving: saving, cancel: { dismiss() }) { create() }
-            .onAppear { if color == nil { color = team.colorKeys.filter { !["charcoal", "graphite", "black", "gray", "brown"].contains($0) }.randomElement() } }
+        }
+    }
+
+    /// The texts checked, in the order they are on the page.
+    private static let order: [NameCheck.Kind] = [.bot, .botRole, .botInstructions, .botBrief]
+
+    /// What is said under a section with texts turned down.
+    @ViewBuilder private func refusals(_ kinds: NameCheck.Kind...) -> some View {
+        let shown = kinds.filter(refused.contains)
+        if !shown.isEmpty {
+            VStack(alignment: .leading, spacing: 4) {
+                ForEach(shown, id: \.self) { Text($0.refusalText).foregroundStyle(Palette.removed) }
+            }
         }
     }
 
@@ -856,15 +880,28 @@ struct BotCreateSheet: View {
         let team = app.botTeam
         var payload: [String: JSON] = ["name": .string(name.trimmingCharacters(in: .whitespaces)), "role": .string(role.trimmingCharacters(in: .whitespaces))]
         if let color { payload["color"] = .string(color) }
-        if let shape { payload["avatar"] = ["shape": .string(shape)] }
+        if let picture { payload["avatar"] = ["image": .string(picture)] } else if let shape { payload["avatar"] = ["shape": .string(shape)] }
         if !model.isEmpty { payload["model"] = .string(model) }
         let rules = instructions.trimmingCharacters(in: .whitespacesAndNewlines), first = brief.trimmingCharacters(in: .whitespacesAndNewlines)
         if !rules.isEmpty { payload["instructions"] = .string(rules) }
         if !first.isEmpty { payload["brief"] = .string(first) }
         saving = true
         Task {
+            // Every text is checked, signed in first (mainland edition), all in one call.
+            guard let turnedDown = await NameCheck.review([(.bot, name), (.botRole, role), (.botInstructions, rules), (.botBrief, first)], scene: .botCreate, app: app) else {
+                saving = false
+                return
+            }
+            if !turnedDown.isEmpty {
+                saving = false
+                refused = turnedDown
+                Haptics.warning()
+                return
+            }
             do {
                 let bot = try await team.call("create-bot", .object(payload))
+                // Kept in the photo library too, as one picked on the Bot's own page.
+                if let picture { _ = try? await team.call("avatar-import", ["items": [["name": "photo", "image": .string(picture)]]]) }
                 await team.refreshState()
                 dismiss()
                 if let id = bot["id"].string { team.openRequest = BotOpenRequest(route: .bot(id), push: true) }
@@ -886,47 +923,71 @@ struct RoomCreateSheet: View {
     @State private var admin = ""
     @State private var first = ""
     @State private var saving = false
+    /// The texts the service said cannot be used (`NameCheck`).
+    @State private var refused: Set<NameCheck.Kind> = []
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("new-group") }
+
+    @ViewBuilder private var statsBody: some View {
         let team = app.botTeam
         NavigationStack {
-            Form {
-                Section { TextField("群名，不填就用成员的名字", text: $name) }
-                Section {
-                    ForEach(team.bots.filter { $0.json["private"].bool != true }) { bot in
-                        Button {
-                            if let index = members.firstIndex(of: bot.id) { members.remove(at: index); if admin == bot.id { admin = "" } } else { members.append(bot.id) }
-                            Haptics.select()
-                        } label: {
-                            HStack(spacing: 12) {
-                                BotAvatar(bot: bot, size: 32)
-                                VStack(alignment: .leading, spacing: 1) {
-                                    Text(bot.name).foregroundStyle(Palette.ink)
-                                    if !bot.role.isEmpty { Text(bot.role).font(.caption).foregroundStyle(Palette.secondary).lineLimit(1) }
+            ScrollViewReader { scroller in
+                Form {
+                    Section {
+                        TextField("群名，不填就用成员的名字", text: $name)
+                    } footer: {
+                        if refused.contains(.group) { Text(NameCheck.Kind.group.refusalText).foregroundStyle(Palette.removed) }
+                    }
+                    .id(NameCheck.Kind.group)
+                    Section {
+                        ForEach(team.bots.filter { $0.json["private"].bool != true }) { bot in
+                            Button {
+                                if let index = members.firstIndex(of: bot.id) { members.remove(at: index); if admin == bot.id { admin = "" } } else { members.append(bot.id) }
+                                Haptics.select()
+                            } label: {
+                                HStack(spacing: 12) {
+                                    BotAvatar(bot: bot, size: 32)
+                                    VStack(alignment: .leading, spacing: 1) {
+                                        Text(bot.name).foregroundStyle(Palette.ink)
+                                        if !bot.role.isEmpty { Text(bot.role).font(.caption).foregroundStyle(Palette.secondary).lineLimit(1) }
+                                    }
+                                    Spacer()
+                                    Image(systemName: members.contains(bot.id) ? "checkmark.circle.fill" : "circle")
+                                        .foregroundStyle(members.contains(bot.id) ? Palette.ink : Palette.faint)
                                 }
-                                Spacer()
-                                Image(systemName: members.contains(bot.id) ? "checkmark.circle.fill" : "circle")
-                                    .foregroundStyle(members.contains(bot.id) ? Palette.ink : Palette.faint)
                             }
                         }
-                    }
-                } header: { Text("成员") } footer: { Text("选两个到十二个 Bot。私有 Bot 不能进群。") }
-                if members.count >= 2 {
-                    Section {
-                        Picker("群主", selection: $admin) {
-                            Text("自动选择").tag("")
-                            ForEach(members, id: \.self) { id in Text(team.bot(id)?.name ?? id).tag(id) }
+                    } header: { Text("成员") } footer: { Text("选两个到十二个 Bot。私有 Bot 不能进群。") }
+                    if members.count >= 2 {
+                        Section {
+                            Picker("群主", selection: $admin) {
+                                Text("自动选择").tag("")
+                                ForEach(members, id: \.self) { id in Text(team.bot(id)?.name ?? id).tag(id) }
+                            }
+                            .pickerValueTint()
+                        } footer: { Text("你发的消息先交给群主，群主再点名需要的成员。建好后还能改。") }
+                        Section {
+                            TextField("比如：大家一起把下周的发布计划过一遍", text: $first, axis: .vertical).lineLimit(2...6)
+                        } header: { Text("第一句话（可不填）") } footer: {
+                            VStack(alignment: .leading, spacing: 4) {
+                                if refused.contains(.groupBrief) { Text(NameCheck.Kind.groupBrief.refusalText).foregroundStyle(Palette.removed) }
+                                Text("不填的话，成员们会先打个招呼。")
+                            }
                         }
-                        .pickerValueTint()
-                    } footer: { Text("你发的消息先交给群主，群主再点名需要的成员。建好后还能改。") }
-                    Section {
-                        TextField("比如：大家一起把下周的发布计划过一遍", text: $first, axis: .vertical).lineLimit(2...6)
-                    } header: { Text("第一句话（可不填）") } footer: { Text("不填的话，成员们会先打个招呼。") }
+                        .id(NameCheck.Kind.groupBrief)
+                    }
+                }
+                .navigationTitle("新建群聊")
+                .navigationBarTitleDisplayMode(.inline)
+                .saveToolbar(canSave: (2...12).contains(members.count), saving: saving, cancel: { dismiss() }) { create() }
+                .onChange(of: name) { refused.remove(.group) }
+                .onChange(of: first) { refused.remove(.groupBrief) }
+                .onChange(of: refused) { old, new in
+                    // To the first text turned down.
+                    guard new.count > old.count, let first = [NameCheck.Kind.group, .groupBrief].first(where: new.contains) else { return }
+                    withAnimation { scroller.scrollTo(first, anchor: .top) }
                 }
             }
-            .navigationTitle("新建群聊")
-            .navigationBarTitleDisplayMode(.inline)
-            .saveToolbar(canSave: (2...12).contains(members.count), saving: saving, cancel: { dismiss() }) { create() }
         }
     }
 
@@ -939,6 +1000,18 @@ struct RoomCreateSheet: View {
         if !admin.isEmpty { payload["admin"] = .string(admin) }
         saving = true
         Task {
+            // A name of its own and the first message are checked, signed in first (mainland
+            // edition), in one call; a group without a name is named after its members.
+            guard let turnedDown = await NameCheck.review([(.group, trimmed), (.groupBrief, opening)], scene: .groupCreate, app: app) else {
+                saving = false
+                return
+            }
+            if !turnedDown.isEmpty {
+                saving = false
+                refused = turnedDown
+                Haptics.warning()
+                return
+            }
             do {
                 let room = try await team.call("create-room", .object(payload))
                 await team.refreshState()

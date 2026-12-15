@@ -11,7 +11,9 @@ struct VoiceCallSettingsPage: View {
     @State private var voice = CallVoice.chosen
     @State private var preview = VoicePreview.shared
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("call-settings") }
+
+    @ViewBuilder private var statsBody: some View {
         List {
             Section {
                 Text("在会话和 Bot 的聊天里，输入框空着时点右边的波形按钮，就能像打电话一样和它说话：直接说，说完停一下它就回答；它说话时你一开口，它就停下来听你说。")
@@ -29,9 +31,11 @@ struct VoiceCallSettingsPage: View {
                 VolcKeySection(purpose: .call, onReady: onReady)
                 voices
             }
+            if speech.route == .ownKey { OwnServiceFooter() }
         }
         .groupedList()
         .scrollDismissesKeyboard(.immediately)
+        .ownServiceGate(speech.route == .ownKey)
         .navigationTitle("语音通话")
         .navigationBarTitleDisplayMode(.inline)
         .onChange(of: voice) { CallVoice.chosen = voice }
@@ -106,15 +110,17 @@ private struct TTS3VoiceSection: View {
 
     var body: some View {
         let voices = speech.synthesis3Enabled ? CallVoice.presets3 : CallVoice.presets3.filter { $0.id == selected }
-        if !voices.isEmpty {
+        // A section for each of Volcengine's categories, in its order.
+        let scenes = CallVoice.Scene.allCases.filter { scene in voices.contains { $0.scene == scene } }
+        ForEach(scenes, id: \.self) { scene in
             Section {
-                ForEach(voices) { item in
+                ForEach(voices.filter { $0.scene == scene }) { item in
                     CallVoiceRow(voice: item, selected: selected == item.id, purpose: purpose) { select(item) }
                 }
             } header: {
-                Text(verbatim: "TTS 3.0")
+                Text(verbatim: "TTS 3.0 · \(scene.title)")
             } footer: {
-                if speech.route == .ownKey {
+                if scene == scenes.last, speech.route == .ownKey {
                     Text("使用自己的 API Key 时，请先在火山引擎控制台开通豆包语音合成模型 3.0。")
                 }
             }
@@ -222,8 +228,8 @@ struct VoicePickerPage: View {
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
                     switch owner {
-                    case .bot: Text("朗读这个 Bot 的回复时用这里选的声音，群聊里它的发言也一样。跟随默认时，用「探索 → 模型设置 → 朗读和语音消息」（iOS 17 的 iPad 上在侧边栏）里选的声音。")
-                    case .session: Text("朗读这个会话的回复时用这里选的声音。跟随默认时，用「探索 → 模型设置 → 朗读和语音消息」（iOS 17 的 iPad 上在侧边栏）里选的声音。")
+                    case .bot: Text("朗读这个 Bot 的回复时用这里选的声音，群聊里它的发言也一样。跟随默认时，用「探索 → 模型设置 → 朗读和语音消息」里选的声音。")
+                    case .session: Text("朗读这个会话的回复时用这里选的声音。跟随默认时，用「探索 → 模型设置 → 朗读和语音消息」里选的声音。")
                     }
                     // Voice messages are read as replies are.
                     Text("AI 发来的语音消息也用这里的声音。")
@@ -253,8 +259,8 @@ struct VoicePickerPage: View {
             } footer: {
                 VStack(alignment: .leading, spacing: 6) {
                     switch owner {
-                    case .bot: Text("和这个 Bot 通话时用这里选的声音。跟随默认时，用「探索 → 模型设置 → 语音通话」（iOS 17 的 iPad 上在侧边栏）里选的声音。")
-                    case .session: Text("在这个会话里通话时用这里选的声音。跟随默认时，用「探索 → 模型设置 → 语音通话」（iOS 17 的 iPad 上在侧边栏）里选的声音。")
+                    case .bot: Text("和这个 Bot 通话时用这里选的声音。跟随默认时，用「探索 → 模型设置 → 语音通话」里选的声音。")
+                    case .session: Text("在这个会话里通话时用这里选的声音。跟随默认时，用「探索 → 模型设置 → 语音通话」里选的声音。")
                     }
                     if readsWithVolcengine {
                         switch owner {
@@ -266,7 +272,7 @@ struct VoicePickerPage: View {
                         if readsWithVolcengine { Text("AI 发来的语音消息也用这里的声音。") }
                         Text("试听按火山引擎的价格计费；通话中改了声音，下一通电话生效。")
                     } else {
-                        Text("试听和通话要先在「探索 → 模型设置 → 语音通话」（iOS 17 的 iPad 上在侧边栏）里填好火山引擎的 API Key。")
+                        Text("试听和通话要先在「探索 → 模型设置 → 语音通话」里填好火山引擎的 API Key。")
                     }
                 }
             }

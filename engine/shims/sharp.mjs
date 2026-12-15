@@ -7,24 +7,13 @@
 // reports hasAlpha false, which sends the store to JPEG, and pixels are
 // flattened onto white. A transparent image within the limits still reaches the
 // model as it is, since the store passes it through unchanged.
-import { createRequire } from 'node:module';
-import fs from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { imageBinding } from './dsh-image.mjs';
 import { readHeader, stripJpeg } from './sharp-header.mjs';
 
-const HOST_BUILD = fileURLToPath(new URL('../../vendor/image/dsh_image.node', import.meta.url));
-
-let cached;
 function binding() {
-  if (cached) return cached;
-  try {
-    cached = process._linkedBinding('dsh_image');
-  } catch {
-    const file = process.env.DSH_IMAGE_ADDON || HOST_BUILD;
-    if (!fs.existsSync(file)) throw new Error('sharp: the dsh_image addon is not available');
-    cached = createRequire(import.meta.url)(file);
-  }
-  return cached;
+  const addon = imageBinding();
+  if (addon === null) throw new Error('sharp: the dsh_image addon is not available');
+  return addon;
 }
 
 function unsupported(what) {

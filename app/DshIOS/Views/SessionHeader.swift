@@ -51,10 +51,17 @@ struct SessionTitleMenu: View {
                 Button { Task { await app.fork(session: sessionId, from: .current) } } label: {
                     Label("分叉会话", systemImage: "arrow.triangle.branch")
                 }
-                // The root view leaves an archived session for a new one.
+                // The root view leaves an archived session for a new one, and a deleted one.
                 Button { Task { await app.archive(sessionId) } } label: {
                     Label("归档会话", systemImage: "archivebox")
                 }
+                // For good, after the same sheet as 已归档会话's 永久删除 (`ShellDialogs`).
+                Button(role: .destructive) {
+                    app.deleteRequest = SessionDeleteRequest(sessionId: sessionId, title: title)
+                } label: {
+                    Label("删除会话", systemImage: "trash")
+                }
+                .disabled(app.sessions[sessionId]?.running ?? false)
             } header: {
                 if let preset = app.presetId(of: sessionId) { Text(catalog.name(of: preset)) }
             }
@@ -74,7 +81,12 @@ struct SessionTitleMenu: View {
                 Text(title).font(.callout.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
                 Image(systemName: "chevron.down").font(.caption2.weight(.bold)).foregroundStyle(Palette.secondary)
             }
-            AIContentLabel()
+            // A chat says so, as what it cannot do is up to the mode (`ChatModeSwitch`).
+            if app.presetId(of: sessionId) == AgentPresetCatalog.chat {
+                AILabelledSubtitle { Text("聊天模式").font(.caption2).foregroundStyle(Palette.secondary) }
+            } else {
+                AIContentLabel()
+            }
         }
         .padding(.horizontal, 8)
         .frame(maxWidth: crowded && sizeClass == .compact ? 176 : 240)

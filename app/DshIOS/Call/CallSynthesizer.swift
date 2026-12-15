@@ -223,7 +223,6 @@ final class CallSynthesizer: CallSpeechSynthesizer, @unchecked Sendable {
         if lock.withLock({ socket != nil }) { return }
         // The relay speaks with the service's account, which has none of the user's voices.
         if voice.custom, case .fishPocket = credential { throw CallError.customVoiceNeedsOwnKey }
-        guard await VolcSpeech.synthesisAllowed(credential) else { throw CallError.realNameRequired }
         let session = URLSession(configuration: .ephemeral)
         let socket = session.webSocketTask(with: credential.request(.synthesis, voiceResource: voice.resource))
         socket.maximumMessageSize = 8 << 20
@@ -450,9 +449,6 @@ enum CallError: LocalizedError {
     case customVoiceMismatch
     /// A voice the user added, on the Fish Pocket relay.
     case customVoiceNeedsOwnKey
-    /// The mainland edition makes speech on the user's own key only for someone verified by real
-    /// name (`VolcSpeech.synthesisAllowed`).
-    case realNameRequired
     case synthesis(code: Int, message: String)
     case noKey
     case microphone(String)
@@ -464,10 +460,9 @@ enum CallError: LocalizedError {
         case .synthesis3Refused: String(localized: "火山引擎没有接受这个 Key 的语音合成，请在控制台开通「豆包语音合成模型 3.0」")
         case .customVoiceRefused: String(localized: "火山引擎没有接受这个 Key 使用这个自定义音色，请在控制台开通音色对应的服务（比如「声音复刻 2.0」），并确认音色属于这个 Key 所在的账号")
         case .customVoiceMismatch: String(localized: "火山引擎找不到这个音色：检查音色 ID 有没有填错、资源是不是复刻时用的版本，以及音色是不是这个 Key 所在账号的")
-        case .customVoiceNeedsOwnKey: String(localized: "自定义音色只能用自己的火山引擎 API Key。请换一个预置的声音，或在「探索 → 模型设置 → 语音通话」里把接入方式换成自己的 API Key（iOS 17 的 iPad 上在侧边栏）")
+        case .customVoiceNeedsOwnKey: String(localized: "自定义音色只能用自己的火山引擎 API Key。请换一个预置的声音，或在「探索 → 模型设置 → 语音通话」里把接入方式换成自己的 API Key")
         case .synthesis(let code, let message): String(localized: "语音合成出错（\(String(code))）：\(message)")
-        case .realNameRequired: String(localized: "根据国家规定，使用生成式人工智能服务需要实名。登录 Fish Pocket 账号并绑定手机号后，就能继续用自己的火山引擎 API Key 合成语音。")
-        case .noKey: String(localized: "语音通话还没设置好，请在探索 → 模型设置 → 语音通话里选择连接方式（iOS 17 的 iPad 上在侧边栏）")
+        case .noKey: String(localized: "语音通话还没设置好，请在探索 → 模型设置 → 语音通话里选择连接方式")
         case .microphone(let detail): String(localized: "麦克风打不开：\(detail)")
         case .noAnswer: String(localized: "火山引擎的语音合成没有回应，请稍后再试")
         }

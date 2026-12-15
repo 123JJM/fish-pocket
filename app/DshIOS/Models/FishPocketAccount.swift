@@ -147,7 +147,7 @@ final class FishPocketAccount {
     /// A friend's code typed while signing in, entered for the account once it is in.
     var signInInviteCode = ""
     /// The box under the sign-in buttons agreeing to the user agreement and the privacy policy:
-    /// unticked each time signing in is offered, and the mainland edition signs in only once it is ticked.
+    /// unticked each time the account signs out, and the mainland edition signs in only once it is ticked.
     var signInAgreed = false
     /// Signing in waits for the box above.
     var signInConsentMissing: Bool { Edition.isMainland && !signInAgreed }
@@ -213,6 +213,14 @@ final class FishPocketAccount {
         }
     }
 
+    /// A call only an account may make (a content report): sent with the account, never without.
+    func sendSignedIn(_ method: String, _ path: String, body: JSON? = nil) async throws -> JSON {
+        guard signedIn else {
+            throw FishPocketError(status: 401, code: "signed_out", message: String(localized: "请先登录 Fish Pocket 账号。"))
+        }
+        return try await authorized(method, path, body: body)
+    }
+
     // MARK: Start
 
     /// On each engine connection: make sure the engine holds this device's
@@ -262,19 +270,41 @@ final class FishPocketAccount {
             body["fullName"] = .string(name)
         }
         if let email = credential.email { body["email"] = .string(email) }
-        try await completeSignIn(http.send("POST", "v1/auth/apple", body: .object(body)))
+        try await Self.counted("account.signin.apple") {
+            try await completeSignIn(http.send("POST", "v1/auth/apple", body: .object(body)))
+        }
     }
 
     /// Ask for a code; returns when another may be requested.
     func sendPhoneCode(_ phone: String) async throws -> Date {
         guard let http else { throw FishPocketError(status: 0, code: "unavailable", message: "") }
-        let reply = try await http.send("POST", "v1/auth/phone/code", body: ["phone": .string(phone)])
+        let proof = await DeviceProof.value(http: http, scope: .login, phone: phone)
+        let reply = try await http.send(
+            "POST", "v1/auth/phone/code",
+            body: ["phone": .string(phone)],
+            headers: proof.map { [DeviceProof.header: $0] } ?? [:]
+        )
         return reply["resendAt"].double.map { Date(timeIntervalSince1970: $0 / 1000) } ?? Date().addingTimeInterval(60)
     }
 
     func signInWithPhone(_ phone: String, code: String) async throws {
         guard let http else { throw FishPocketError(status: 0, code: "unavailable", message: "") }
-        try await completeSignIn(http.send("POST", "v1/auth/phone", body: ["phone": .string(phone), "code": .string(code)]))
+        try await Self.counted("account.signin.phone") {
+            try await completeSignIn(http.send("POST", "v1/auth/phone", body: ["phone": .string(phone), "code": .string(code)]))
+        }
+    }
+
+    /// Runs a step of signing in or buying and puts it in usage statistics: `name` once it went
+    /// through, `name.failed` with the service's error code (never its message) when it did not.
+    private static func counted(_ name: String, _ step: () async throws -> Void) async throws {
+        do {
+            try await step()
+            Telemetry.record(name)
+        } catch {
+            let code = (error as? FishPocketError).map { $0.code.isEmpty ? "http-\($0.status)" : $0.code } ?? "error"
+            Telemetry.record("\(name).failed", ["code": .string(String(code.prefix(40)))])
+            throw error
+        }
     }
 
     private func completeSignIn(_ reply: JSON) async throws {
@@ -301,7 +331,6 @@ final class FishPocketAccount {
         // account stays signed in.
         let code = FishPocketInvites.normalize(signInInviteCode)
         signInInviteCode = ""
-        signInAgreed = false
         if offersInviteAtSignIn, !code.isEmpty { Task { await redeemAtSignIn(code) } }
         // Purchases made before signing in are credited now.
         for await unfinished in Transaction.unfinished { await handle(unfinished) }
@@ -365,22 +394,6 @@ final class FishPocketAccount {
 
     // MARK: Phone number
 
-    private static let realNameKey = "fishPocketRealName"
-
-    /// Verified by real name, as the mainland edition asks before making speech on the user's own
-    /// key (`VolcSpeech.synthesisAllowed`): signed in, with a phone number on the account. An
-    /// account not read yet since launch is read first; one that cannot be read now counts as it
-    /// last read on this device, as the engine lets a key through that passed before while the
-    /// service is out of reach.
-    func realNameVerified() async -> Bool {
-        guard signedIn else { return false }
-        if user == nil { await refresh() }
-        guard let user else { return UserDefaults.standard.bool(forKey: Self.realNameKey) }
-        let verified = user.phoneMasked != nil
-        UserDefaults.standard.set(verified, forKey: Self.realNameKey)
-        return verified
-    }
-
     /// Whether this account shows its phone number with a way to bind or change it: the mainland
     /// edition, for accounts signed in some other way than with a number.
     var bindsPhone: Bool { Edition.isMainland && user.map { $0.provider != "phone" } ?? false }
@@ -396,13 +409,21 @@ final class FishPocketAccount {
 
     /// Ask for a code to bind `phone` (E.164) to this account; returns when another may be requested.
     func sendBindCode(_ phone: String) async throws -> Date {
-        let reply = try await authorized("POST", "v1/me/phone/code", body: ["phone": .string(phone)])
+        var proof: String?
+        if let http { proof = await DeviceProof.value(http: http, scope: .bind, phone: phone) }
+        let reply = try await authorized(
+            "POST", "v1/me/phone/code",
+            headers: proof.map { [DeviceProof.header: $0] } ?? [:]
+        ) { ["phone": .string(phone)] }
         return reply["resendAt"].double.map { Date(timeIntervalSince1970: $0 / 1000) } ?? Date().addingTimeInterval(60)
     }
 
     /// Bind `phone` with the code sent to it, in place of the account's previous number.
     func bindPhone(_ phone: String, code: String) async throws {
-        let reply = try await authorized("POST", "v1/me/phone", body: ["phone": .string(phone), "code": .string(code)])
+        var reply: JSON = .null
+        try await Self.counted("account.bind-phone") {
+            reply = try await authorized("POST", "v1/me/phone", body: ["phone": .string(phone), "code": .string(code)])
+        }
         if reply["user"]["uid"].string != nil { user = User(reply["user"]) }
         phoneRequired = reply["phoneRequired"].bool ?? false
         phonePrompt = false
@@ -514,6 +535,7 @@ final class FishPocketAccount {
 
     /// Sign out this device: the server revokes its session and runtime key, the engine forgets the key.
     func signOut() async {
+        Telemetry.record("account.signout")
         if FishPocketKeychain.read(Stored.refresh) != nil {
             // Built per attempt: a renewal in between rotates the refresh token to revoke.
             _ = try? await authorized("POST", "v1/auth/logout") {
@@ -528,7 +550,7 @@ final class FishPocketAccount {
 
     /// Delete the account; remaining credits are forfeited.
     func deleteAccount() async throws {
-        _ = try await authorized("DELETE", "v1/me")
+        try await Self.counted("account.delete") { _ = try await authorized("DELETE", "v1/me") }
         await forget()
     }
 
@@ -539,6 +561,8 @@ final class FishPocketAccount {
         VolcSpeech.shared.reloadFishPocketKey()
         onRuntimeKeyChange?()
         signedIn = false
+        // Ticked again for the next sign-in, not while the page signed in on is still closing.
+        signInAgreed = false
         user = nil
         balance = nil
         expiring = nil
@@ -552,7 +576,6 @@ final class FishPocketAccount {
         phoneRequired = false
         phonePrompt = false
         UserDefaults.standard.removeObject(forKey: Self.runtimeKeyVersionKey)
-        UserDefaults.standard.removeObject(forKey: Self.realNameKey)
         _ = try? await engine.call("credentials/unset", ["ref": .string(FishPocketAPI.runtimeKeyRef)])
     }
 
@@ -571,14 +594,20 @@ final class FishPocketAccount {
 
     /// `body` is built for each attempt, after any renewal.
     @discardableResult
-    private func authorized(_ method: String, _ path: String, query: [URLQueryItem] = [], body: () -> JSON?) async throws -> JSON {
+    private func authorized(
+        _ method: String,
+        _ path: String,
+        query: [URLQueryItem] = [],
+        headers: [String: String] = [:],
+        body: () -> JSON?
+    ) async throws -> JSON {
         guard let http else { throw FishPocketError(status: 0, code: "unavailable", message: "") }
         let session = FishPocketKeychain.read(Stored.session)
         do {
-            return try await http.send(method, path, query: query, body: body(), bearer: session)
+            return try await http.send(method, path, query: query, body: body(), bearer: session, headers: headers)
         } catch let error as FishPocketError where error.status == 401 {
             guard let renewed = await renewSession() else { throw error }
-            return try await http.send(method, path, query: query, body: body(), bearer: renewed)
+            return try await http.send(method, path, query: query, body: body(), bearer: renewed, headers: headers)
         } catch let error as FishPocketError where error.code == "account_deleted" {
             // Deleted on another device: nothing here can work any more.
             await signedOutRemotely()
@@ -644,6 +673,12 @@ final class FishPocketAccount {
     private(set) var shopEntry = UserDefaults.standard.bool(forKey: FishPocketAccount.shopEntryKey)
     private static let shopEntryKey = "fishPocketShopEntry"
 
+    /// Whether 操控手机 (iCTRL) has its row on the 探索 tab and in the iPhone's drawer. The
+    /// service decides (`phoneControl` in `GET /v1/app/options`); shown unless it says no, so builds
+    /// without the service, older services and the first launch before the answer keep the row.
+    private(set) var phoneControlEntry = UserDefaults.standard.object(forKey: FishPocketAccount.phoneControlEntryKey) as? Bool ?? true
+    private static let phoneControlEntryKey = "fishPocketPhoneControlEntry"
+
     /// The filing details 关于 shows, and the address complaints go to: the service sends them to the
     /// mainland edition only (by the bundle each call names), so a number is added or changed without an
     /// update. Remembered, so 关于 has them offline; nil until the service has sent them.
@@ -651,6 +686,22 @@ final class FishPocketAccount {
     private(set) var complaints = FishPocketAccount.remembered(AppComplaints.self, FishPocketAccount.complaintsKey)
     private static let filingsKey = "fishPocketFilings"
     private static let complaintsKey = "fishPocketComplaints"
+
+    /// The service's notice, while it sends one; shown once (`takeNotice`). The mainland edition only.
+    private(set) var notice: AppNotice?
+    /// The notices already shown, newest last, so each comes up once however often it is sent.
+    private static let noticesSeenKey = "fishPocketNoticesSeen"
+
+    /// The notice to put up now, marked as shown the moment it is taken: closed, swiped away or the
+    /// app killed, it does not come back.
+    func takeNotice() -> AppNotice? {
+        guard Edition.isMainland, let notice else { return nil }
+        var seen = UserDefaults.standard.stringArray(forKey: Self.noticesSeenKey) ?? []
+        guard !seen.contains(notice.id) else { return nil }
+        seen.append(notice.id)
+        UserDefaults.standard.set(Array(seen.suffix(50)), forKey: Self.noticesSeenKey)
+        return notice
+    }
 
     func loadAppOptions() async {
         let reply: JSON
@@ -665,6 +716,11 @@ final class FishPocketAccount {
             shopEntry = shop
             UserDefaults.standard.set(shop, forKey: Self.shopEntryKey)
         }
+        let phoneControl = reply["phoneControl"].bool ?? true
+        if phoneControl != phoneControlEntry {
+            phoneControlEntry = phoneControl
+            UserDefaults.standard.set(phoneControl, forKey: Self.phoneControlEntryKey)
+        }
         let filings = AppFilings(reply["filings"])
         if filings != self.filings {
             self.filings = filings
@@ -675,6 +731,8 @@ final class FishPocketAccount {
             self.complaints = complaints
             Self.remember(complaints, Self.complaintsKey)
         }
+        let notice = AppNotice(reply["notice"])
+        if notice != self.notice { self.notice = notice }
     }
 
     private static func remembered<T: Decodable>(_ type: T.Type, _ key: String) -> T? {
@@ -691,6 +749,19 @@ final class FishPocketAccount {
 
     // MARK: Credit packs
 
+    /// When `chatRates` was last read.
+    @ObservationIgnored private var ratesRead: Date?
+
+    /// The chat models' rates alone, for the model list: read once the list opens, again after a
+    /// few minutes, without the App Store's products. Kept as they were when the read fails.
+    func loadRates() async {
+        guard let http, signedIn else { return }
+        if let ratesRead, Date().timeIntervalSince(ratesRead) < 300, !chatRates.isEmpty { return }
+        guard let reply = try? await http.send("GET", "v1/products") else { return }
+        let rates = FishPocketChatRate.all(in: reply)
+        if !rates.isEmpty { chatRates = rates; ratesRead = Date() }
+    }
+
     func loadPacks() async {
         guard let http else { return }
         do {
@@ -698,7 +769,7 @@ final class FishPocketAccount {
             // them under (Fish Pocket Global's are its own), by the bundle every call names (FishPocketAPI.clientBundle).
             let reply = try await http.send("GET", "v1/products")
             let rates = FishPocketChatRate.all(in: reply)
-            if !rates.isEmpty { chatRates = rates }
+            if !rates.isEmpty { chatRates = rates; ratesRead = Date() }
             let offers = reply["products"].array.compactMap { item -> (String, Int)? in
                 guard let id = item["appleProductId"].string, let credits = item["credits"].int else { return nil }
                 return (id, credits)
@@ -742,21 +813,28 @@ final class FishPocketAccount {
         }
         purchasing = product.id
         defer { purchasing = nil }
+        // The steps of buying, by the product's App Store id (`credits_…`, `go_monthly`): which was
+        // picked, and whether it went through, was left or failed.
+        let item: [String: JSON] = ["product": .string(product.id)]
+        Telemetry.record("buy.start", item)
         // The token ties the purchase to this account on the App Store's side as well.
         var options: Set<Product.PurchaseOption> = []
         if let appAccountToken { options.insert(.appAccountToken(appAccountToken)) }
         do {
             switch try await product.purchase(options: options) {
             case .success(let verification):
+                Telemetry.record("buy.paid", item)
                 await handle(verification)
             case .pending:
+                Telemetry.record("buy.pending", item)
                 toast = String(localized: "购买待确认，确认后额度会自动到账")
             case .userCancelled:
-                break
+                Telemetry.record("buy.cancel", item)
             @unknown default:
                 break
             }
         } catch {
+            Telemetry.record("buy.failed", item)
             toast = String(localized: "购买未完成，请重试")
         }
     }
@@ -766,6 +844,7 @@ final class FishPocketAccount {
     /// Packs are consumed, so there is nothing of theirs to restore.
     func restorePurchases() async {
         guard signedIn, !restoring else { return }
+        Telemetry.record("buy.restore")
         restoring = true
         defer { restoring = false }
         do {
@@ -799,6 +878,7 @@ final class FishPocketAccount {
         do {
             let reply = try await authorized("POST", "v1/purchases/apple", body: ["signedTransaction": .string(verification.jwsRepresentation)])
             await transaction.finish()
+            if !quiet { Telemetry.record("buy.credited", ["product": .string(transaction.productID)]) }
             if let total = reply["balance"].int { balance = total }
             if let granted = reply["granted"].int, granted > 0, reply["alreadyProcessed"].bool != true, !quiet {
                 toast = String(localized: "已到账 \(granted) 积分")
@@ -830,7 +910,10 @@ final class FishPocketAccount {
             // server's redemption is idempotent. Every consumable and subscription here is
             // Fish Pocket's, so even "unknown product" (a catalog not yet seeded) must not drop a
             // paid purchase.
-            if !quiet { toast = String(localized: "额度暂未到账，稍后会自动重试") }
+            if !quiet {
+                Telemetry.record("buy.credit-failed", ["product": .string(transaction.productID)])
+                toast = String(localized: "额度暂未到账，稍后会自动重试")
+            }
         }
     }
 
@@ -872,4 +955,30 @@ struct AppFilings: Codable, Equatable {
 /// Where complaints and reports can be sent besides the app's own 举报.
 struct AppComplaints: Codable, Equatable {
     let email: String
+}
+
+/// A notice the service puts before everyone once (`notice` in `GET /v1/app/options`): an id the
+/// app remembers having shown, a title, the text and, if there is more to read, a link.
+struct AppNotice: Equatable, Identifiable {
+    let id: String
+    let title: String
+    let body: String
+    let url: URL?
+
+    init(id: String, title: String, body: String, url: URL?) {
+        self.id = id
+        self.title = title
+        self.body = body
+        self.url = url
+    }
+
+    /// Nothing without an id and something to say; a link that is not http(s) is left out.
+    init?(_ json: JSON) {
+        guard let id = json["id"].string?.trimmingCharacters(in: .whitespaces), !id.isEmpty else { return nil }
+        let title = json["title"].string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let body = json["body"].string?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        guard !title.isEmpty || !body.isEmpty else { return nil }
+        self.init(id: id, title: title, body: body,
+                  url: json["url"].string.flatMap(URL.init(string:)).flatMap { ["http", "https"].contains($0.scheme?.lowercased()) ? $0 : nil })
+    }
 }

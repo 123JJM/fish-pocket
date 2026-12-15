@@ -2,7 +2,8 @@ import SwiftUI
 
 /// The shell's dialogs, attached to the root view. Renaming a session is the system
 /// text alert (the title only has to be non-empty) and archiving busy work the system
-/// action sheet; both close at once, so a failure shows as a toast.
+/// action sheet; both close at once, so a failure shows as a toast. 删除会话 asks with the sheet
+/// every deletion for good asks with (`PermanentDeleteSheet`), and deletes once it is gone.
 struct ShellDialogs: ViewModifier {
     @Environment(AppModel.self) private var app
     @State private var renaming = false
@@ -18,6 +19,10 @@ struct ShellDialogs: ViewModifier {
             },
             set: { app.renameRequest = $0 }
         )
+    }
+
+    private var deleting: Binding<SessionDeleteRequest?> {
+        Binding(get: { app.deleteRequest }, set: { app.deleteRequest = $0 })
     }
 
     private var archiving: Binding<Bool> {
@@ -44,6 +49,9 @@ struct ShellDialogs: ViewModifier {
             } message: { request in
                 Text(request.summary)
             }
+            .permanentDeleteConfirmation(item: deleting, title: { Text("永久删除「\($0.title)」？") }, detail: { _ in Text("删除后无法恢复。") }) { request in
+                Task { await SessionDeletion(app: app).deleteListed(request.sessionId) }
+            }
     }
 
     private func saveTitle() {
@@ -51,6 +59,7 @@ struct ShellDialogs: ViewModifier {
         let title = trimmed
         app.renameRequest = nil
         Task {
+            // Not reviewed: a session's title is the AI's, and what it writes is reviewed already.
             // A session on a computer is renamed on its own server.
             if let remote = RemoteStore.sessionId(of: id) {
                 if let failure = await app.remote.rename(session: remote, to: title) {

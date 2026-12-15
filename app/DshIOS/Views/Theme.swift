@@ -103,7 +103,9 @@ struct WindowAppearance: UIViewRepresentable {
 
 /// Pill buttons: `.primary` is ink on the page, `.secondary` the grey control fill.
 struct CapsuleButtonStyle: ButtonStyle {
-    enum Kind { case primary, secondary, outline }
+    /// `destructive`: white on the system's red, both set here; the app's ink tint would make a
+    /// destructive button's own colours white on near white in dark mode.
+    enum Kind { case primary, secondary, outline, destructive }
     var kind: Kind = .primary
     var height: CGFloat = 52
     var fill = true
@@ -111,7 +113,7 @@ struct CapsuleButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(height >= 44 ? .callout.weight(.semibold) : .subheadline.weight(.semibold))
-            .foregroundStyle(kind == .primary ? Palette.onInk : Palette.ink)
+            .foregroundStyle(kind == .primary ? Palette.onInk : kind == .destructive ? Color.white : Palette.ink)
             .padding(.horizontal, 16)
             .frame(maxWidth: fill ? .infinity : nil, minHeight: height)
             .background {
@@ -119,6 +121,7 @@ struct CapsuleButtonStyle: ButtonStyle {
                 case .primary: Capsule().fill(Palette.ink)
                 case .secondary: Capsule().fill(Palette.control)
                 case .outline: Capsule().strokeBorder(Palette.stroke)
+                case .destructive: Capsule().fill(Palette.swipeDestructive)
                 }
             }
             .contentShape(Capsule())
@@ -368,6 +371,18 @@ extension View {
     @ViewBuilder func steadyBar() -> some View {
         if #available(iOS 27.0, *) {
             toolbarMinimizationBehavior(.never, for: .navigationBar)
+        } else {
+            self
+        }
+    }
+
+    /// `.disabled` for a button in an `.alert` whose field opens empty. On iOS 17 a button that is
+    /// disabled when the alert appears and enabled later by typing only closes the alert when
+    /// tapped: its action never runs (#367). There the button stays enabled, so the action must
+    /// check the field itself; from iOS 18 it is greyed out as usual.
+    @ViewBuilder func alertActionDisabled(_ disabled: Bool) -> some View {
+        if #available(iOS 18.0, *) {
+            self.disabled(disabled)
         } else {
             self
         }

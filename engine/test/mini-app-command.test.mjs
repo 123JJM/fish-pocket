@@ -15,9 +15,18 @@ test('pin sends the id, and says where it went and what it replaced', async () =
   const text = await runMiniApp(['pin', 'ledger', '--replace'], host);
   assert.deepEqual(host.calls, [['pin', { id: 'ledger', replace: true }]]);
   assert.match(text, /^Pinned ledger \("记账本"\) to the tab bar, in place of diary \("日记"\)\./);
-  const plain = recorder({ pin: { app: { id: 'ledger', name: '记账本' }, place: 'sidebar' } });
-  assert.match(await runMiniApp(['pin', 'ledger'], plain), /the sidebar/);
+  const plain = recorder({ pin: { app: { id: 'ledger', name: '记账本' }, place: 'tabBar' } });
+  assert.match(await runMiniApp(['pin', 'ledger'], plain), /^Pinned ledger \("记账本"\) to the tab bar\./);
   assert.deepEqual(plain.calls, [['pin', { id: 'ledger', replace: false }]]);
+});
+
+test('pin says when the tab shows the default mark, and why', async () => {
+  const pinned = (tab) => runMiniApp(['pin', 'ledger'], recorder({ pin: { app: { id: 'ledger', name: '记账本' }, place: 'tabBar', tab } }));
+  assert.match(await pinned('own'), /one tap\.$/);
+  assert.match(await pinned('default'), /no tab icon of its own \("tabIcon" in app\.json/);
+  assert.match(await pinned('sign-in'), /signs in to Fish Pocket/);
+  assert.match(await pinned('review'), /until Fish Pocket's content review passes/);
+  assert.match(await pinned('refused'), /did not pass Fish Pocket's content review/);
 });
 
 test('pinned and unpin read and clear the one pinned app', async () => {

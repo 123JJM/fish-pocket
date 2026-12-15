@@ -77,8 +77,6 @@ struct PressableCardStyle: ButtonStyle {
 struct SignInSheet: View {
     /// Start signing in on appear (the 登录 buttons outside this sheet).
     var autoStart = false
-    /// The API Key alternative; nil hides it.
-    var addAPIKey: (() -> Void)?
     /// The Fish Pocket credits alternative; nil hides it.
     var useFishPocket: (() -> Void)?
 
@@ -90,9 +88,9 @@ struct SignInSheet: View {
     @State private var busy = false
     @State private var localFailed = false
     @State private var copied: Bool?
-    /// Opens just tall enough for the three ways in; larger text scrolls them.
+    /// Opens just tall enough for the ways in; larger text scrolls them.
     @State private var detent = Self.choicesDetent
-    private static let choicesDetent = PresentationDetent.height(520)
+    private static let choicesDetent = PresentationDetent.height(410)
 
     private var account: AccountModel { app.account }
     private var phase: String? { account.phase }
@@ -125,8 +123,12 @@ struct SignInSheet: View {
         .presentationDragIndicator(.visible)
         .interactiveDismissDisabled(phase == "committing")
         .task {
-            if autoStart && !account.attemptActive && !account.signedIn { await start() }
-            else { openBrowserIfNeeded() }
+            if autoStart && !account.attemptActive && !account.signedIn {
+                // The notice comes over the sheet, once the sheet is up (mainland edition).
+                if Edition.isMainland { try? await Task.sleep(for: .milliseconds(450)) }
+                guard !Task.isCancelled else { return }
+                if await !start() { dismiss() }
+            } else { openBrowserIfNeeded() }
         }
         .onChange(of: account.view) { _, _ in update() }
         .onDisappear {
@@ -175,8 +177,8 @@ struct SignInSheet: View {
         }
     }
 
-    /// The ways in, side by side: the Fish Pocket account (when this build has the service),
-    /// the DeepSeek account, an API key. Choosing one is the whole decision.
+    /// The ways in, side by side: the Fish Pocket account (when this build has the service) and
+    /// the DeepSeek account. Choosing one is the whole decision; an API key is added in settings.
     @ViewBuilder
     private var choices: some View {
         VStack(spacing: 10) {
@@ -194,13 +196,6 @@ struct SignInSheet: View {
                 detail: "用 DeepSeek 开放平台账号登录，对话使用账号余额。",
                 busy: busy
             ) { Task { await start() } }
-            if let addAPIKey {
-                SignInChoice(
-                    icon: "key",
-                    title: "API Key",
-                    detail: "已有 DeepSeek 或其他服务商的 API Key，填进来直接用。"
-                ) { dismiss(); addAPIKey() }
-            }
         }
     }
 
@@ -215,7 +210,11 @@ struct SignInSheet: View {
         }
     }
 
-    private func start() async {
+    /// False when the notice before a DeepSeek sign-in was turned down.
+    @discardableResult
+    private func start() async -> Bool {
+        // What signing in to DeepSeek means here, every time (mainland edition).
+        guard await LineNotice.confirmDeepSeekSignIn() else { return false }
         busy = true
         localFailed = false
         defer { busy = false }
@@ -226,6 +225,7 @@ struct SignInSheet: View {
             localFailed = true
             Haptics.error()
         }
+        return true
     }
 
     /// Open the authorize page once per attempt, as soon as its URL arrives.
@@ -285,13 +285,16 @@ struct DeepSeekKeyRow: View {
 
     var body: some View {
         Button {
-            draft = ""
-            editing = true
+            Task {
+                guard await OwnServiceNotice.confirm() else { return }
+                draft = ""
+                editing = true
+            }
         } label: {
             LabeledContent {
                 Text(keySet ? "已设置" : "未设置").lineLimit(1)
             } label: {
-                Label("API Key", systemImage: "key")
+                Label("DeepSeek API Key", systemImage: "key")
             }
         }
         .task(id: app.revision("credentials/reference-updated")) { await load() }
@@ -300,15 +303,21 @@ struct DeepSeekKeyRow: View {
             Button("取消", role: .cancel) {}
             if keySet { Button("清除", role: .destructive) { Task { _ = try? await app.client.call("credentials/unset", ["ref": "DEEPSEEK_API_KEY"]); await load() } } }
             Button("保存") {
+                let key = draft.trimmingCharacters(in: .whitespacesAndNewlines)
+                // Saving nothing would wipe the key; 清除 is the way to remove it.
+                guard !key.isEmpty else { return }
                 Task {
-                    await app.perform { try await app.client.call("credentials/set", ["ref": "DEEPSEEK_API_KEY", "value": .string(draft.trimmingCharacters(in: .whitespacesAndNewlines))]) }
+                    await app.perform { try await app.client.call("credentials/set", ["ref": "DEEPSEEK_API_KEY", "value": .string(key)]) }
                     await load()
                 }
             }
-            // Saving nothing would wipe the key; 清除 is the way to remove it.
-            .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            .alertActionDisabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
         } message: {
-            Text("只保存在本机引擎里，任何读取接口都不会返回它。")
+            if Edition.isMainland {
+                Text("只保存在本机引擎里，任何读取接口都不会返回它。") + Text(verbatim: "\n\n") + Text(OwnServiceFooter.line)
+            } else {
+                Text("只保存在本机引擎里，任何读取接口都不会返回它。")
+            }
         }
     }
 
@@ -333,7 +342,9 @@ struct AccountPage: View {
 
     private var account: AccountModel { app.account }
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("deepseek-account") }
+
+    @ViewBuilder private var statsBody: some View {
         List {
             if !account.signedIn && !account.attemptActive {
                 signedOut

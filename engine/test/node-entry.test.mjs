@@ -43,14 +43,17 @@ test('node options reach the worker, not just the argv parser', async () => {
   assert.equal(out.trim(), 'function');
 });
 
-test('a heap cap lowers the worker limit and never raises it', async () => {
+// The cap is not handed to V8: the thread that starts the child watches its heap, and
+// test/heap-cap.test.mjs has the children that pass it. So whatever cap a child was
+// given, the limit it reads of itself is V8's default.
+test("a heap cap is not the child's own limit, which stays V8's default", async () => {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ios-node-entry-'));
   const limit = (flags) => new Promise((resolve, reject) => {
     cp.execFile(process.execPath, [...flags, '-e', 'console.log(require("node:v8").getHeapStatistics().heap_size_limit)'], { cwd: root }, (error, stdout) => (error ? reject(error) : resolve(Number(stdout.trim()))));
   });
   const plain = await limit([]);
-  const capped = await limit(['--max-old-space-size=64']);
-  // The young generation counts too, so the capped limit is above 64 MB; it is still well under the default.
-  assert.ok(Number.isSafeInteger(capped) && capped > 0 && capped < plain, `${capped} vs ${plain}`);
+  assert.ok(Number.isSafeInteger(plain) && plain > 0, String(plain));
+  assert.equal(await limit(['--max-old-space-size=64']), plain);
+  assert.equal(await limit(['--max-old-space-size', '64']), plain);
   assert.equal(await limit([`--max-old-space-size=${Math.ceil(plain / 2 ** 20) * 4}`]), plain);
 });

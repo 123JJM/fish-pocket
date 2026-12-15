@@ -34,6 +34,25 @@ enum Edition: String {
         "zai-coding-cn",
     ]
 
+    /// What the screens call a pi-ai catalog provider, by its id: the company and the service, so a
+    /// mainland one reads as one (the catalog's own names are English, and some of its ids are all
+    /// the screens had). Both editions use it; an id not here keeps the catalog's name.
+    static func providerName(_ id: String) -> String? {
+        switch id {
+        case "ant-ling": String(localized: "蚂蚁百灵")
+        case "deepseek": String(localized: "DeepSeek 深度求索")
+        case "kimi-coding": String(localized: "Kimi 编程（月之暗面）")
+        case "minimax-cn": String(localized: "MiniMax 稀宇科技")
+        case "moonshotai-cn": String(localized: "Kimi（月之暗面）")
+        case "qwen-token-plan-cn": String(localized: "通义千问 Token Plan（阿里云百炼）")
+        case "qwen-token-plan-individual-cn": String(localized: "通义千问 Token Plan 个人版（阿里云百炼）")
+        case "xiaomi": String(localized: "小米 MiMo")
+        case "xiaomi-token-plan-cn": String(localized: "小米 MiMo Token Plan")
+        case "zai-coding-cn": String(localized: "智谱 GLM 编程套餐")
+        default: nil
+        }
+    }
+
     /// Whether the generic settings form of `ns` is shown (全部设置, a plugin's page). The mainland
     /// edition leaves out the two whose schemas list every model and image service the plugins know:
     /// those services have pages of their own that list this edition's.
