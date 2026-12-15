@@ -141,6 +141,8 @@ final class AppModel {
     var workspaces: [Workspace] { allWorkspaces }
     private(set) var pinned: [String] = []
     private(set) var archived: Set<String> = []
+    /// `workspace/follow` has sent its baseline: the workspaces, what is archived, what is pinned.
+    @ObservationIgnored private var workspacesRead = false
     /// Conversations deleted for good since launch: the one on screen among them is left, as an
     /// archived one is.
     private(set) var deleted: Set<String> = []
@@ -355,11 +357,15 @@ final class AppModel {
             // The list is read whole once the engine's events reach here and kept by them after, as
             // the web keeps it: read before, what changed until the stream opened would be missed.
             followRemoteEvents()
+            // Sent for beside the list, as the web does: the engine answers it from memory, long
+            // before the list, which reads every session's file. The lists wait for it (`syncListed`).
+            followWorkspaces()
             let ready = ContinuousClock.now + .seconds(3)
             while !connected, ContinuousClock.now < ready { try? await Task.sleep(for: .milliseconds(20)) }
             await refreshSessions()
             await reloadTheme()
-            followWorkspaces()
+            // After the list: its baseline corrects the blank mark of sessions the list holds
+            // (`noteListMetadata`).
             followControl()
             followScheduleCatalog()
             followJobs()
@@ -678,7 +684,15 @@ final class AppModel {
         }
     }
 
+    /// Not before the workspaces' baseline: without it the lists cannot leave out what is archived,
+    /// put what is pinned first or group by workspace, and showed all of it for a moment (#599). It
+    /// comes first as a rule (`connect`); an engine that cannot list its workspaces (misplaced
+    /// session folders) cannot list its sessions either.
     private func syncListed() {
+        guard workspacesRead else {
+            LaunchTrace.log("session list held for the workspaces")
+            return
+        }
         if listed != sessions { listed = sessions }
     }
 
@@ -919,6 +933,10 @@ final class AppModel {
             archived = Set(frame["value"]["archivedSessionIds"].array.compactMap(\.string))
             BrowserModel.releasePages(of: archived.subtracting(before))
             pinned = frame["value"]["pinnedSessionIds"].array.compactMap(\.string)
+            if !workspacesRead {
+                workspacesRead = true
+                syncListed()
+            }
         case "upsert":
             let workspace = Workspace(frame["workspace"])
             if let index = allWorkspaces.firstIndex(where: { $0.id == workspace.id }) { allWorkspaces[index] = workspace }
