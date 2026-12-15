@@ -1,9 +1,11 @@
 // The just-bash interpreter itself, with what it needs from us that is plain
-// JavaScript: the filesystem view (and its confinement), rg's ripgrep
-// compatibility and `trap`. Nothing here reaches the app's native addons, so a
-// shell worker (shell-worker.mjs) loads it without them; the commands that do
-// need the engine are added by the caller (shell.mjs).
+// JavaScript: the filesystem view (and its confinement), which files were too
+// large to read, rg's ripgrep compatibility and `trap`. Nothing here reaches
+// the app's native addons, so a shell worker (shell-worker.mjs) loads it
+// without them; the commands that do need the engine are added by the caller
+// (shell.mjs).
 import path from 'node:path';
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { Bash, InMemoryFs, MountableFs, OverlayFs, ReadWriteFs, defineCommand } from 'just-bash';
 
 /** Keep only the outermost of nested roots, sorted: one key per confinement. */
@@ -15,8 +17,24 @@ export function normalizeWritable(writable) {
 /** The cache key of a (normalized) confinement. */
 export const writableKey = (writable) => (writable === undefined ? '*' : JSON.stringify(writable));
 
-/** The largest file the interpreter's filesystems read (just-bash's default, named here for rg). */
+/**
+ * The largest file the interpreter's filesystems read (just-bash's default).
+ * Not raised: a command holds the whole file in memory several times over (a
+ * sed and a sort over 10 MB left 600 MB, shell-pool.mjs), up to MAX_WORKERS
+ * scripts run at once in the app's own process, and no heap cap can stop one
+ * safely on iOS (node-worker.mjs). A larger file is read from Node or Python,
+ * which stream; ls and stat still show it, and cp and mv copy it from disk to
+ * disk without reading it (except between the mounts of a confined shell).
+ */
 const READ_LIMIT = 10 * 1024 * 1024;
+
+/**
+ * The files the running script could not read for their size, by path, with
+ * that size (Shell.exec runs each script with a map of its own). just-bash's
+ * commands report any failed read as "No such file or directory": without a
+ * note, a file over READ_LIMIT reads as missing.
+ */
+const tooLarge = new AsyncLocalStorage();
 
 /**
  * An rg result with the files over READ_LIMIT that it found under a searched
@@ -441,7 +459,8 @@ function rgCommand() {
       });
     });
     const forRg = [...globs, ...(paths.length > 0 ? ['--', ...paths] : [])];
-    let result = await ctx.origCommand(forRg);
+    // rg says itself which files were too large (skipLargeFiles): none for the script's note.
+    let result = await tooLarge.run(undefined, () => ctx.origCommand(forRg));
     if (result.stderr.includes(': Unable to read file')) result = { ...result, ...(await skipLargeFiles(result, args, ctx)) };
     if (options.includes('--files') && matchers.some((m) => m.directories && !m.glob.startsWith('!'))) {
       result = { ...result, ...directoriesOnly(result, matchers, options.includes('--null') || options.includes('-0')) };
@@ -497,6 +516,47 @@ class DevFs extends InMemoryFs {
   async appendFile(target, content, options) { if (target !== '/null') await super.appendFile(target, content, options); }
 }
 
+/** The mounted filesystems, with each read refused for size noted for the running script. */
+class ShellFs extends MountableFs {
+  readFile(file, options) { return this.#noting(file, () => super.readFile(file, options)); }
+  readFileBytes(file) { return this.#noting(file, () => super.readFileBytes(file)); }
+  readFileBuffer(file) { return this.#noting(file, () => super.readFileBuffer(file)); }
+
+  async #noting(file, read) {
+    try {
+      return await read();
+    } catch (error) {
+      // The disk filesystems' own size check, made on the opened file.
+      const files = tooLarge.getStore();
+      if (files && !files.has(file) && /^EFBIG: file too large, read /.test(error?.message)) {
+        files.set(file, await this.stat(file).then((stat) => stat.size, () => undefined));
+      }
+      throw error;
+    }
+  }
+}
+
+/** What a script's stderr ends with for the files it could not read for size. */
+function tooLargeNote(files) {
+  const named = [...files].slice(0, 3).map(([file, size]) => {
+    const mb = size === undefined ? '' : ` is ${(Math.ceil(size / 104857.6) / 10).toFixed(1)} MB,`;
+    return `bash: ${file}${mb} over the shell's 10 MB read limit (errors above may say it is missing); use Node or Python to read it\n`;
+  });
+  const more = files.size - named.length;
+  return named.join('') + (more > 0 ? `bash: ${more} more file${more === 1 ? '' : 's'} over 10 MB not read\n` : '');
+}
+
+/** The interpreter, ending a script's stderr with the files it could not read for size. */
+class Shell extends Bash {
+  async exec(script, options) {
+    const files = new Map();
+    const result = await tooLarge.run(files, () => super.exec(script, options));
+    if (files.size === 0) return result;
+    const stderr = result.stderr && !result.stderr.endsWith('\n') ? `${result.stderr}\n` : result.stderr;
+    return { ...result, stderr: stderr + tooLargeNote(files) };
+  }
+}
+
 /**
  * The interpreter's filesystem for one (normalized) confinement: `writable`
  * undefined is the whole filesystem; otherwise everything is read-only except
@@ -504,7 +564,7 @@ class DevFs extends InMemoryFs {
  * command stubs, which make its commands resolvable through PATH.
  */
 export function shellFs(writable) {
-  return new MountableFs({
+  return new ShellFs({
     base: writable === undefined
       ? new RootReadWriteFs({ root: '/', allowSymlinks: true, maxFileReadSize: READ_LIMIT })
       : new RootOverlayFs({ root: '/', mountPoint: '/', readOnly: true, allowSymlinks: true, maxFileReadSize: READ_LIMIT }),
@@ -522,7 +582,7 @@ export function createShell(writable, customCommands) {
   // Each exec() starts from the interpreter's own state (just-bash 3.6.1):
   // what one script sets (shopt, readonly, hashed command paths) does not
   // reach the next, whichever conversation runs it.
-  return new Bash({
+  return new Shell({
     fs: shellFs(writable),
     customCommands,
     network: { dangerouslyAllowFullInternetAccess: true },

@@ -318,6 +318,64 @@ test('rg skips a file too large for the shell to read instead of failing the sea
   const named = await run(['MARKER', '--', 'big.log']);
   assert.equal(named.code, 2);
   assert.match(named.err, /big\.log: over 10 MB.*Node or Python/);
+  assert.doesNotMatch(named.err, /read limit/);
+});
+
+test('a file too large for shell commands is named at the end, not left reading as missing', async (t) => {
+  const { CONFINE } = await import('../plugins/sandbox-ios/index.mjs');
+  const sp = await runtime();
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ios-big-')));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const sparse = (name, size, head = '') => {
+    fs.mkdirSync(path.dirname(path.join(dir, name)), { recursive: true });
+    fs.writeFileSync(path.join(dir, name), head);
+    fs.truncateSync(path.join(dir, name), size);
+    return path.join(dir, name);
+  };
+  const big = sparse('big.bin', 11 * 1024 * 1024);
+  sparse('small.txt', 10 * 1024 * 1024, 'abc');
+  const run = async (argv) => {
+    const h = sp.spawn(spec(argv, dir));
+    const { exitCode } = await h.done;
+    return { code: exitCode, out: h.collected.stdout.readFrom(0).text, err: h.collected.stderr.readFrom(0).text };
+  };
+  const bash = (script) => run(['bash', '-c', script]);
+  const notes = (err) => err.split('\n').filter((line) => line.startsWith('bash: '));
+
+  // Each command fails as before (just-bash says "No such file"); the end of
+  // stderr says which file it was and why, once.
+  const read = await bash('cat big.bin > /dev/null; wc -c big.bin; head -c 1 big.bin; grep -c x big.bin; echo done');
+  assert.equal(read.code, 0, read.err);
+  assert.equal(read.out, 'done\n');
+  assert.match(read.err, /^cat: big\.bin: No such file or directory$/m);
+  assert.deepEqual(notes(read.err), [`bash: ${big} is 11.0 MB, over the shell's 10 MB read limit (errors above may say it is missing); use Node or Python to read it`]);
+
+  // A missing file, or one at the limit, gets no note.
+  const fine = await bash('cat missing; head -c 3 small.txt');
+  assert.equal(fine.out, 'abc');
+  assert.match(fine.err, /missing: No such file/);
+  assert.deepEqual(notes(fine.err), []);
+
+  // cp, mv, ls and stat never read it.
+  const moved = await bash('cp big.bin copy.bin && mv copy.bin moved.bin && ls moved.bin && stat -c %s moved.bin');
+  assert.equal(moved.code, 0, moved.err);
+  assert.equal(moved.out, `moved.bin\n${11 * 1024 * 1024}\n`);
+  assert.equal(moved.err, '');
+
+  // Many: three named, the rest counted.
+  for (const n of [1, 2, 3, 4, 5]) sparse(`many/${n}.bin`, 11 * 1024 * 1024);
+  const many = await bash('cat many/*.bin');
+  assert.equal(many.code, 1);
+  assert.deepEqual(notes(many.err).map((line) => line.replace(/ is .*/, '')),
+    [1, 2, 3].map((n) => `bash: ${dir}/many/${n}.bin`).concat('bash: 2 more files over 10 MB not read'));
+
+  // A confined shell copies between its mounts by reading the file: cp says
+  // so itself, and nothing is left behind.
+  fs.mkdirSync(path.join(dir, 'out'));
+  const confined = await run([CONFINE, '--write', path.join(dir, 'out'), '--', 'bash', '-c', 'cp big.bin out/big.bin']);
+  assert.equal(confined.code, 1);
+  assert.match(confined.err, /^cp: cannot copy 'big\.bin': EFBIG: file too large/m);
+  assert.equal(fs.existsSync(path.join(dir, 'out/big.bin')), false);
 });
 
 test('each run starts from the interpreter\'s own state: its PATH, shopt, readonly', async () => {
