@@ -7,7 +7,8 @@ import SwiftUI
 /// it (the current model's are open from the start), and a level closes the list.
 ///
 /// Fish Pocket's line comes first and is drawn like every other line; only its check takes the
-/// spot colour. Before signing in (in builds with the service) it holds the row that leads there.
+/// spot colour, and its models say what a million tokens cost in credits and, where the service
+/// knows the maker's list price, what share of it that is. Before signing in (in builds with the service) it holds the row that leads there.
 /// It is a page of the ＋ tray and, wrapped in `ModelSearchSheet`, the sheet of a conversation's top
 /// bar and title menu; with no conversation (`CatalogModelPage`) it picks the default new sessions
 /// start on (模型设置) or a Bot's model (its page, its chat's menu).
@@ -79,6 +80,8 @@ struct ModelSearchList: View {
         .onChange(of: app.modelCatalogRevision) {
             Task { await context.loadCatalog(app: app) }
         }
+        // What Fish Pocket's models cost, under their names.
+        .task(id: app.fishPocket.signedIn) { await app.fishPocket.loadRates() }
     }
 
     // MARK: Lines
@@ -174,8 +177,25 @@ struct ModelSearchList: View {
         let current = isCurrent(choice)
         Button { tap(choice) } label: {
             HStack(spacing: 6) {
-                Text(choice.name).foregroundStyle(Palette.ink).lineLimit(1)
-                if ModelPicker.is1017(choice) { Badge1017() }
+                VStack(alignment: .leading, spacing: 2) {
+                    HStack(spacing: 6) {
+                        Text(choice.name).foregroundStyle(Palette.ink).lineLimit(1)
+                        if let badge = choice.badge { ModelBadgeTag(badge: badge) }
+                        if line.isFishPocket, let percent = rate(choice)?.percentOfOfficial {
+                            Text("官价的 \(percent)%")
+                                .font(.caption2.weight(.semibold)).foregroundStyle(Palette.spot)
+                                .padding(.horizontal, 5).padding(.vertical, 1)
+                                .background(Palette.spot.opacity(0.12), in: Capsule())
+                                .fixedSize()
+                        }
+                    }
+                    if line.isFishPocket, let price = rate(choice)?.perMillion {
+                        Text("每百万 Token：输入 \(Self.credits(price.input)) · 输出 \(Self.credits(price.output)) 积分")
+                            .font(.caption).foregroundStyle(Palette.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+                .padding(.vertical, 6)
                 Spacer(minLength: 8)
                 if current {
                     Image(systemName: "checkmark").font(.body.weight(.semibold))
@@ -190,6 +210,15 @@ struct ModelSearchList: View {
         .buttonStyle(.plain)
         .accessibilityAddTraits(current ? .isSelected : [])
         if isOpen(choice) { levels(choice) }
+    }
+
+    /// What a Fish Pocket model costs, once the service has said.
+    private func rate(_ choice: ModelChoice) -> FishPocketChatRate? {
+        app.fishPocket.chatRates.first { $0.model == choice.model }
+    }
+
+    private static func credits(_ value: Double) -> String {
+        FishPocketChatRate.CreditsPerMillion.text(value)
     }
 
     /// A model's levels, as capsules under its row. The one marked is what a second tap on the
@@ -327,7 +356,9 @@ struct CatalogModelPage: View {
     @Environment(AppModel.self) private var app
     @State private var context = ComposerContext()
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("model-picker") }
+
+    @ViewBuilder private var statsBody: some View {
         ModelSearchList(target: target, context: context)
             .task { await context.loadCatalog(app: app) }
     }

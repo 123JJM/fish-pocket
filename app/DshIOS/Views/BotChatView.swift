@@ -24,7 +24,7 @@ struct BotChatView: View {
                 tools: true
             ))
             .id(bot.sessionId)
-            .environment(\.botTimeline, BotTimeline(hiddenTurns: team.hiddenTurns(of: bot), earlierFrom: bot.parts.isEmpty ? nil : bot.sessionId, showsThinking: team.showsThinking, sessionId: bot.sessionId, ownsFailure: BotFailureCard.shows(bot, in: team)))
+            .environment(\.botTimeline, BotTimeline(hiddenTurns: team.hiddenTurns(of: bot), earlierFrom: bot.parts.isEmpty || bot.followsCleanPart ? nil : bot.sessionId, showsThinking: team.showsThinking, sessionId: bot.sessionId, ownsFailure: BotFailureCard.shows(bot, in: team)))
             .environment(\.botComposer, .bot(bot.id))
             .environment(\.userBubbleTint, team.bubbleTint(of: bot))
             .openingOtherSessions($selection, from: bot.sessionId)
@@ -257,7 +257,7 @@ private struct BotFailureCard: View {
                 var payload: [String: JSON] = ["botId": .string(bot.id), "sessionId": .string(bot.sessionId)]
                 if clean { payload["clean"] = true }
                 guard await app.botTeam.run("new-part", payload) else { return false }
-                app.showToast(String(localized: "已开始新的一段，之前的对话还能往上翻到"))
+                app.showToast(clean ? String(localized: "已开始新的一段，之前的对话在菜单的「更早的消息」里") : String(localized: "已开始新的一段，之前的对话还能往上翻到"))
                 return true
             }
         }
@@ -367,11 +367,11 @@ extension BotPending {
     static func reason(_ code: String?) -> String {
         switch code {
         case "MISSING_CREDENTIAL", "INVALID_CREDENTIAL", "AUTH":
-            String(localized: "模型的 API Key 缺失或无效。到探索 › 模型设置检查（iOS 17 的 iPad 上在侧边栏），或者在它的资料页换个模型。")
+            String(localized: "模型的 API Key 缺失或无效。到探索 › 模型设置检查，或者在它的资料页换个模型。")
         case "QUOTA", "ACCOUNT_QUOTA":
             String(localized: "模型的额度用完了。充值或换个模型后再试。")
         case "ACCOUNT_SIGN_IN_REQUIRED", "ACCOUNT_SIGNED_OUT", "ACCOUNT_TOKEN_INVALID":
-            String(localized: "DeepSeek 账号需要重新登录。到探索 › 模型设置登录后再试（iOS 17 的 iPad 上在侧边栏）。")
+            String(localized: "DeepSeek 账号需要重新登录。到探索 › 模型设置登录后再试。")
         default:
             String(localized: "运行出错了（\(code ?? "?")）。")
         }
@@ -508,23 +508,19 @@ private struct BotModelPicker: View {
             Text("\(bot.name)还没有模型，选一个它就会开口").font(.subheadline.weight(.semibold))
             if models.isEmpty {
                 Text(app.fishPocket.available
-                    ? "还没有可用的模型。登录 DeepSeek 或 Fish Pocket 账号，或者添加 DeepSeek API Key。"
-                    : "还没有可用的模型。登录 DeepSeek 账号，或者添加 DeepSeek API Key。")
+                    ? "还没有可用的模型。登录 Fish Pocket 或 DeepSeek 账号。"
+                    : "还没有可用的模型。登录 DeepSeek 账号。")
                     .font(.footnote).foregroundStyle(Palette.secondary)
                     .fixedSize(horizontal: false, vertical: true)
-                // The same ways in as a conversation's notice (`CredentialNotice`). A longer translation
-                // shrinks to stay on the one line of its capsule.
+                // Only the two sign-ins, Fish Pocket first; an API key is added in settings, not offered
+                // here. A longer translation shrinks to stay on the one line of its capsule.
                 VStack(alignment: .leading, spacing: 10) {
-                    Button("添加 DeepSeek API Key") { app.requestCredentials(.officialKey) }
-                        .buttonStyle(.capsule(.outline, height: 40))
-                    HStack(spacing: 8) {
-                        Button("登录 DeepSeek") { app.requestCredentials(.signIn) }
-                            .buttonStyle(.capsule(.outline, height: 40))
-                        if app.fishPocket.available {
-                            Button("登录 Fish Pocket") { app.requestCredentials(.fishPocket) }
-                                .buttonStyle(.capsule(.outline, height: 40))
-                        }
+                    if app.fishPocket.available {
+                        Button("登录 Fish Pocket") { app.requestCredentials(.fishPocket) }
+                            .buttonStyle(.capsule(.primary, height: 40))
                     }
+                    Button("登录 DeepSeek") { app.requestCredentials(.signIn) }
+                        .buttonStyle(.capsule(app.fishPocket.available ? .outline : .primary, height: 40))
                 }
                 .lineLimit(1)
                 .minimumScaleFactor(0.8)
@@ -575,6 +571,8 @@ private struct BotModelPicker: View {
 struct BotChatMenu: View {
     @Environment(AppModel.self) private var app
     @State private var choosingModel = false
+    /// The earlier parts of a chat whose current part was started clean, in a sheet.
+    @State private var earlierOf: String?
     let target: BotComposer
     let model: SessionModel
     /// The conversation's tools, for a chat that has them.
@@ -616,14 +614,18 @@ struct BotChatMenu: View {
                     Button {
                         Task {
                             guard await team.run("new-part", ["botId": .string(id), "sessionId": .string(bot.sessionId), "manual": true, "clean": true]) else { return }
-                            app.showToast(String(localized: "已开始新的一段，之前的对话还能往上翻到"))
+                            app.showToast(String(localized: "已开始新的一段，之前的对话在菜单的「更早的消息」里"))
                         }
                     } label: {
                         Text("开始新的一段")
-                        Text("之前的对话还在，往上翻、搜索都找得到")
+                        Text("之前的对话还在，菜单里的「更早的消息」和搜索都找得到")
                         Image(systemName: "arrow.clockwise")
                     }
                     .disabled(bot.waiting || team.isWorking(id))
+                    // A clean part draws nothing of the earlier ones above it (ds-bot's web).
+                    if bot.followsCleanPart {
+                        Button { earlierOf = bot.sessionId } label: { Label("更早的消息", systemImage: "clock.arrow.circlepath") }
+                    }
                     Button { BotAutoRead.shared.toggle(bot.sessionId, team: team) } label: {
                         Label(BotAutoRead.shared.isOn(bot.sessionId) ? "停止自动朗读" : "自动朗读回复", systemImage: BotAutoRead.shared.isOn(bot.sessionId) ? "speaker.slash" : "speaker.wave.2")
                     }
@@ -638,6 +640,9 @@ struct BotChatMenu: View {
             case .room(let id):
                 if let room = team.room(id) {
                     let title = team.name(of: room)
+                    if room.followsCleanPart {
+                        Button { earlierOf = room.sessionId } label: { Label("更早的消息", systemImage: "clock.arrow.circlepath") }
+                    }
                     Button { presentShareSheet(MarkdownFile(name: title, text: model.markdown(title: title, team: team, botName: nil)).shareItems) } label: {
                         Label("导出为 Markdown", systemImage: "arrow.down.doc")
                     }
@@ -653,5 +658,13 @@ struct BotChatMenu: View {
         .sheet(isPresented: $choosingModel) {
             if case .bot(let id) = target { CatalogModelSheet(target: .bot(id)) }
         }
+        .sheet(item: Binding(get: { earlierOf.map(EarlierSheet.init) }, set: { earlierOf = $0?.id })) { sheet in
+            BotEarlierPartsSheet(sessionId: sheet.id)
+        }
     }
+}
+
+/// The chat whose earlier parts the menu opens.
+private struct EarlierSheet: Identifiable {
+    let id: String
 }

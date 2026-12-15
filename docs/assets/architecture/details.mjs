@@ -146,7 +146,7 @@ function commands() {
   const git = { x: col(1), y: y4, w: w6, h: 72, kind: 'low', title: 'git', lines: ['libgit2', '`native/git`'] };
   const open = { x: col(2), y: y4, w: w6, h: 72, kind: 'bridge', title: 'open', lines: ['xdg-open', '→ 本机桥'] };
   const shims = { x: col(3), y: y4, w: w6, h: 72, kind: 'low', title: '原生模块替身', lines: ['`engine/shims`'] };
-  const py = { x: col(4), y: y4, w: w6, h: 72, kind: 'low', title: 'Python', lines: ['子解释器', '一个进程一个线程'] };
+  const py = { x: col(4), y: y4, w: w6, h: 72, kind: 'low', title: 'Python', lines: ['子解释器各开一个', 'numpy 等共用一个'] };
   const ff = { x: col(5), y: y4, w: w6, h: 72, kind: 'low', title: 'FFmpeg', lines: ['同一时间一个'] };
   const root = { x: 40, y: 490, w: 820, h: 60, kind: 'os', title: '共用一层路径视图 native/root', lines: ['/home/dsh · /tmp · /opt/dsh：看到的文件和引擎完全一样'] };
   return {
@@ -170,15 +170,15 @@ function commands() {
 
 function bridge() {
   const tools = { x: 40, y: 30, w: 240, h: 76, kind: 'eng', title: 'ios-native 插件登记的定义', lines: ['模型只看到常驻的 notify', '其余经下面的命令调用'] };
-  const cmd = { x: 40, y: 128, w: 240, h: 76, kind: 'low', title: 'device · browser · open', lines: ['just-bash 里的命令', '还有 desk-pet · mini-app · end-call'] };
-  const third = { x: 40, y: 226, w: 240, h: 60, kind: 'ext', title: '第三方插件', lines: ['够得到，但不承诺'] };
+  const cmd = { x: 40, y: 124, w: 240, h: 90, kind: 'low', title: 'device · browser · open', lines: ['just-bash 里的命令', '还有 desk-pet · mini-app · end-call', '和 office-kit-ios（Office 文件）'] };
+  const third = { x: 40, y: 232, w: 240, h: 60, kind: 'ext', title: '第三方插件', lines: ['够得到，但不承诺'] };
   const addon = { x: 340, y: 96, w: 230, h: 120, kind: 'bridge', title: '原生 addon', lines: ['`native/ios-native`', '权限 · 写策略 · 使用记录', '检查全在这里，JS 不做决定'] };
   const page = { x: 340, y: 270, w: 230, h: 76, kind: 'app', title: '「本机能力」页 · 聊天卡片', lines: ['开关 · 使用记录', '拒绝时的开启卡 · 结果卡'] };
   const fw = { x: 630, y: 30, w: 230, h: 76, kind: 'os', title: 'iOS 系统框架', lines: ['EventKit · HealthKit · Photos', 'Vision · CoreLocation …'] };
-  const app = { x: 630, y: 150, w: 230, h: 118, kind: 'app', title: 'App（Swift）', lines: ['要界面或 Swift 框架的交给它', '浏览器 BrowserAgent', '写操作确认 NativeBridge', '闹钟 · 天气 · 通话 · 桌宠'] };
+  const app = { x: 630, y: 150, w: 230, h: 136, kind: 'app', title: 'App（Swift）', lines: ['要界面或 Swift 框架的交给它', '浏览器 BrowserAgent', '写操作确认 NativeBridge', '闹钟 · 天气 · 通话 · 桌宠', 'Office 文件的系统预览'] };
   return {
     h: 380,
-    label: '本机桥：device、browser、desk-pet、mini-app、open 等命令和常驻的 notify 工具都经过原生 addon，addon 管权限和记录，再调 iOS 系统框架，要界面的交给 App；命令的结果和拒绝由插件经会话事件交给 App，画成聊天卡片',
+    label: '本机桥：device、browser、desk-pet、mini-app、open 等命令、常驻的 notify 工具和 office-kit-ios 都经过原生 addon，addon 管权限和记录，再调 iOS 系统框架，要界面或网页的交给 App；命令的结果和拒绝由插件经会话事件交给 App，画成聊天卡片',
     boxes: [tools, cmd, third, addon, page, fw, app],
     edges: [
       edge(tools, addon, { from: 'r', to: 'l', toAt: 0.2, via: 310 }),
@@ -271,15 +271,16 @@ function miniApps() {
   const browser = { x: 250, y: 320, w: 180, h: 64, kind: 'app', title: 'Agent 的浏览器', lines: ['截图自查'] };
   const entries = { x: 470, y: 320, w: 180, h: 64, kind: 'app', title: '入口', lines: ['探索页 · 聊天卡片 · 小组件'] };
   const screen = { x: 690, y: 320, w: 170, h: 64, kind: 'app', title: '全屏页面', lines: ['独立存储 · 拦本机地址'] };
-  const sdk = { x: 690, y: 460, w: 170, h: 76, kind: 'app', title: 'MiniAppBridge', lines: ['`window.fishpocket`', '只认本应用的主框架'] };
+  const sdk = { x: 690, y: 460, w: 170, h: 96, kind: 'app', title: 'MiniAppBridge', lines: ['`window.fishpocket`', '只认本应用的主框架', '代发不受跨域限制的请求'] };
   const data = { x: 470, y: 460, w: 180, h: 76, kind: 'data', title: '应用数据', lines: ['`~/apps/<id>/.data/`', '一个键一个 JSON 文件'] };
   const native = { x: 690, y: 600, w: 170, h: 76, kind: 'bridge', title: '本机能力', lines: ['先过 App 的授权卡片', '和 Agent 同一张能力表'] };
   const sessions = { x: 470, y: 600, w: 180, h: 76, kind: 'eng', title: 'Mini App 的会话', lines: ['单独的工作区', '列表里叫「Mini Apps」'] };
   const bg = { x: 230, y: 460, w: 200, h: 76, kind: 'app', title: '后台脚本', lines: ['页面关了也在跑', 'JavaScriptCore · 同一份 SDK'] };
+  const imported = { x: 40, y: 600, w: 210, h: 76, kind: 'data', title: '导入的（国际版）', lines: ['`~/apps-imported/<id>/`', '受限：只给网页本来有的'] };
   return {
     h: 740,
-    label: 'Mini Apps：Agent 写开发版，App 发布成快照，由 MiniAppServer 提供给全屏页面；页面经 MiniAppBridge 读写应用数据、调 Agent、在用户允许后用本机能力；用户允许后台运行的，另有后台脚本接着跑',
-    boxes: [agent, dev, pub, build, preview, server, browser, entries, screen, sdk, data, native, sessions, bg],
+    label: 'Mini Apps：Agent 写开发版，App 发布成快照，由 MiniAppServer 提供给全屏页面；页面经 MiniAppBridge 读写应用数据、调 Agent、代发网络请求、在用户允许后用本机能力；用户允许后台运行的，另有后台脚本接着跑；国际版从文件导入的放在单独的目录、受限运行，用户的 Agent 读过代码、复制进 ~/apps 后才是用户自己的',
+    boxes: [agent, dev, pub, build, preview, server, browser, entries, screen, sdk, data, native, sessions, bg, imported],
     edges: [
       edge(agent, dev, { from: 'r', to: 'l' }),
       edge(dev, pub, { from: 'r', to: 'l' }),
@@ -296,6 +297,7 @@ function miniApps() {
       edge(sdk, native),
       edge(bg, data, { from: 'r', to: 'l' }),
       edge(sessions, data, { from: 't', to: 'b', dashed: true, label: 'Agent 直接读写', labelAt: [560, 572] }),
+      edge(imported, agent, { from: 'l', to: 'l', points: [[20, 638], [20, 78]], dashed: true, label: 'Agent 读过代码，复制进 ~/apps', labelAt: [128, 580] }),
     ],
     notes: [{ x: 450, y: 720, anchor: 'middle', text: '打开 Mini App 不需要引擎：发布、提供文件、编译都在 App 里；页面调 Agent 时才用到引擎' }],
   };

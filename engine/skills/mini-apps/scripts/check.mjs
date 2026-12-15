@@ -52,8 +52,13 @@ const manifest = path.join(folder, 'app.json');
 let declaredSdk = null;
 let declaredPermissions = {};
 let background = null;
+// app.json "tabIcon": icon.svg has a tab bar mark, coloured by the tab bar ("tint"), or in its own
+// colours when chosen ("color").
+let tabIcon;
 try {
   const json = JSON.parse(fs.readFileSync(manifest, 'utf8'));
+  tabIcon = json.tabIcon;
+  if (tabIcon !== undefined && tabIcon !== 'tint' && tabIcon !== 'color') problem(manifest, '"tabIcon" should be "tint" or "color"');
   if (json.sdk !== undefined) {
     const wanted = typeof json.sdk === 'string' ? version(json.sdk) : null;
     if (!wanted) problem(manifest, `"sdk" should be a version like "${sdk.version}"`);
@@ -92,6 +97,27 @@ try {
   if (json.color !== undefined && !/^#[0-9a-fA-F]{6}$/.test(json.color)) problem(manifest, '"color" should be #RRGGBB');
 } catch (error) {
   problem(manifest, fs.existsSync(manifest) ? `not valid JSON: ${error.message}` : 'missing');
+}
+
+// icon.svg: drawn by the app in a page with no scripts and no network, at most 256 KB (MiniAppIconArt.swift).
+const iconSvg = path.join(folder, 'icon.svg');
+if (fs.existsSync(iconSvg)) {
+  const svg = fs.readFileSync(iconSvg, 'utf8');
+  if (fs.statSync(iconSvg).size > 256 * 1024) problem(iconSvg, 'larger than 256 KB: the app does not draw it');
+  if (!/<svg[\s>]/i.test(svg)) problem(iconSvg, 'not an SVG: it should start with <svg');
+  const box = svg.match(/<svg\b[^>]*\bviewBox=["']\s*([-\d.e]+)[\s,]+([-\d.e]+)[\s,]+([-\d.e]+)[\s,]+([-\d.e]+)\s*["']/i);
+  if (!box) problem(iconSvg, 'needs a square viewBox on <svg>, like viewBox="0 0 24 24"');
+  else if (Math.abs(Number(box[3]) - Number(box[4])) > 1e-6) problem(iconSvg, `its viewBox is ${box[3]}×${box[4]}: make it square`);
+  if (/<script\b|\son[a-z]+\s*=/i.test(svg)) problem(iconSvg, 'has a script: nothing runs when the icon is drawn');
+  if (/(?:href\s*=\s*["']|url\(\s*["']?|@import\s+["']?)(?:https?:)?\/\//i.test(svg)) {
+    problem(iconSvg, 'loads something from the network: nothing is loaded when the icon is drawn; put it in the SVG');
+  }
+  if (fs.existsSync(path.join(folder, 'icon.png'))) warnings.push('icon.png: left over, icon.svg is the icon; delete icon.png');
+  const tabRules = /\.tab\b/.test(svg);
+  if (tabIcon !== undefined && !tabRules) problem(iconSvg, 'app.json has "tabIcon" but icon.svg has no .tab rules: write its tab bar look');
+  if (tabIcon === undefined && tabRules) warnings.push('icon.svg draws a .tab look but app.json has no "tabIcon": the tab bar shows the default mark');
+} else if (tabIcon !== undefined) {
+  problem(manifest, '"tabIcon" needs an icon.svg to draw the mark from');
 }
 
 const entries = ['index.html', 'App.jsx', 'App.tsx', 'App.js', 'App.ts'].map((name) => path.join(folder, name)).filter((file) => fs.existsSync(file));

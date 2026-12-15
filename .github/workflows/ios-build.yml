@@ -51,8 +51,10 @@ jobs:
           path: |
             vendor/nodejs-mobile/ios
             vendor/nodejs-mobile/rooted
-          key: nodejs-mobile-${{ hashFiles('scripts/fetch-nodejs-mobile.sh') }}
+          key: nodejs-mobile-${{ hashFiles('scripts/fetch-nodejs-mobile.sh', 'scripts/build-nodejs-mobile.sh') }}
 
+      # The published framework. When build-nodejs-mobile.sh changed since, this stops:
+      # Node is not compiled here, the new framework has to be published first.
       - name: Fetch nodejs-mobile
         if: steps.nodejs-mobile.outputs.cache-hit != 'true'
         run: scripts/fetch-nodejs-mobile.sh

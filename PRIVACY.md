@@ -1,6 +1,6 @@
 # 隐私政策 / Privacy Policy
 
-生效日期 / Effective: 2026-12-01
+生效日期 / Effective: 2026-12-15
 
 [中文](#中文) · [English](#english)
 
@@ -8,7 +8,7 @@
 
 Fish Pocket 是独立的开源社区项目，与深度求索（DeepSeek）不存在隶属、合作、授权或背书关系。
 
-**不登录 Fish Pocket 账号时，我们不收集你的数据。** 这时开发者收不到你的对话、文件、账号或使用情况。只有你选择登录 Fish Pocket 账号使用额度，或者在插件市场举报插件时，才会把数据发给开发者运营的服务器，见下方「Fish Pocket 账号与额度」和「插件举报」。App 里没有广告、分析或第三方追踪 SDK，官方客户端的会话日志上传、消息评价、反馈和使用分析在这个版本里都已关闭。
+**不登录 Fish Pocket 账号、也没有自己打开「使用统计」时，我们不收集你的数据。** 这时开发者收不到你的对话、文件、账号或使用情况。只有你选择登录 Fish Pocket 账号使用额度，打开使用统计，或者在插件市场举报插件时，才会把数据发给开发者运营的服务器，见下方「Fish Pocket 账号与额度」「使用统计」和「插件举报」。App 里没有广告、分析或第三方追踪 SDK，官方客户端的会话日志上传、消息评价、反馈和使用分析在这个版本里都已关闭。
 
 ### 保存在你设备上的内容
 
@@ -18,7 +18,7 @@ Fish Pocket 是独立的开源社区项目，与深度求索（DeepSeek）不存
 
 小组件要显示的会话标题、状态和当前工作区名称，由 App 写进设备上 App 与小组件共用的存储空间，同样不会离开设备。设备锁定时标题会被打码，也可以在 设置 → 小组件 里关掉标题。
 
-你授权过的本机数据（日历、提醒事项、通讯录、健康、位置、照片、音乐资料库等）不会被 App 另存一份，每次用到都是现读。例外是你明确交给智能体的文件：从照片里导出的那一张、你在文件选择器里选中的那几个，会拷一份进工作区，留到被删除为止。增、删、改默认直接执行，不会每次问你——想让它每次停下来问，或者干脆设成只读，都在「探索 → 连接器 → 本机能力」（iOS 17 的 iPad 上在侧边栏）中按项设置。App 只在本机留一份使用记录：哪项能力、什么操作、什么时候、调用方自报的名字，最近若干条，可以在同一页里查看和清空。
+你授权过的本机数据（日历、提醒事项、通讯录、健康、位置、照片、音乐资料库等）不会被 App 另存一份，每次用到都是现读。例外是你明确交给智能体的文件：从照片里导出的那一张、你在文件选择器里选中的那几个，会拷一份进工作区，留到被删除为止。增、删、改默认直接执行，不会每次问你——想让它每次停下来问，或者干脆设成只读，都在「探索 → 连接器 → 本机能力」中按项设置。App 只在本机留一份使用记录：哪项能力、什么操作、什么时候、调用方自报的名字，最近若干条，可以在同一页里查看和清空。
 
 ### 会发送到第三方的内容
 
@@ -30,7 +30,7 @@ Fish Pocket 是独立的开源社区项目，与深度求索（DeepSeek）不存
 - **火山引擎（语音）：** 用你自己的火山引擎 API Key 使用按住说话、语音通话或语音消息时，录音和要念出来的文字直接发给火山引擎的豆包语音服务，由火山引擎按其隐私政策处理。
 - **内置浏览器：** 你访问的网站会收到常规的网络请求。
 - **Apple 的系统服务：** 让智能体查天气、查地点或路线时，要查的坐标或地名会发给 Apple 的天气和地图服务，由系统发出。语音转写默认在设备上完成，录音不上传；只有智能体明确改用联网识别时，录音才会发给 Apple。
-- **远程控制（可选）：** 只有你在「探索 → 远程控制」（iOS 17 的 iPad 上在侧边栏）里登录 [Agents Anywhere](https://github.com/anywhere-labs/Agents-Anywhere) 之后才会发生。App 会连接你登录的那台 Agents Anywhere 服务器（它的官方云服务，或你自己部署的服务器），读取并显示你电脑上的智能体会话；你在这些会话里发的消息、附件和对审批、提问的回应，经这台服务器转给你的电脑。本机的会话不会发到那里。这些数据如何处理，由 Agents Anywhere 的隐私政策或你自己的服务器决定。
+- **远程控制（可选）：** 只有你在「探索 → 远程控制」里登录 [Agents Anywhere](https://github.com/anywhere-labs/Agents-Anywhere) 之后才会发生。App 会连接你登录的那台 Agents Anywhere 服务器（它的官方云服务，或你自己部署的服务器），读取并显示你电脑上的智能体会话；你在这些会话里发的消息、附件和对审批、提问的回应，经这台服务器转给你的电脑。本机的会话不会发到那里。这些数据如何处理，由 Agents Anywhere 的隐私政策或你自己的服务器决定。
 - **更新检查：** App 会向 Apple 和 GitHub 查询最新版本，请求里不含你的个人信息。
 
 ### Fish Pocket 账号与额度（可选）
@@ -51,6 +51,20 @@ Fish Pocket 账号是可选功能，登录后可以用 App 内购买的额度调
 
 登录凭证保存在本机的钥匙串里。你可以随时在「设置 → Fish Pocket 账号」退出登录，或注销账号；注销后账号无法恢复，剩余积分作废。
 
+### 使用统计
+
+使用统计默认关闭。只有你在登录页勾选「允许发送使用统计」，或者在「设置 → 使用统计」里打开后，App 才会把使用统计发给开发者运营的服务器，用来了解哪些功能被用到、哪里容易出错，决定先改进什么，也用来排查问题。不勾选照样可以登录和使用 App。随时可以在「设置 → 使用统计」里关掉，关掉后不再发送，还没发出去的也一起丢掉。
+
+- **发送的内容：**
+  - 用了哪些功能、什么时候、用了几次：在会话、Bot 或群聊里发了几条消息，是打字、语音还是通话里说的，附件来自相机还是相册；打开过哪些页面（如设置、连接器、购买页），点了新会话页上的哪张建议；新建、修改、删除 Bot 和群聊，设置定时任务、连接器、聊天软件这类操作的次数；语音通话打了多久、怎么结束的；播放朗读和语音消息、打开 Mini App（自带的示例记名字，你自己做的只记次数）、安装和更新插件（不记插件名）、开关操控手机的次数；从小组件、快捷指令、链接或系统分享打开 App 的次数（不记链接和分享的内容）。
+  - 新用户和购买走到哪一步：打开统计后第一次发消息、第一次收到回复；登录、绑定手机号、注销账号是否成功；购买时选了哪个商品、付款有没有完成、积分有没有到账（不含任何支付信息）。
+  - 智能体做的事：所有会话里（包括定时任务、聊天软件发来的消息、群聊和后台任务）调用了哪些工具和本机能力（只记名字，如「日历」「浏览器」）、出错几次，每一轮对话由什么开始（App、聊天软件、定时任务等）、怎么结束。
+  - 出错和快慢：引擎启动用了多久、有没有启动失败，对话、语音通话失败和连不上服务器时的错误类型或代码。
+  - App 每次启动，和每天一次的几项概况：是否登录 Fish Pocket 账号，默认用 Fish Pocket、DeepSeek 还是其他模型服务，有几个 Bot、群聊、自己做的 Mini App、连着的连接器和开着的定时任务，连着哪些聊天软件（只记平台，如微信），允许智能体用哪些本机能力，语音和朗读用的是哪家，桌宠和后台保活开没开，远程控制连了几台电脑，App 装了几天。
+  - 另附 App 的版本、系统版本、机型、语言，以及 App 第一次打开时随机生成的安装 ID（不是广告标识符，删除 App 后重装就是新的）。统计本身只带这个安装 ID，不附账号标识，也不记 IP 地址；登录 Fish Pocket 账号时，服务器另外记下这个安装 ID 属于哪个账号（每天最多一次），这样统计就能按账号查看，比如排查某个账号遇到的问题、了解付费用户怎么使用 App。
+- **不发送的内容：** 你的对话和发的图片、文件，你写的任何文字（包括 Bot 和群聊的名字、设定），智能体读取的文件和命令输出，以及通讯录、日历这类本机数据。
+- **保存和删除：** 统计保存在中国大陆的服务器上（Fish Pocket Global 的也是），180 天后删除；安装 ID 和账号的对应关系和账号保存在同一处。安装 ID 和账号的对应关系保存到最后一次登录使用后的 180 天；注销账号时立即删除，之后这些统计不再能对应到任何人，到期删除。统计只用于改进 App 和排查问题，不会出售，也不会提供给第三方。
+
 ### 插件举报（可选）
 
 在插件市场举报插件时，你填写的内容（插件的名称、版本和来源，问题类型，描述和附上的日志）以及 App 的版本号会发给开发者运营的 Fish Pocket 服务器，用于人工审核；登录了 Fish Pocket 账号时还会附上账号标识。举报不会转给插件作者。举报编号和处理进度的记录只保存在你的设备上。
@@ -69,7 +83,7 @@ Fish Pocket 账号是可选功能，登录后可以用 App 内购买的额度调
 
 Fish Pocket is an independent open-source community project. It is not affiliated with, authorized by or endorsed by DeepSeek.
 
-**Unless you sign in to a Fish Pocket account, we do not collect your data.** Without one, the developer receives none of your conversations, files, account details or usage information. Only if you choose to sign in to Fish Pocket and use its credits, or report a plugin in the plugin market, does the app send data to servers the developer runs; see "Fish Pocket account and credits" and "Plugin reports" below. The app contains no advertising, analytics or third-party tracking SDKs, and the official client's session log upload, message ratings, feedback and usage analytics are turned off in this build.
+**Unless you sign in to a Fish Pocket account or turn on usage statistics yourself, we do not collect your data.** Without either, the developer receives none of your conversations, files, account details or usage information. Only if you choose to sign in to Fish Pocket and use its credits, turn on usage statistics, or report a plugin in the plugin market, does the app send data to servers the developer runs; see "Fish Pocket account and credits", "Usage statistics" and "Plugin reports" below. The app contains no advertising, analytics or third-party tracking SDKs, and the official client's session log upload, message ratings, feedback and usage analytics are turned off in this build.
 
 ### What stays on your device
 
@@ -79,7 +93,7 @@ With remote control turned on, your Agents Anywhere sign-in is kept in this devi
 
 For the widgets, the app writes session titles, their status and the current workspace name to storage on your device shared by the app and its widgets; this also never leaves the device. Titles are hidden while the device is locked, and you can turn them off in Settings → Widgets.
 
-Device data you have allowed (Calendar, Reminders, Contacts, Health, Location, Photos, your music library and the like) is never copied into the app’s own storage; it is read fresh each time it is used. The exception is a file you hand to the agent yourself: a picture exported from Photos, or files you choose in the file picker, are copied into the workspace and stay there until deleted. Adding, changing and deleting go ahead without asking by default; you can set any capability to ask every time, or to read-only, under Explore › Connectors › Device capabilities (in the sidebar on an iPad before iOS 18). The app keeps one local record of that use — which capability, which operation, when, and the name the caller gave for itself — for the most recent entries only. You can read and clear it on the same screen.
+Device data you have allowed (Calendar, Reminders, Contacts, Health, Location, Photos, your music library and the like) is never copied into the app’s own storage; it is read fresh each time it is used. The exception is a file you hand to the agent yourself: a picture exported from Photos, or files you choose in the file picker, are copied into the workspace and stay there until deleted. Adding, changing and deleting go ahead without asking by default; you can set any capability to ask every time, or to read-only, under Explore › Connectors › Device capabilities. The app keeps one local record of that use — which capability, which operation, when, and the name the caller gave for itself — for the most recent entries only. You can read and clear it on the same screen.
 
 ### What is sent to third parties
 
@@ -91,7 +105,7 @@ These connections happen only when you use the related feature, and the data goe
 - **Volcengine (voice):** When you use hold-to-talk, voice calls or voice messages with your own Volcengine API key, the recording and the text to be spoken go directly to Volcengine's Doubao speech service and are handled under Volcengine's privacy policy.
 - **Built-in browser:** Websites you visit receive ordinary network requests.
 - **Apple system services:** When the agent looks up weather, a place or a route, the coordinates or place name being looked up are sent by iOS to Apple's weather and maps services. Transcription runs on the device by default and the recording is not uploaded; only when the agent explicitly asks for online recognition is the recording sent to Apple.
-- **Remote control (optional):** This happens only after you sign in to [Agents Anywhere](https://github.com/anywhere-labs/Agents-Anywhere) under Explore › Remote control (in the sidebar on an iPad before iOS 18). The app connects to the Agents Anywhere server you signed in to (its cloud service, or a server you host yourself) to read and show the agent sessions on your computers; the messages and attachments you send in those sessions, and your answers to approvals and questions, go through that server to your computer. Sessions on this device are never sent there. How this data is handled is governed by Agents Anywhere's privacy policy, or by you for a server of your own.
+- **Remote control (optional):** This happens only after you sign in to [Agents Anywhere](https://github.com/anywhere-labs/Agents-Anywhere) under Explore › Remote control. The app connects to the Agents Anywhere server you signed in to (its cloud service, or a server you host yourself) to read and show the agent sessions on your computers; the messages and attachments you send in those sessions, and your answers to approvals and questions, go through that server to your computer. Sessions on this device are never sent there. How this data is handled is governed by Agents Anywhere's privacy policy, or by you for a server of your own.
 - **Update check:** The app asks Apple and GitHub for the latest version. These requests contain no personal information.
 
 ### Fish Pocket account and credits (optional)
@@ -111,6 +125,20 @@ To offer this kind of service in mainland China, we have to pass the security as
 If you would rather they were not kept or reviewed, use your own DeepSeek account, an API key or another model provider instead of Fish Pocket credits: your messages then go straight to that provider, not through our servers.
 
 Sign-in tokens are kept in this device's Keychain. You can sign out or delete your account at any time in Settings → Fish Pocket credits; a deleted account cannot be restored and its remaining credits are forfeited.
+
+### Usage statistics
+
+Usage statistics are off by default. Only if you tick "Allow sending usage statistics" on the sign-in page, or turn them on in Settings → Usage Statistics, does the app send them to servers the developer runs, so we can see which features are used and where things go wrong, decide what to improve first, and look into problems. You can sign in and use the app without ticking it. You can turn this off at any time in Settings → Usage Statistics; from then on nothing is sent, and what was not sent yet is discarded.
+
+- **What is sent:**
+  - Which features you used, when, and how many times: how many messages you sent in a session, to a Bot or in a group chat, whether they were typed, dictated or said on a call, and whether attachments came from the camera or your photo library; which pages you opened (such as Settings, Connectors or the purchase page) and which suggestion you tapped on a new conversation; how many times you created, edited or deleted Bots and group chats, or set up automations, connectors and chat apps; how long voice calls lasted and how they ended; how often read-aloud and voice messages were played, Mini Apps were opened (the bundled examples by name, the ones you made only as a count), plugins were installed or updated (not which ones), and phone control was started or stopped; how often the app was opened from a widget, a shortcut, a link or the share sheet (not the link or what was shared).
+  - How far new users and purchases get: the first message sent and the first reply received after you turn on statistics; whether signing in, adding a phone number or deleting the account went through; which product you picked when buying, and whether the payment went through and the credits arrived (no payment details of any kind).
+  - What the agent did: in every session (automations, messages from chat apps, group chats and background work included), which tools and device capabilities it used (by name only, such as "calendar" or "browser") and how many of them failed, what started each turn (the app, a chat app, an automation and so on) and how it ended.
+  - Errors and speed: how long the engine took to start and whether it failed to, and the kind or code of the error when a reply or a voice call fails or the server cannot be reached.
+  - Each time the app starts, and once a day a short overview: whether you are signed in to Fish Pocket; whether your default model service is Fish Pocket, DeepSeek or another one; how many Bots, group chats, Mini Apps of your own, connected connectors and active automations you have; which chat apps are connected (the platform only, such as WeChat); which device capabilities the agent may use; which services voice and read-aloud use; whether the desktop pet and keep-alive are on; how many computers remote control is set up with; and how many days the app has been installed.
+  - Each upload also carries the app version, system version, device model and language, and an install ID the app generates at random when it first opens (not the advertising identifier; reinstalling the app gives a new one). The statistics themselves carry only that install ID: no account identifier is attached, and no IP address is recorded with them. While you are signed in to Fish Pocket, the server separately records which account the install ID belongs to (at most once a day), so the statistics can be looked up by account, for example to look into a problem an account ran into or to understand how paying users use the app.
+- **What is never sent:** your conversations, the pictures and files you send, anything you write (including the names and descriptions of Bots and group chats), the files and command output the agent reads, and on-device data such as contacts or calendars.
+- **Storage and deletion:** statistics are stored on servers in mainland China (those from Fish Pocket Global too) and deleted after 180 days; the record of which account an install ID belongs to is kept where the account is. The record of which account an install ID belongs to is kept until 180 days after the install was last used while signed in; it is deleted at once when you delete your account, after which those statistics can no longer be tied to anyone and are deleted on schedule. The statistics are used only to improve the app and to look into problems, never sold, and never shared with third parties.
 
 ### Plugin reports (optional)
 

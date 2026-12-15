@@ -67,7 +67,7 @@ enum MiniAppExamples {
     }
 
     /// Goes up when an example in the bundle is redone.
-    private static let revision = 4
+    private static let revision = 5
     private static let revisionKey = "dsh.miniApps.examplesRevision"
     /// The examples as earlier versions shipped them (`fingerprint`). A copy still like one of
     /// these is replaced by the bundle's; one the user had changed is theirs and stays. What the
@@ -89,6 +89,9 @@ enum MiniAppExamples {
         "habits": ["f53ade7247051e53e4f58ae8c6c5baed1cfab66d1444b98dbca1300dcad41fad", "1c5d80a09bf8a08c3e496ef9020167b6fe2b560f25687cad7fa0e44aac201b2b"],
         // It only gained its icon, then fishpocket.storage.
         "pomodoro": ["b788c2e2be8b9f37fb46bc8ecfadb80c8f7db44624e00660b6e9883d78cdfc84", "3518ba13ab3c5c3303a50911c4b4b96be445aa99235f90e1469f77f90cd108e1"],
+        // Before it stopped listening for a shake of the phone.
+        "what-to-eat": ["ecefcd9421b5111ab13b0daa07ddfc8851329b4c23dc6733d7b19246c329a773", "513c88fdf792cae37adebc0704e390fa0e4ce1732c5d18621b70ecc05987bff4",
+                        "9476a99cb6d803d79260c0856d03fd3eecc8cb19b50a58d3ce59b79d19b7477b"],
     ]
 
     private static func renew(from source: URL) {

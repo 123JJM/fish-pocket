@@ -219,7 +219,8 @@ final class ModelCatalog {
                     model: m["id"].string ?? "",
                     name: m["name"].string ?? m["id"].string ?? "",
                     reasoningEfforts: m["reasoning"]["efforts"].array.map { ($0["id"].string ?? "", $0["name"].string ?? "") },
-                    defaultEffort: m["reasoning"]["defaultEffort"].string
+                    defaultEffort: m["reasoning"]["defaultEffort"].string,
+                    badge: ModelBadge(m["badge"])
                 )
             })
         })

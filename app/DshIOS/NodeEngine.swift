@@ -95,6 +95,7 @@ final class NodeEngine: ObservableObject {
         started = true
         guard Self.cpuRunsEngine else {
             phase = .unsupported
+            Telemetry.record("engine.unsupported")
             return
         }
         startedAt = Date()
@@ -117,8 +118,11 @@ final class NodeEngine: ObservableObject {
         DeskPetAgent.install()
         // `mini-app`：固定到 Tab 栏的那个 Mini App 由 App 记着（MiniAppPin）。
         MiniAppPinAgent.install()
+        // `office_render` 看 Word、Excel、PPT：用系统自带的文档预览画成 PDF，网页在 Swift 侧。
+        OfficeAgent.install()
         guard EnginePaths.install() else {
             phase = .exited(-1)
+            Telemetry.record("engine.install-failed")
             return
         }
         let urlFile = EnginePaths.real(EnginePaths.shared + "/web-url")
@@ -146,6 +150,7 @@ final class NodeEngine: ObservableObject {
 
         let thread = Thread {
             let code = NodeEngine.runNode(["node", "--expose-internals", EnginePaths.script])
+            Telemetry.record("engine.exited", ["code": .number(Double(code))])
             Task { @MainActor in NodeEngine.shared.phase = .exited(code) }
         }
         thread.name = "node"
@@ -188,6 +193,13 @@ final class NodeEngine: ObservableObject {
                 seen = modified
                 generation += 1
                 LaunchTrace.log("engine up, generation \(generation)")
+                // Usage statistics: how long the launch screen was up, and the restarts after.
+                if case .starting = phase, let startedAt {
+                    let ms = (Date().timeIntervalSince(startedAt) * 10).rounded() * 100
+                    Telemetry.record("engine.ready", ["ms": .number(ms), "relaunch": .bool(generation > 1)])
+                } else {
+                    Telemetry.record("engine.restart")
+                }
                 phase = .running(url, generation: generation)
                 runningSince = Date()
                 stalled = false
@@ -195,7 +207,10 @@ final class NodeEngine: ObservableObject {
             // `main.mjs` has stopped restarting: no point waiting out the rest of the 20 s.
             if case .starting = phase, let startedAt,
                Date().timeIntervalSince(startedAt) > Self.stallAfter || recovery?.state == .failed {
-                if !stalled { stalled = true }
+                if !stalled {
+                    stalled = true
+                    Telemetry.record("engine.stalled", ["failed": .bool(recovery?.state == .failed)])
+                }
             }
             // The launch screen is up until the URL comes: look often then. Once running,
             // this only notices an engine restart, which can wait half a second.

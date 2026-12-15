@@ -24,7 +24,9 @@ struct BotDetailView: View {
         _schedules = State(initialValue: BotSchedules(target: .bot(botId)))
     }
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("bot-profile") }
+
+    @ViewBuilder private var statsBody: some View {
         let team = app.botTeam
         NavigationStack(path: $path) {
             Group {

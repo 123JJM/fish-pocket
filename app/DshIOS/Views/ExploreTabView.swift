@@ -4,15 +4,16 @@ import WatchConnectivity
 /// The 探索 tab: 模型设置 first (设置 is the button at the top right), then Mini Apps, then what the agent can be given beyond a
 /// conversation of its own — plugins, connectors (with this device's capabilities), phone control,
 /// the computers of remote control — then Apple Watch, Shortcuts, the web version, sharing the
-/// app and (in Chinese, when the service turns it on) the shop, and last the rating, website, feedback and community links. On an iPad before iOS 18
-/// these are rows of the sidebar, Apple Watch, sharing and those links stay in 设置, and Mini
-/// Apps, 模型设置 and 设置 are sheets.
+/// app and (in Chinese, when the service turns it on) the shop, and last the rating, website, feedback and community links.
 struct ExploreTabView: View {
     enum Route: Hashable { case modelSettings, deskPet, miniApps, plugins, connectors, phoneControl, remote, watch, shortcuts, share, settings }
 
     @Environment(AppModel.self) private var app
     @Environment(\.scenePhase) private var scenePhase
     @Binding var path: [Route]
+    /// Set from outside (the drawer's 设置) to have 设置 pushed here, as the gear pushes it: the look
+    /// first, the page after (`open`). Put back to false once taken.
+    @Binding var settingsRequest: Bool
     var onReviseDeskPet: ((StoredDeskPet.CreationOrigin) -> Void)?
     @State private var phoneControl = PhoneControlService()
     @State private var watch = WatchPairing.current
@@ -41,15 +42,17 @@ struct ExploreTabView: View {
                 }
                 Section {
                     row(.miniApps, Text(MiniAppsPage.tabTitle), .miniApps, "与 AI 共创",
-                        status: miniApps.apps.isEmpty ? nil : String(localized: "\(miniApps.apps.count) 个 Mini App"))
+                        status: miniApps.mine.isEmpty ? nil : String(localized: "\(miniApps.mine.count) 个 Mini App"))
                 } header: {
                     Text("创作")
                 }
                 Section {
                     row(.plugins, Text("插件"), .plugins, "安装和管理插件")
                     row(.connectors, Text("连接器"), .connectors, "GitHub、Notion 等服务和本机能力", status: connectorStatus)
-                    row(.phoneControl, Text("操控手机"), .phoneControl, "让智能体点按其他 App", status: phoneControl.state == .running ? String(localized: "运行中") : nil,
-                        live: phoneControl.state == .running)
+                    if app.fishPocket.phoneControlEntry {
+                        row(.phoneControl, Text("操控手机"), .phoneControl, "让智能体点按其他 App", status: phoneControl.state == .running ? String(localized: "运行中") : nil,
+                            live: phoneControl.state == .running)
+                    }
                     row(.remote, Text("远程控制"), .remote, "在手机上管电脑里的智能体", status: remoteStatus,
                         warns: app.remote.expired)
                 } header: {
@@ -111,6 +114,7 @@ struct ExploreTabView: View {
                         .accessibilityLabel("设置")
                 }
             }
+            .modifier(TabDrawerButton())
             .navigationDestination(for: Route.self) { route in
                 switch route {
                 case .modelSettings: ModelSettingsPage()
@@ -124,7 +128,7 @@ struct ExploreTabView: View {
                 case .watch: WatchSetupPage()
                 case .shortcuts: ShortcutsGuidePage()
                 case .share: ShareAppPage()
-                case .settings: SettingsView(pushed: true)
+                case .settings: SettingsView()
                 }
             }
             // The rows say whether iCTRL runs and whether the watch has the app; both change while
@@ -133,7 +137,7 @@ struct ExploreTabView: View {
             .task { await app.fishPocket.loadAppOptions() }
             // The connector list, read ahead so 连接器 opens on the current one.
             .task { await ConnectorCatalog.shared.refresh() }
-            .onAppear { watch = WatchPairing.current; miniApps.refresh() }
+            .onAppear { watch = WatchPairing.current; miniApps.loadIfNeeded() }
             .onChange(of: scenePhase) { _, phase in
                 guard phase == .active else { return }
                 watch = WatchPairing.current
@@ -144,6 +148,13 @@ struct ExploreTabView: View {
         }
         .environment(\.systemLists, settingsLook)
         .onChange(of: path.isEmpty) { _, root in if root { settingsLook = false } }
+        // Also as the tab first shows, asked for before it was made. A moment later: the stack was
+        // just sent back to this page, and the look comes off as it gets there.
+        .onChange(of: settingsRequest, initial: true) { _, asked in
+            guard asked else { return }
+            settingsRequest = false
+            DispatchQueue.main.async { open(.settings) }
+        }
         .inkTint()
     }
 

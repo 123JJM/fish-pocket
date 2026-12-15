@@ -1,7 +1,7 @@
 // `mini-app`: everything the agent does to one of the Mini Apps beyond writing its files.
 // `check` runs the mini-apps skill's checker (skills/mini-apps/scripts/check.mjs) in a Node child,
 // anywhere. `pinned`, `pin` and `unpin` put one on the app's tab bar, where it opens with a tap (one
-// at most; on an iPad before iOS 18 a row of the sidebar): the pin is the app's
+// at most): the pin is the app's
 // (native/ios-native/caps_miniapp.m, app/DshIOS/MiniApps/MiniAppPinAgent.swift). The skill says when.
 import { fileURLToPath } from 'node:url';
 import { capabilities, invoke } from '../plugins/ios-native/binding.mjs';
@@ -21,21 +21,28 @@ export function miniAppAvailable() {
   return Boolean(capabilities()?.miniapp);
 }
 
-const where = (place) => (place === 'sidebar' ? "the sidebar (this iPad's place for it)" : 'the tab bar');
 const named = (app) => `${app.id} ("${app.name}")`;
 
 /**
  * @param argv - the command's arguments.
  * @param host - `call(op, args)` reaches the app (injectable for tests).
  */
+// What the tab shows, when it is not the app's own mark.
+const TAB_MARK = {
+  default: ' Its tab shows the default Mini App mark: it has no tab icon of its own ("tabIcon" in app.json, see the mini-apps skill).',
+  review: ' Its tab shows the default mark until Fish Pocket\'s content review passes the icon.',
+  'sign-in': ' Its own icon shows once the user signs in to Fish Pocket and the icon passes content review; until then the app shows its emoji, and its tab the default mark.',
+  refused: ' Its icon did not pass Fish Pocket\'s content review: the app shows its emoji, and its tab the default mark.',
+};
+
 export async function runMiniApp(argv, { call = (op, args) => invoke('miniapp', op, args) } = {}) {
   const [command, ...rest] = argv;
   if (!command || command === '--help' || command === 'help' || rest.includes('--help')) return USAGE;
   switch (command) {
     case 'pinned': {
       if (rest.length) throw new Error('pinned takes no arguments');
-      const { pinned, place } = await call('pinned', {});
-      return pinned ? `${named(pinned)} is pinned to ${where(place)}.` : `No Mini App is pinned to ${where(place)}.`;
+      const { pinned } = await call('pinned', {});
+      return pinned ? `${named(pinned)} is pinned to the tab bar.` : `No Mini App is pinned to the tab bar.`;
     }
     case 'pin': {
       const replace = rest.includes('--replace');
@@ -44,14 +51,14 @@ export async function runMiniApp(argv, { call = (op, args) => invoke('miniapp', 
         throw new Error('pin needs one Mini App id, its folder name in ~/apps\n' + USAGE);
       }
       const done = await call('pin', { id: ids[0], replace });
-      if (done.already) return `${named(done.app)} was pinned to ${where(done.place)} already.`;
+      if (done.already) return `${named(done.app)} was pinned to the tab bar already.`;
       const instead = done.replaced ? `, in place of ${named(done.replaced)}` : '';
-      return `Pinned ${named(done.app)} to ${where(done.place)}${instead}. The user opens it from there with one tap.`;
+      return `Pinned ${named(done.app)} to the tab bar${instead}. The user opens it from there with one tap.${TAB_MARK[done.tab] ?? ''}`;
     }
     case 'unpin': {
       if (rest.length) throw new Error('unpin takes no arguments');
       const done = await call('unpin', {});
-      return done.unpinned ? `Took ${named(done.unpinned)} off ${where(done.place)}.` : 'No Mini App was pinned.';
+      return done.unpinned ? `Took ${named(done.unpinned)} off the tab bar.` : 'No Mini App was pinned.';
     }
     default:
       throw new Error(`unknown command ${command}\n` + USAGE);

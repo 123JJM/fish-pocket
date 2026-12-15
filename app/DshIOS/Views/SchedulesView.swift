@@ -88,7 +88,9 @@ struct SchedulesView: View {
             .sorted { (ScheduleFormat.date($0["scheduledAt"].string) ?? .distantFuture) < (ScheduleFormat.date($1["scheduledAt"].string) ?? .distantFuture) }
     }
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("schedules") }
+
+    @ViewBuilder private var statsBody: some View {
         List {
             Section {
                 if catalog.status == .error && !catalog.records.isEmpty {
@@ -132,7 +134,7 @@ struct SchedulesView: View {
         }
         .overlay { overlay }
         .groupedList()
-        .searchable(text: $query, prompt: "搜索自动化任务")
+        .searchableDrawn(text: $query, prompt: "搜索自动化任务")
         .navigationTitle(String(localized: "schedules.title", defaultValue: "自动化任务", comment: "The list page; the same words on a timeline card name one task"))
         .navigationBarTitleDisplayMode(.inline)
         .toolbar {
@@ -776,7 +778,9 @@ struct WebFallbackView: View {
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var addingToHome = false
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("web-ui") }
+
+    @ViewBuilder private var statsBody: some View {
         NavigationStack {
             EngineWebView(url: app.client.launchURL)
                 .modifier(FloatingBar(titled: Edition.isMainland))

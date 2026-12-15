@@ -26,7 +26,7 @@ settings:
     # One version everywhere: the app, its extension, the App Store and the `v<version>` release tag.
     # Changing it sends the TestFlight public beta back through review: a beta build bumps the build number.
     # App Store and GitHub releases do bump it, or the update check never sees them.
-    MARKETING_VERSION: "1.2.5"
+    MARKETING_VERSION: "1.2.6"
     CURRENT_PROJECT_VERSION: "12"
     # UI strings: SwiftUI literals and String(localized:) go to the String Catalog at build time.
     SWIFT_EMIT_LOC_STRINGS: YES
@@ -230,6 +230,16 @@ targetTemplates:
           # Unsigned builds (CI) still need a valid identity for codesign: ad hoc.
           export EXPANDED_CODE_SIGN_IDENTITY="${EXPANDED_CODE_SIGN_IDENTITY:--}"
           install_python ../vendor/python/rooted/Python.xcframework
+          # The Python packages the app bundles (python/site-packages, scripts/fetch-python-packages.sh),
+          # their extension modules turned into frameworks the same way.
+          if [ "$EFFECTIVE_PLATFORM_NAME" = "-iphonesimulator" ]; then sdk=iphonesimulator; else sdk=iphoneos; fi
+          packages="$PROJECT_DIR/../vendor/python-packages/$sdk/site-packages"
+          if [ ! -d "$packages" ]; then
+            echo "error: $packages is missing: run scripts/fetch-python-packages.sh"
+            exit 1
+          fi
+          rsync -a --delete "$packages/" "$CODESIGNING_FOLDER_PATH/python/site-packages/"
+          process_dylibs ../vendor/python/rooted/Python.xcframework python/site-packages
     info:
       path: DshIOS/Info.plist
       properties:
@@ -321,6 +331,13 @@ targetTemplates:
             UTTypeConformsTo: [public.json, public.data]
             UTTypeTagSpecification:
               public.filename-extension: [fishpocket]
+          # A Mini App exported to a file (MiniAppArchive.swift); the international edition imports
+          # one from the Mini Apps page or the share sheet.
+          - UTTypeIdentifier: com.wsw.fishpocket.miniapp
+            UTTypeDescription: Fish Pocket Mini App
+            UTTypeConformsTo: [public.json, public.data]
+            UTTypeTagSpecification:
+              public.filename-extension: [fishapp]
         UTImportedTypeDeclarations:
           - UTTypeIdentifier: cc.kurocat.kurocat
             UTTypeDescription: KuroCat Skin
@@ -350,6 +367,9 @@ targetTemplates:
         FishPocketAPIURL: $(FISH_POCKET_API_URL)
         # Who made the pictures the app draws, in their metadata (Views/AIMark.swift); empty names the app.
         FishPocketContentProducer: $(FISH_POCKET_CONTENT_PRODUCER)
+        # Usage statistics (Core/Telemetry.swift): where they go and this app's website there; either empty sends none.
+        FishPocketStatsURL: $(FISH_POCKET_STATS_URL)
+        FishPocketStatsWebsite: $(FISH_POCKET_STATS_WEBSITE)
         # Shared/WidgetSnapshot.swift reads the group from here.
         DshAppGroup: $(DSH_APP_GROUP)
         DshURLScheme: $(DSH_URL_SCHEME)
@@ -379,6 +399,10 @@ targetTemplates:
         # 本机能力「天气」和 Mini App 的 weather.*。没有它 WeatherKit 每次都拒绝
         # （App ID 上也要开 WeatherKit，Capabilities 和 App Services 两处）。
         com.apple.developer.weatherkit: true
+        # App Attest (Core/DeviceProof.swift): the Fish Pocket service counts text codes per device.
+        # Production in every build, debug ones too, so they prove themselves to the live service;
+        # the App ID needs App Attest on.
+        com.apple.developer.devicecheck.appattest-environment: production
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(DSH_BUNDLE_ID)
@@ -392,6 +416,11 @@ targetTemplates:
         # The service's code for the pictures' metadata (Views/AIMark.swift). Empty in source builds;
         # the release build sets it, as it does the API origin.
         FISH_POCKET_CONTENT_PRODUCER: ""
+        # The service's usage statistics (Core/Telemetry.swift): their https address, and this app's
+        # website there (a UUID; each edition has its own). Empty in source builds, which send no
+        # statistics; the release build sets them, like FISH_POCKET_API_URL.
+        FISH_POCKET_STATS_URL: ""
+        FISH_POCKET_STATS_WEBSITE: ""
         # Design tokens (docs/design/README.md §3) live in Assets.xcassets; the accent is the ink colour.
         ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME: AccentColor
         # The icons people can switch to in Settings (DshIOS/Views/AppIconPage.swift); drawn by docs/design/brand (make-icons.py and the make-*-icons.swift scripts).
@@ -474,6 +503,8 @@ targetTemplates:
               NSExtensionActivationSupportsAttachmentsWithMaxCount: 20
         DshAppGroup: $(DSH_APP_GROUP)
         DshURLScheme: $(DSH_URL_SCHEME)
+        # Which edition: only the international one takes a Mini App file to import (ShareModel).
+        DshEdition: $(DSH_EDITION)
     entitlements:
       path: ShareExtension/DshShare.entitlements
       properties:

@@ -138,6 +138,77 @@
     return args;
   }
 
+  // Bytes as base64 and back, for `net.fetch`: a body crosses to the app as text.
+  function base64OfBytes(buffer) {
+    var bytes = new Uint8Array(buffer);
+    var text = '';
+    for (var i = 0; i < bytes.length; i += 0x8000) text += String.fromCharCode.apply(null, bytes.subarray(i, i + 0x8000));
+    return btoa(text);
+  }
+  function bytesOf(base64) {
+    var text = atob(base64 || '');
+    var bytes = new Uint8Array(text.length);
+    for (var i = 0; i < text.length; i++) bytes[i] = text.charCodeAt(i);
+    return bytes;
+  }
+  function abortError(signal) {
+    if (signal && signal.reason !== undefined) return signal.reason;
+    return typeof DOMException === 'function' ? new DOMException('The request was aborted.', 'AbortError') : FishPocketError('aborted', 'The request was aborted.');
+  }
+
+  // `net.fetch` (SDK 1.2): what `fetch` takes, sent by Fish Pocket, so no cross-origin rules apply.
+  // The request goes out as given; the answer is a standard Response.
+  function netFetch(input, init) {
+    init = init || {};
+    var request = typeof Request === 'function' && input instanceof Request ? input : null;
+    var address;
+    try {
+      address = new URL(request ? request.url : String(input)).href;
+    } catch (e) {
+      throw FishPocketError('invalid-argument', 'fetch takes a full http or https address, not ' + String(input));
+    }
+    var method = String(init.method || (request && request.method) || 'GET').toUpperCase();
+    var headers = new Headers(init.headers || (request && request.headers) || undefined);
+    var signal = init.signal || (request && request.signal) || null;
+    if (signal && signal.aborted) return Promise.reject(abortError(signal));
+    var source = init.body !== undefined ? init.body : request && method !== 'GET' && method !== 'HEAD' ? request : null;
+    if (source != null && (method === 'GET' || method === 'HEAD')) throw new TypeError(method + ' requests cannot have a body');
+    // A Response reads every kind of body fetch takes (text, Blob, FormData, URLSearchParams,
+    // ArrayBuffer, typed arrays, a stream) and names its type, as fetch would send it.
+    var body = source == null ? null : source === request ? request.clone() : new Response(source);
+    if (body) {
+      var type = body.headers.get('content-type');
+      if (type && !headers.has('content-type')) headers.set('content-type', type);
+    }
+    var read = body ? body.arrayBuffer().then(base64OfBytes) : Promise.resolve(null);
+    var sent = read.then(function (encoded) {
+      var fields = {};
+      headers.forEach(function (value, name) { fields[name] = value; });
+      var args = { url: address, method: method, headers: fields };
+      if (encoded !== null) args.body = encoded;
+      return call('net.fetch', args);
+    }).then(function (reply) {
+      var empty = method === 'HEAD' || [101, 103, 204, 205, 304].indexOf(reply.status) >= 0;
+      var response = new Response(empty ? null : bytesOf(reply.body), { status: reply.status, statusText: reply.statusText || '', headers: reply.headers || {} });
+      Object.defineProperty(response, 'url', { value: reply.url, enumerable: true });
+      Object.defineProperty(response, 'redirected', { value: !!reply.redirected, enumerable: true });
+      return response;
+    });
+    if (!signal) return sent;
+    // Aborting rejects at once; the request itself may still reach the server.
+    return new Promise(function (resolve, reject) {
+      function aborted() { reject(abortError(signal)); }
+      signal.addEventListener('abort', aborted, { once: true });
+      sent.then(function (response) {
+        signal.removeEventListener('abort', aborted);
+        resolve(response);
+      }, function (error) {
+        signal.removeEventListener('abort', aborted);
+        reject(error);
+      });
+    });
+  }
+
   var requests = 0;
   function requestId() { return Date.now().toString(36) + '-' + (++requests).toString(36) + '-' + Math.random().toString(36).slice(2, 8); }
 
@@ -367,6 +438,12 @@
       stop: function () { return call('background.stop', {}); },
       status: function () { return call('background.status', {}); },
     },
+    // Requests sent by Fish Pocket instead of the page (SDK 1.2), so an API that does not allow
+    // cross-origin requests still answers. No permission.
+    net: {
+      // What `fetch` takes and gives: `fishpocket.net.fetch(url, {method, headers, body})` → Response.
+      fetch: rejecting(netFetch),
+    },
   };
 
   // `{latitude, longitude}`, as location.getCurrent gives it.
@@ -378,18 +455,20 @@
   }
 
   // The web's own way to ask for the position goes through the same card as location.getCurrent.
+  // Marked as the web's (`web`), so an app imported from a file, restricted to what a page in
+  // Safari has, still gets it.
   if (boot.geolocation && navigator.geolocation) {
     var watches = 0;
     var geolocation = {
       getCurrentPosition: function (success, failure, options) {
-        fishpocket.location.getCurrent({ accuracy: options && options.enableHighAccuracy ? 'precise' : 'approximate' }).then(function (p) {
+        call('location.getCurrent', { accuracy: options && options.enableHighAccuracy ? 'precise' : 'approximate', web: true }).then(function (p) {
           success({
             coords: { latitude: p.latitude, longitude: p.longitude, accuracy: p.accuracy, altitude: p.altitude == null ? null : p.altitude, altitudeAccuracy: null, heading: null, speed: null },
             timestamp: p.timestamp,
           });
         }, function (error) {
           if (typeof failure !== 'function') return;
-          var denied = error && (error.code === 'denied' || error.code === 'not-declared' || error.code === 'unavailable');
+          var denied = error && (error.code === 'denied' || error.code === 'not-declared' || error.code === 'unavailable' || error.code === 'restricted');
           failure({ code: denied ? 1 : 2, message: String((error && error.message) || error), PERMISSION_DENIED: 1, POSITION_UNAVAILABLE: 2, TIMEOUT: 3 });
         });
       },
@@ -415,5 +494,6 @@
   Object.freeze(fishpocket.music);
   Object.freeze(fishpocket.weather);
   Object.freeze(fishpocket.background);
+  Object.freeze(fishpocket.net);
   Object.defineProperty(window, 'fishpocket', { value: Object.freeze(fishpocket), enumerable: true });
 })();

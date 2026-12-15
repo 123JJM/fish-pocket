@@ -51,7 +51,7 @@ struct CustomVoiceSection: View {
             if !ownKey {
                 Text("自定义音色要用自己的火山引擎 API Key：Fish Pocket 账号转给火山引擎时用的是服务自己的账号，用不了你复刻的声音。把接入方式换成自己的 API Key 后才能添加和使用。")
             } else if !speech.configured {
-                Text("先在「探索 → 模型设置 → 语音通话」（iOS 17 的 iPad 上在侧边栏）里填好火山引擎的 API Key，才能添加。")
+                Text("先在「探索 → 模型设置 → 语音通话」里填好火山引擎的 API Key，才能添加。")
             } else {
                 Text("在火山引擎「声音复刻」里复刻的声音，或语音合成 2.0 里上面没列出的音色，都可以填音色 ID 加进来。只保存在这台设备上，左滑可以改名、删除。")
             }

@@ -102,9 +102,11 @@ struct RoomAvatar: View {
                 Image(systemName: "person.2.fill").font(.system(size: size * 0.4)).foregroundStyle(Palette.secondary)
                     .frame(width: size, height: size).background(Palette.control, in: Circle())
             } else {
+                // One left (the other Bot deleted): in the middle, not in the corner of a pair.
+                let alone = members.count == 1
                 ForEach(Array(members.enumerated()), id: \.offset) { index, bot in
                     BotAvatar(bot: bot, size: size * 0.68, outline: Palette.background)
-                        .offset(x: index == 0 ? 0 : size * 0.32, y: index == 0 ? 0 : size * 0.32)
+                        .offset(x: alone ? size * 0.16 : index == 0 ? 0 : size * 0.32, y: alone ? size * 0.16 : index == 0 ? 0 : size * 0.32)
                 }
             }
         }
@@ -114,103 +116,6 @@ struct RoomAvatar: View {
 }
 
 // MARK: - Drawer entry
-
-/// The Bot entry, first of the drawer's rows: a row like 插件 and the others under it, the
-/// main Bot's face where they have an icon, and on the right the one thing that matters most
-/// right now — what waits on the user, then who is working, then news.
-struct BotDrawerEntry: View {
-    @Environment(AppModel.self) private var app
-
-    var body: some View {
-        let team = app.botTeam
-        Button {
-            Haptics.tap()
-            team.openRequest = BotOpenRequest(route: nil)
-        } label: {
-            HStack(spacing: 12) {
-                faces
-                Text("Bot").font(.subheadline).foregroundStyle(Palette.ink).layoutPriority(1)
-                Spacer(minLength: 8)
-                status
-            }
-            .padding(.horizontal, 12)
-            .padding(.vertical, 6)
-            .frame(minHeight: 46)
-            .contentShape(Rectangle())
-        }
-        .buttonStyle(.plain)
-        .padding(.bottom, 2)
-        .accessibilityElement(children: .combine)
-        .accessibilityHint("打开 Bot 列表")
-    }
-
-    /// The main Bot in front, up to two more tucked behind it, where the rows under it have
-    /// their icon; wider than that icon, so the title sits further in than theirs. Behind it
-    /// go the Bots the status on the right is about: those waiting on the user, then those
-    /// working, then the rest in the team's order.
-    private var faces: some View {
-        let team = app.botTeam
-        let main = team.mainBot
-        let rest = team.bots.filter { $0.id != main?.id }
-        let waiting = rest.filter { team.pendingCount(of: $0) > 0 }
-        let working = rest.filter { team.pendingCount(of: $0) == 0 && team.isWorking($0.id) }
-        let others = (waiting + working + rest.filter { team.pendingCount(of: $0) == 0 && !team.isWorking($0.id) }).prefix(2)
-        let shown = ([main].compactMap { $0 } + others)
-        return HStack(spacing: -20) {
-            if shown.isEmpty {
-                Image("LaunchMark").resizable().scaledToFill().frame(width: 56, height: 56).clipShape(Circle())
-            }
-            ForEach(Array(shown.enumerated()), id: \.element.id) { index, bot in
-                BotAvatar(bot: bot, size: 56, live: true, outline: Palette.background)
-                    .zIndex(Double(shown.count - index))
-            }
-        }
-    }
-
-    @ViewBuilder
-    private var status: some View {
-        let team = app.botTeam
-        let waiting = team.bots.filter { team.pendingCount(of: $0) > 0 }
-        // As the Bot tab's badge: a group that stopped for the user counts too.
-        let pending = waiting.reduce(0) { $0 + team.pendingCount(of: $1) } + team.rooms.filter(team.roomPaused).count
-        let working = team.bots.filter { team.isWorking($0.id) }
-        if team.status != .ready {
-            Text(team.status == .unknown ? String(localized: "正在准备…") : String(localized: "暂时用不了")).font(.footnote).foregroundStyle(Palette.secondary)
-        } else if pending > 0 {
-            Text(pending == 1 ? waiting.first.map(waitingLine) ?? String(localized: "群聊先停下了") : String(localized: "\(pending) 件事等你处理"))
-                .font(.footnote).foregroundStyle(Palette.waiting).lineLimit(1)
-        } else if let first = working.first {
-            HStack(spacing: 5) {
-                StatusDot(state: .running, size: 6)
-                Text(working.count == 1 ? String(localized: "\(first.name)在干活") : String(localized: "\(working.count) 个 Bot 在干活"))
-                    .font(.footnote).foregroundStyle(Palette.running).lineLimit(1)
-            }
-        } else if unread {
-            HStack(spacing: 6) {
-                Circle().fill(Palette.ink).frame(width: 7, height: 7)
-                Text("有新消息").font(.footnote).foregroundStyle(Palette.ink)
-            }
-        } else {
-            Text("\(team.bots.count) 个 Bot · \(team.rooms.count) 个群聊").font(.footnote).foregroundStyle(Palette.secondary)
-        }
-    }
-
-    private func waitingLine(_ bot: BotInfo) -> String {
-        switch app.botTeam.rowLine(for: bot) {
-        case .needsModel: String(localized: "\(bot.name)等你选模型")
-        case .question: String(localized: "\(bot.name)等你回答")
-        case .waiting(let text): "\(bot.name)：\(text)"
-        default: String(localized: "\(bot.name)等你处理")
-        }
-    }
-
-    /// A Bot's chat or a group finished a turn the user has not seen.
-    private var unread: Bool {
-        let team = app.botTeam
-        return team.bots.contains { app.completionUnread.contains($0.sessionId) }
-            || team.rooms.contains { app.completionUnread.contains($0.sessionId) }
-    }
-}
 
 /// Ask the root view to show the Bot pages (nil: the list).
 struct BotOpenRequest: Equatable {
@@ -236,16 +141,19 @@ struct BotRowText: View {
     let line: BotRowLine
     var tag: String?
     var compact = false
+    @Environment(\.dynamicTypeSize) private var typeSize
 
     var body: some View {
         VStack(alignment: .leading, spacing: 2) {
-            HStack(spacing: 6) {
-                Text(title).font(compact ? .subheadline.weight(.semibold) : .body.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
-                if let tag {
-                    Text(tag).font(.caption2).foregroundStyle(Palette.secondary)
-                        .padding(.horizontal, 6).padding(.vertical, 1)
-                        .background(Palette.control, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+            if typeSize.isAccessibilitySize, tag != nil {
+                // At the largest text sizes a name and its tag don't fit side by side in a narrow
+                // column (the iPad list): the tag squeezed the name down to "…". It goes under it.
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 6) { name; tagLabel }
+                    VStack(alignment: .leading, spacing: 2) { name; tagLabel }
                 }
+            } else {
+                HStack(spacing: 6) { name; tagLabel }
             }
             switch line {
             case .none: EmptyView()
@@ -257,6 +165,19 @@ struct BotRowText: View {
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
+    }
+
+    private var name: some View {
+        Text(title).font(compact ? .subheadline.weight(.semibold) : .body.weight(.semibold)).foregroundStyle(Palette.ink).lineLimit(1)
+    }
+
+    @ViewBuilder private var tagLabel: some View {
+        if let tag {
+            Text(tag).font(.caption2).foregroundStyle(Palette.secondary).lineLimit(1)
+                .padding(.horizontal, 6).padding(.vertical, 1)
+                .background(Palette.control, in: RoundedRectangle(cornerRadius: 5, style: .continuous))
+                .fixedSize()
+        }
     }
 }
 
@@ -285,6 +206,7 @@ extension BotModel {
 /// The Bot page: the team's Bots and group chats, or the way to switch the feature on.
 struct BotHomeView: View {
     @Environment(AppModel.self) private var app
+    @Environment(\.dynamicTypeSize) private var typeSize
     let openDrawer: (() -> Void)?
     /// The chat beside the list, where they are side by side; nil where a row pushes its chat.
     var selection: Binding<BotRoute?>?
@@ -553,9 +475,12 @@ struct BotHomeView: View {
         let team = app.botTeam
         return HStack(spacing: 12) {
             BotAvatar(bot: bot, size: 44, live: true)
-            BotRowText(title: bot.name, line: team.rowLine(for: bot), tag: team.isMain(bot) ? String(localized: "主 Bot") : nil)
+            VStack(alignment: .leading, spacing: 4) {
+                BotRowText(title: bot.name, line: team.rowLine(for: bot), tag: team.isMain(bot) ? String(localized: "主 Bot") : nil)
+                if stacked { trailing(.bot(bot)) }
+            }
             if bot.pinned { Image(systemName: "pin.fill").font(.caption2).foregroundStyle(Palette.faint) }
-            trailing(.bot(bot))
+            if !stacked { trailing(.bot(bot)) }
         }
         .padding(.vertical, 4)
         .opacity(bot.hidden ? 0.5 : 1)
@@ -565,9 +490,12 @@ struct BotHomeView: View {
     private func roomRow(_ room: RoomInfo) -> some View {
         HStack(spacing: 12) {
             RoomAvatar(room: room, size: 44)
-            BotRowText(title: app.botTeam.name(of: room), line: app.botTeam.roomPaused(room) ? .waiting(String(localized: "群聊先停下了")) : room.preview.map { .text($0) } ?? .none)
+            VStack(alignment: .leading, spacing: 4) {
+                BotRowText(title: app.botTeam.name(of: room), line: app.botTeam.roomPaused(room) ? .waiting(String(localized: "群聊先停下了")) : room.preview.map { .text($0) } ?? .none)
+                if stacked { trailing(.room(room)) }
+            }
             if room.pinned { Image(systemName: "pin.fill").font(.caption2).foregroundStyle(Palette.faint) }
-            trailing(.room(room))
+            if !stacked { trailing(.room(room)) }
         }
         .padding(.vertical, 4)
         .opacity(room.hidden ? 0.5 : 1)
@@ -642,8 +570,13 @@ struct BotHomeView: View {
         .tint(Palette.secondary)
     }
 
+    /// At the largest text sizes the time and the unread dot go under the name, as Mail has them:
+    /// beside it they took most of a phone's row, and the name was left a letter and "…".
+    private var stacked: Bool { typeSize.isAccessibilitySize }
+
     private func trailing(_ entry: BotListEntry) -> some View {
-        VStack(alignment: .trailing, spacing: 6) {
+        let layout = stacked ? AnyLayout(HStackLayout(spacing: 6)) : AnyLayout(VStackLayout(alignment: .trailing, spacing: 6))
+        return layout {
             if let date = app.botTeam.activeAt(entry) {
                 // As the 会话 list says it. The system's relative format counts seconds, which stand still
                 // until the row is drawn again, and a reply stamped just ahead of this clock read "in 0 seconds".
@@ -821,7 +754,9 @@ struct BotCreateSheet: View {
     /// The model picked was put back after 取消 on the line notice; that change asks nothing.
     @State private var reverting = false
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("new-bot") }
+
+    @ViewBuilder private var statsBody: some View {
         let team = app.botTeam
         let fallback = team.prefs["defaultBotModel"].string ?? team.team["defaultModel"].string
         NavigationStack {
@@ -991,7 +926,9 @@ struct RoomCreateSheet: View {
     /// The texts the service said cannot be used (`NameCheck`).
     @State private var refused: Set<NameCheck.Kind> = []
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("new-group") }
+
+    @ViewBuilder private var statsBody: some View {
         let team = app.botTeam
         NavigationStack {
             ScrollViewReader { scroller in

@@ -55,6 +55,40 @@ test('syntax errors, missing files, packages and a bad manifest are reported', (
   assert.match(broken.out, /App\.jsx: .*JSX/);
 });
 
+test('icon.svg is checked as the app draws it', () => {
+  const entry = { 'app.json': manifest, 'App.jsx': 'export default function App() { return <p>x</p>; }\n' };
+  const good = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"><style>.tab .bg{display:none}</style><rect class="bg" width="24" height="24"/></svg>';
+  assert.equal(check(app({ ...entry, 'icon.svg': good })).code, 0);
+
+  const { code, out } = check(app({
+    ...entry,
+    'icon.svg': '<svg viewBox="0 0 32 24" onload="x()"><script>x()</script><image href="https://example.com/a.png"/></svg>',
+    'icon.png': 'x',
+  }));
+  assert.equal(code, 1);
+  assert.match(out, /icon\.svg: its viewBox is 32×24: make it square/);
+  assert.match(out, /icon\.svg: has a script/);
+  assert.match(out, /icon\.svg: loads something from the network/);
+  assert.match(out, /warning: icon\.png: left over/);
+  assert.match(check(app({ ...entry, 'icon.svg': '<svg><rect/></svg>' })).out, /needs a square viewBox/);
+  assert.match(check(app({ ...entry, 'icon.svg': 'PNG' })).out, /not an SVG/);
+});
+
+test('"tabIcon" says the tab bar mark is there, and how its chosen look shows', () => {
+  const jsx = { 'App.jsx': 'export default function App() { return <p>x</p>; }\n' };
+  const withTab = (tabIcon, svg) => app({ ...jsx, 'app.json': JSON.stringify({ name: '示例', icon: '🧪', tabIcon }), ...(svg ? { 'icon.svg': svg } : {}) });
+  const drawn = '<svg viewBox="0 0 24 24"><style>.tab .bg{display:none}</style><rect class="bg" width="24" height="24"/></svg>';
+  const plain = '<svg viewBox="0 0 24 24"><rect width="24" height="24"/></svg>';
+  assert.equal(check(withTab('tint', drawn)).code, 0);
+  assert.equal(check(withTab('color', drawn)).code, 0);
+  assert.match(check(withTab('blue', drawn)).out, /"tabIcon" should be "tint" or "color"/);
+  assert.match(check(withTab('tint', plain)).out, /icon\.svg: app\.json has "tabIcon" but icon\.svg has no \.tab rules/);
+  assert.match(check(withTab('tint')).out, /"tabIcon" needs an icon\.svg/);
+  const unsaid = check(withTab(undefined, drawn));
+  assert.equal(unsaid.code, 0);
+  assert.match(unsaid.out, /warning: icon\.svg draws a \.tab look but app\.json has no "tabIcon"/);
+});
+
 test('an app needs an entry with a default export', () => {
   assert.match(check(app({ 'app.json': manifest })).out, /no entry/);
   assert.match(check(app({ 'app.json': manifest, 'App.jsx': 'export function App() { return null; }\n' })).out, /default export/);
@@ -261,7 +295,8 @@ function loadSdk({ preview = false, reply } = {}) {
     } } } },
   };
   const navigator = { geolocation: { getCurrentPosition() { throw new Error('the real one'); } } };
-  const context = vm.createContext({ window, navigator, setTimeout, Date, Math, JSON, Promise, Object, Error, TypeError, String, isFinite });
+  const context = vm.createContext({ window, navigator, setTimeout, Date, Math, JSON, Promise, Object, Error, TypeError, String, isFinite,
+    URL, Headers, Request, Response, Uint8Array, btoa, atob, DOMException });
   vm.runInContext(source, context);
   return { fishpocket: window.fishpocket, window, navigator, calls };
 }
@@ -308,6 +343,44 @@ test('SDK calls cross as JSON text and errors keep their code', async () => {
   const failure = await new Promise((resolve) => navigator.geolocation.getCurrentPosition(() => resolve(null), resolve));
   assert.equal(failure.code, 1);
   assert.equal(calls.at(-1).method, 'location.getCurrent');
+});
+
+test('net.fetch sends the request as given and answers with a Response', async () => {
+  const base64 = (text) => Buffer.from(text).toString('base64');
+  let answer = null;
+  const { fishpocket, calls } = loadSdk({ reply: (method) => (method === 'net.fetch' ? answer : { value: null }) });
+
+  answer = { value: { status: 201, statusText: 'Created', url: 'https://api.example.com/v1/x?q=1', redirected: true,
+    headers: { 'content-type': 'application/json' }, body: base64('{"ok":true}') } };
+  const response = await fishpocket.net.fetch('https://api.example.com/v1/x?q=1', { method: 'post', headers: { Authorization: 'Bearer k', Cookie: 'a=1' }, body: '{"a":1}' });
+  assert.deepEqual(calls.at(-1), { method: 'net.fetch', args: {
+    url: 'https://api.example.com/v1/x?q=1', method: 'POST',
+    headers: { authorization: 'Bearer k', cookie: 'a=1', 'content-type': 'text/plain;charset=UTF-8' }, body: base64('{"a":1}') } });
+  assert.equal(response.status, 201);
+  assert.equal(response.ok, true);
+  assert.equal(response.url, 'https://api.example.com/v1/x?q=1');
+  assert.equal(response.redirected, true);
+  assert.equal(response.headers.get('Content-Type'), 'application/json');
+  assert.deepEqual(await response.json(), { ok: true });
+
+  // Bytes go out and come back as they are; a GET has no body.
+  answer = { value: { status: 200, url: 'https://x.example/', headers: {}, body: Buffer.from([0, 255, 7]).toString('base64') } };
+  const bytes = await fishpocket.net.fetch('https://x.example/', { method: 'PUT', body: new Uint8Array([1, 2, 254]) });
+  assert.equal(calls.at(-1).args.body, Buffer.from([1, 2, 254]).toString('base64'));
+  assert.deepEqual([...new Uint8Array(await bytes.arrayBuffer())], [0, 255, 7]);
+  await fishpocket.net.fetch(new URL('https://x.example/a b'));
+  assert.deepEqual(calls.at(-1).args, { url: 'https://x.example/a%20b', method: 'GET', headers: {} });
+
+  answer = { value: { status: 204, url: 'https://x.example/', headers: {}, body: '' } };
+  assert.equal((await fishpocket.net.fetch('https://x.example/', { method: 'DELETE' })).status, 204);
+
+  await assert.rejects(fishpocket.net.fetch('/relative'), (error) => error.code === 'invalid-argument');
+  await assert.rejects(fishpocket.net.fetch('https://x.example/', { body: 'x' }), TypeError);
+  const controller = new AbortController();
+  controller.abort();
+  await assert.rejects(fishpocket.net.fetch('https://x.example/', { signal: controller.signal }), (error) => error.name === 'AbortError');
+  answer = { error: { code: 'network', message: 'offline' } };
+  await assert.rejects(fishpocket.net.fetch('https://x.example/'), (error) => error.code === 'network');
 });
 
 test('storage.onChange hears what the app pushes, until unsubscribed', () => {

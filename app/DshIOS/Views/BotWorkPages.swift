@@ -82,6 +82,7 @@ struct BotPresetPage: View {
     }
 
     private static func description(_ preset: JSON) -> String? {
+        if let own = AgentPresetCatalog.ownCopy(preset["id"].string ?? "") { return own.description }
         if let text = localized(preset["description"]), !text.isEmpty { return text }
         return AgentPresetCatalog.shippedCopy(preset["id"].string ?? "")?.description
     }

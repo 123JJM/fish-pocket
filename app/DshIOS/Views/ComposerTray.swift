@@ -32,6 +32,10 @@ struct ComposerTray: View {
 
     private var composer: ComposerModel { model.composer }
 
+    /// The chat mode (`ChatModeSwitch`) has no tools for the connectors, the access mode, the commands,
+    /// references or a team: the tray keeps what goes into a message, the model and thinking.
+    private var chat: Bool { bot == nil && ChatModeSwitch.isOn(model, app.agentPresets) }
+
     /// The tray is a few rows, not a half screen: the sheet is as tall as they are, rather than
     /// ending in an empty half.
     private var fitted: PresentationDetent? {
@@ -76,7 +80,9 @@ struct ComposerTray: View {
                         TrayTile(title: "文件", systemImage: "folder", action: files)
                         // Ordinary conversations and Bots both reach the connected services.
                         // A button, not a link: a link would take the whole row's taps.
-                        TrayTile(title: "连接器", systemImage: "point.3.connected.trianglepath.dotted") { showingConnectors = true }
+                        if !chat {
+                            TrayTile(title: "连接器", systemImage: "point.3.connected.trianglepath.dotted") { showingConnectors = true }
+                        }
                     }
                     .listRowInsets(EdgeInsets())
                     .listRowBackground(Color.clear)
@@ -84,42 +90,45 @@ struct ComposerTray: View {
                 // A Bot's model, thinking level and permission are its own, set on its page;
                 // a group's members each answer on theirs.
                 if bot == nil { modelSettings }
-                Section {
-                    NavigationLink {
-                        expandsFitted(CandidateList(model: model, context: context, trigger: "@", pick: pick))
-                    } label: {
-                        Label(bot == nil ? "引用文件或对话" : "提到 Bot、文件或对话", systemImage: "at")
-                    }
-                    if bot == nil {
+                // The chat mode has no workspace files, commands or other conversations to bring in.
+                if !chat {
+                    Section {
                         NavigationLink {
-                            expandsFitted(CandidateList(model: model, context: context, trigger: "/", leading: composer.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, pick: pick))
+                            expandsFitted(CandidateList(model: model, context: context, trigger: "@", pick: pick))
                         } label: {
-                            Label("指令", systemImage: "command")
+                            Label(bot == nil ? "引用文件或对话" : "提到 Bot、文件或对话", systemImage: "at")
                         }
-                    } else {
-                        // DSH's commands set this session's model, mode and goal, which a Bot
-                        // keeps as its own; what a Bot is given to do on a schedule is here.
-                        if case .bot(let id) = bot {
-                            // A quick question answered from the chat so far, kept out of it.
+                        if bot == nil {
+                            NavigationLink {
+                                expandsFitted(CandidateList(model: model, context: context, trigger: "/", leading: composer.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty, pick: pick))
+                            } label: {
+                                Label("指令", systemImage: "command")
+                            }
+                        } else {
+                            // DSH's commands set this session's model, mode and goal, which a Bot
+                            // keeps as its own; what a Bot is given to do on a schedule is here.
+                            if case .bot(let id) = bot {
+                                // A quick question answered from the chat so far, kept out of it.
+                                Button {
+                                    dismiss()
+                                    app.botTeam.sideChatRequest = id
+                                } label: {
+                                    Label("旁支提问", systemImage: "bubble.left.and.text.bubble.right")
+                                }
+                                .foregroundStyle(Palette.ink)
+                            }
                             Button {
                                 dismiss()
-                                app.botTeam.sideChatRequest = id
+                                app.botTeam.scheduleRequest = bot
                             } label: {
-                                Label("旁支提问", systemImage: "bubble.left.and.text.bubble.right")
+                                Label("定时任务", systemImage: "clock")
                             }
                             .foregroundStyle(Palette.ink)
                         }
-                        Button {
-                            dismiss()
-                            app.botTeam.scheduleRequest = bot
-                        } label: {
-                            Label("定时任务", systemImage: "clock")
-                        }
-                        .foregroundStyle(Palette.ink)
                     }
+                    .groupedRow()
                 }
-                .groupedRow()
-                if bot == nil { sessionModes }
+                if bot == nil && !chat { sessionModes }
             }
             .groupedList()
             .addPickedButton(ticked) { dismiss() }
@@ -163,7 +172,7 @@ struct ComposerTray: View {
                     Label("思考", systemImage: "lightbulb")
                 }
             }
-            if !context.permissionOptions.isEmpty, model.permission != nil {
+            if !chat, !context.permissionOptions.isEmpty, model.permission != nil {
                 Picker(selection: Binding(get: { model.permission ?? "" }, set: { choosePermission($0) })) {
                     ForEach(context.permissionOptions, id: \.value) { option in
                         Label(ComposerView.permissionTitle(option), systemImage: ComposerView.permissionIcon(option.value)).tag(option.value)

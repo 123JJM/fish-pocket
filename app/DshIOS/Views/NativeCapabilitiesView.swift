@@ -22,7 +22,9 @@ import UserNotifications
 /// 没有文案的能力照样列出来（显示 id），所以原生加了能力而忘了加中文名时，页面会
 /// 少个名字，但不会漏掉它。
 struct NativeCapabilitiesView: View {
-    var body: some View {
+    var body: some View { statsBody.statsPage("device-capabilities") }
+
+    @ViewBuilder private var statsBody: some View {
         List { NativeCapabilitySections() }
             .listStyle(.insetGrouped)
             .navigationTitle("本机能力")
@@ -487,6 +489,7 @@ struct NativeCapability: Identifiable {
         case "call": return String(localized: "挂断通话")
         case "deskpet": return String(localized: "桌宠")
         case "miniapp": return String(localized: "固定 Mini App")
+        case "office": return String(localized: "Office 文档")
         case "calendar": return String(localized: "日历")
         case "reminders": return String(localized: "提醒事项")
         default: return id
@@ -517,6 +520,7 @@ struct NativeCapability: Identifiable {
         case "call": return String(localized: "语音通话里，智能体说完道别后挂断电话")
         case "deskpet": return String(localized: "按你说的做猫咪外观和键盘，加进桌宠里、帮你换上。猫咪外观只改得了它自己做的那些")
         case "miniapp": return String(localized: "按你说的把一个 Mini App 固定到 Tab 栏，点一下就能打开。已经固定了别的时，要你同意才会替换")
+        case "office": return String(localized: "用 iOS 自带的文档预览把 Word、Excel、PowerPoint 文件画成图片或转成 PDF，智能体才看得到文件的样子。全在本机做，文件不上传")
         case "calendar": return String(localized: "查看你的日程，并按你设的写入方式增删改")
         case "reminders": return String(localized: "查看「提醒事项」里的待办，并按你设的写入方式增删改")
         default: return ops.joined(separator: " · ")
@@ -548,6 +552,7 @@ struct NativeCapability: Identifiable {
         case "call": return "phone.down"
         case "deskpet": return "cat"
         case "miniapp": return "pin"
+        case "office": return "doc.richtext"
         case "calendar": return "calendar"
         case "reminders": return "checklist"
         default: return "square.grid.2x2"

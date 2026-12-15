@@ -236,7 +236,7 @@ static void create_event(NSDictionary *args, DshNativeReply reply) {
 
       DshWritePolicy policy = DshNativeWritePolicyFor(@"calendar");
       if (policy == DshWritePolicyBlocked) {
-        reply(nil, DSH_REFUSED("read-only") @"the user has set 'calendar' to read-only under Device capabilities in Connectors on the app's Explore tab (in the sidebar on an iPad before iOS 18). Nothing was added. Only they can change that setting.");
+        reply(nil, DSH_REFUSED("read-only") @"the user has set 'calendar' to read-only under Device capabilities in Connectors on the app's Explore tab. Nothing was added. Only they can change that setting.");
         return;
       }
       // `editor`: the caller wants the user to see it first, whatever the policy (a Mini App

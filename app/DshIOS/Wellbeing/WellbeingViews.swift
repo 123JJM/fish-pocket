@@ -147,7 +147,9 @@ private struct BotNoticeContent: View {
 struct WellbeingPage: View {
     private var wellbeing: Wellbeing { .shared }
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("wellbeing") }
+
+    @ViewBuilder private var statsBody: some View {
         List {
             Section {
                 NavigationLink { BotNoticePage() } label: { Label("Bot 使用须知", systemImage: "doc.text") }

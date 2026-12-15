@@ -292,6 +292,7 @@ private struct ActiveDeskPet: View {
     let room: DeskPetRoom
     @Environment(AppModel.self) private var app
     @Environment(\.botTimeline) private var bot
+    @AppStorage(PetDefaults.enabled) private var enabled = PetDefaults.initiallyEnabled
     @AppStorage(PetDefaults.size) private var size = PetDefaults.initialSize
     @AppStorage(PetDefaults.x) private var x = 0.0
     @AppStorage(PetDefaults.y) private var y = 1.0
@@ -415,8 +416,20 @@ private struct ActiveDeskPet: View {
                                 y = nextY
                             }
                         })
+                    .contextMenu {
+                        Section {
+                            Button(action: close) { Label("关闭桌宠", systemImage: "eye.slash") }
+                        } header: {
+                            Text("可在「探索 → 桌宠」里重新打开")
+                        }
+                    } preview: {
+                        style.thumbnail
+                            .frame(width: bounds.dimensions.width, height: bounds.dimensions.height)
+                            .padding(8)
+                    }
                     .accessibilityLabel(Text("桌宠"))
                     .accessibilityValue(Text(current.title))
+                    .accessibilityAction(named: Text("关闭桌宠"), close)
                     .position(center)
                 // Where it rests, for the timeline's foot (`DeskPetRoom`): measured, so the window's
                 // own offsets come with it. Not where a drag holds it, or the rows would follow the finger.
@@ -426,6 +439,8 @@ private struct ActiveDeskPet: View {
                     .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { rest in
                         if room.pet != rest { room.pet = rest }
                     }
+                    // The long press that opens the pet's menu (`contextMenu` above) gets a tap of feedback.
+                    .background { PetPressFeel() }
                     .position(x: origin.x + footprint.midX * bounds.dimensions.width,
                               y: origin.y + footprint.midY * bounds.dimensions.height)
                     .allowsHitTesting(false)
@@ -454,9 +469,104 @@ private struct ActiveDeskPet: View {
         }
     }
 
+    /// Long-pressing the pet offers to hide it; the switch in 探索 → 桌宠 brings it back.
+    private func close() {
+        withAnimation(reduceMotion ? nil : .easeOut(duration: 0.2)) { enabled = false }
+    }
+
     private var celebrationCandidate: Int? {
         guard !waitingForUser, drag == nil else { return nil }
         return completion
+    }
+}
+
+/// A tap of feedback when a finger rests on the pet long enough to open its menu. The menu is
+/// SwiftUI's `contextMenu`, which says nothing when it opens (its items' `onAppear` runs only the
+/// first time), and a long-press gesture beside it keeps the menu from opening. So this watches the
+/// window's touches without taking them, like `DeskPetTouchTracking`, over the pet where it rests.
+private struct PetPressFeel: UIViewRepresentable {
+    func makeUIView(context: Context) -> Area { Area() }
+    func updateUIView(_ uiView: Area, context: Context) {}
+
+    static func dismantleUIView(_ uiView: Area, coordinator: ()) {
+        uiView.detach()
+    }
+
+    final class Area: UIView {
+        private lazy var watcher = PressWatcher(area: self)
+
+        init() {
+            super.init(frame: .zero)
+            isUserInteractionEnabled = false
+        }
+
+        @available(*, unavailable)
+        required init?(coder: NSCoder) { fatalError() }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            detach()
+            window?.addGestureRecognizer(watcher)
+        }
+
+        func detach() {
+            watcher.view?.removeGestureRecognizer(watcher)
+        }
+    }
+
+    private final class PressWatcher: UIGestureRecognizer {
+        /// About when the system's long press opens a context menu.
+        private static let hold: Duration = .milliseconds(500)
+        private static let slop: CGFloat = 10
+        private weak var area: UIView?
+        private var start: CGPoint?
+        private var timer: Task<Void, Never>?
+
+        init(area: UIView) {
+            self.area = area
+            super.init(target: nil, action: nil)
+            cancelsTouchesInView = false
+            delaysTouchesBegan = false
+            delaysTouchesEnded = false
+        }
+
+        override func canPrevent(_ preventedGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+        override func canBePrevented(by preventingGestureRecognizer: UIGestureRecognizer) -> Bool { false }
+
+        override func touchesBegan(_ touches: Set<UITouch>, with event: UIEvent) {
+            guard let area, start == nil, event.allTouches?.count == 1, let touch = touches.first,
+                  area.bounds.contains(touch.location(in: area)) else { return giveUp() }
+            start = touch.location(in: nil)
+            timer = Task { @MainActor [weak self] in
+                do { try await Task.sleep(for: Self.hold) } catch { return }
+                guard let self, self.start != nil else { return }
+                Haptics.firm()
+                self.giveUp()
+            }
+        }
+
+        override func touchesMoved(_ touches: Set<UITouch>, with event: UIEvent) {
+            guard let start, let touch = touches.first else { return }
+            let now = touch.location(in: nil)
+            if hypot(now.x - start.x, now.y - start.y) > Self.slop { giveUp() }
+        }
+
+        override func touchesEnded(_ touches: Set<UITouch>, with event: UIEvent) { giveUp() }
+        override func touchesCancelled(_ touches: Set<UITouch>, with event: UIEvent) { giveUp() }
+
+        override func reset() {
+            super.reset()
+            timer?.cancel()
+            timer = nil
+            start = nil
+        }
+
+        private func giveUp() {
+            timer?.cancel()
+            timer = nil
+            start = nil
+            if state == .possible { state = .failed }
+        }
     }
 }
 

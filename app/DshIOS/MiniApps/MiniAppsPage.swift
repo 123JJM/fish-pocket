@@ -6,11 +6,16 @@ import SwiftUI
 /// is, and looks like it: the request is typed there, on this page, and sending it starts the
 /// conversation that makes the app.
 struct MiniAppsPage: View {
+    @Environment(AppModel.self) private var model
     @State private var store = MiniAppStore.shared
     @State private var deleting: MiniApp?
     @State private var addingToHome: AddToHomeScreenSheet.Target?
     /// An app's sessions or permissions, from its menu.
     @State private var details: Details?
+    /// 导出, asked first whether the data goes too.
+    @State private var exporting: MiniApp?
+    /// 导入: the system's file picker.
+    @State private var importing = false
 
     private struct Details: Identifiable {
         enum Kind { case sessions, permissions }
@@ -21,19 +26,33 @@ struct MiniAppsPage: View {
     /// The page's width (the grid's columns and spacing follow from it) and the height it shows
     /// between its bars (the note goes to the foot of that).
     @State private var page: CGSize = .zero
-    @Environment(\.scenePhase) private var scenePhase
     /// An iPad or an open Duo: bigger icons, as on its home screen.
     @Environment(\.horizontalSizeClass) private var sizeClass
 
-    var body: some View {
+    var body: some View { statsBody.statsPage("miniapps") }
+
+    @ViewBuilder private var statsBody: some View {
         let examples = MiniAppExamples.ids
-        let mine = store.apps.filter { !examples.contains($0.id) }
+        let mine = store.mine
+        let imported = store.imported
         let samples = store.apps.filter { examples.contains($0.id) }
         let grid = IconGrid(width: page.width, wide: sizeClass == .regular)
         ScrollView {
             VStack(alignment: .leading, spacing: 28) {
                 if !mine.isEmpty {
-                    section(String(localized: "我做的"), mine, grid)
+                    VStack(alignment: .leading, spacing: 14) {
+                        heading(String(localized: "我做的"), grid)
+                        iconReviewNote(mine, grid)
+                        icons(mine, grid)
+                    }
+                }
+                if !imported.isEmpty {
+                    // Someone else's, restricted until the user's Agent makes them theirs.
+                    VStack(alignment: .leading, spacing: 14) {
+                        heading(String(localized: "导入的"),
+                                note: String(localized: "在受限模式下运行，不能调用 Agent 和手机的本机能力。让 Agent 转成你自己的 Mini App 后就能完整使用。"), grid)
+                        icons(imported, grid)
+                    }
                 }
                 if !samples.isEmpty {
                     // They are ours to change: a later version may redo or drop one. Set out in a few
@@ -82,8 +101,22 @@ struct MiniAppsPage: View {
         .conversationDock { MiniAppRequestBar(first: mine.isEmpty) }
         .navigationTitle(Self.tabTitle)
         .toolbarTitleDisplayMode(.inline)
-        .onAppear { store.refresh() }
-        .onChange(of: scenePhase) { _, phase in if phase == .active { store.refresh() } }
+        .toolbar {
+            if MiniAppTransfer.available {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Button { importing = true } label: { Image(systemName: "square.and.arrow.down") }
+                        .accessibilityLabel("导入 Mini App")
+                }
+            }
+        }
+        // A file someone exported; one renamed to `.json` on the way is still taken (and refused
+        // with a word when it is not one).
+        .fileImporter(isPresented: $importing, allowedContentTypes: [.fishApp, .json], allowsMultipleSelection: true) { result in
+            guard case .success(let urls) = result, !urls.isEmpty else { return }
+            Task { await MiniAppTransfer.importAndOpen(urls, model: model) }
+        }
+        .miniAppExport($exporting)
+        .onAppear { store.loadIfNeeded() }
         .sheet(item: $addingToHome) { AddToHomeScreenSheet(target: $0) }
         .sheet(item: $details) { details in
             NavigationStack {
@@ -115,15 +148,35 @@ struct MiniAppsPage: View {
         }
     }
 
-    /// The page's title, and its row on 探索 and in the iPad's sidebar before iOS 18.
+    /// The page's title, and its row on 探索.
     static var tabTitle: String {
         String(localized: "tab.apps", defaultValue: "Mini Apps", comment: "Tab and page title: the small tools and games the user had the agent make")
     }
 
-    private func section(_ title: String, _ apps: [MiniApp], _ grid: IconGrid) -> some View {
-        VStack(alignment: .leading, spacing: 14) {
-            heading(title, grid)
-            icons(apps, grid)
+    /// Why icons the agent drew show as emoji (the mainland edition): they wait for the account and
+    /// the content review, or the review turned them down.
+    @ViewBuilder
+    private func iconReviewNote(_ apps: [MiniApp], _ grid: IconGrid) -> some View {
+        let waiting = !model.fishPocket.signedIn && apps.contains { $0.iconReview == .waiting }
+        let refused = apps.filter { $0.iconReview == .refused }.count
+        if waiting || refused > 0 {
+            VStack(alignment: .leading, spacing: 6) {
+                if waiting {
+                    Text("Agent 画的图标要登录 Fish Pocket 账号、通过内容审核后才显示，之前显示 emoji。")
+                    Button("登录 Fish Pocket") {
+                        Task { await FishPocketGate.signInPage(model) }
+                    }
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(Palette.ink)
+                }
+                if refused > 0 {
+                    Text("\(refused) 个图标没有通过内容审核，显示为 emoji。")
+                }
+            }
+            .font(.caption)
+            .foregroundStyle(Palette.secondary)
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.horizontal, grid.gap)
         }
     }
 
@@ -190,9 +243,16 @@ struct MiniAppsPage: View {
     @ViewBuilder
     private func menu(_ app: MiniApp) -> some View {
         Button("打开", systemImage: "arrow.up.forward.app") { open(app) }
-        Button("让 Agent 修改", systemImage: "wand.and.stars") { ask(MiniAppPresenter.editDraft(app)) }
-        Button("miniapp.sessions", systemImage: "bubble.left.and.bubble.right") { details = Details(app: app, kind: .sessions) }
+        if app.imported {
+            Button("让 Agent 转成我的", systemImage: "wand.and.stars") { ask(MiniAppPresenter.adoptDraft(app)) }
+        } else {
+            Button("让 Agent 修改", systemImage: "wand.and.stars") { ask(MiniAppPresenter.editDraft(app)) }
+            Button("miniapp.sessions", systemImage: "bubble.left.and.bubble.right") { details = Details(app: app, kind: .sessions) }
+        }
         Button("miniapp.permissions", systemImage: "hand.raised") { details = Details(app: app, kind: .permissions) }
+        if MiniAppTransfer.available {
+            Button("导出", systemImage: "square.and.arrow.up") { exporting = app }
+        }
         Button("添加到主屏幕", systemImage: "plus.square.on.square") { addingToHome = .miniApp(app) }
         MiniAppPinButton(app: app)
         Divider()
@@ -282,6 +342,8 @@ private struct MiniAppRequestBar: View {
                         Text(idea).font(.subheadline).foregroundStyle(Palette.ink.opacity(0.85))
                             .padding(.horizontal, 16)
                             .frame(minHeight: 40)
+                            // The page's grid scrolls under the bar: filled, so its icons and names do not show through.
+                            .background(Palette.background, in: Capsule())
                             .overlay(Capsule().strokeBorder(Palette.control))
                             .hitTarget()
                     }
@@ -351,7 +413,8 @@ private struct IconGrid {
 struct MiniAppIcon: View {
     let icon: String
     let color: String
-    /// The app's own `icon.png`, edge to edge, in place of the emoji.
+    /// The icon the app drew, edge to edge, in place of the emoji (on its colour, where it leaves
+    /// any of it clear).
     var image: URL?
     let size: CGFloat
 
@@ -370,7 +433,9 @@ struct MiniAppIcon: View {
         let shape = RoundedRectangle(cornerRadius: size * 0.225, style: .continuous)
         Group {
             if let picture = image.flatMap(Self.picture) {
-                Image(uiImage: picture).resizable().scaledToFill().frame(width: size, height: size).clipShape(shape)
+                Image(uiImage: picture).resizable().scaledToFill().frame(width: size, height: size)
+                    .background(Color(miniApp: color))
+                    .clipShape(shape)
             } else {
                 shape.fill(Color(miniApp: color).gradient)
                     .frame(width: size, height: size)

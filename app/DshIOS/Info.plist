@@ -81,6 +81,10 @@
 	<string>$(FISH_POCKET_API_URL)</string>
 	<key>FishPocketContentProducer</key>
 	<string>$(FISH_POCKET_CONTENT_PRODUCER)</string>
+	<key>FishPocketStatsURL</key>
+	<string>$(FISH_POCKET_STATS_URL)</string>
+	<key>FishPocketStatsWebsite</key>
+	<string>$(FISH_POCKET_STATS_WEBSITE)</string>
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>
 	<key>LSApplicationQueriesSchemes</key>
@@ -182,6 +186,24 @@
 				<key>public.filename-extension</key>
 				<array>
 					<string>fishpocket</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.json</string>
+				<string>public.data</string>
+			</array>
+			<key>UTTypeDescription</key>
+			<string>Fish Pocket Mini App</string>
+			<key>UTTypeIdentifier</key>
+			<string>com.wsw.fishpocket.miniapp</string>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+					<string>fishapp</string>
 				</array>
 			</dict>
 		</dict>

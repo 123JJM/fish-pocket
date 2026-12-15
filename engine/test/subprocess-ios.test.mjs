@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import { Writable } from 'node:stream';
 import { Context } from '@deepseek-ai/cordis';
 import IosSubprocessRuntime from '../plugins/subprocess-ios/index.mjs';
 import { useShellWorkers } from '../runtime/shell-pool.mjs';
@@ -52,6 +53,47 @@ test('node runs in a worker thread', async () => {
   const out = h.collected.stdout.readFrom(0).text;
   assert.match(out, /args x,y/);
   assert.match(out, /42/);
+});
+
+test('node started by a script runs its preloads, and says when one is missing', async () => {
+  const sp = await runtime();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ios-'));
+  fs.writeFileSync(path.join(dir, 'pre.cjs'), 'globalThis.pre = "required";');
+  fs.writeFileSync(path.join(dir, 'pre.mjs'), 'globalThis.pre += ", imported";');
+  fs.writeFileSync(path.join(dir, 'main.js'), 'console.log("main sees", globalThis.pre);');
+  const h = sp.spawn(spec(['bash', '-c', 'node --import ./pre.mjs -r ./pre.cjs main.js; node -r ./nope.cjs main.js; echo "exit $?"'], dir));
+  assert.equal((await h.done).exitCode, 0);
+  assert.equal(h.collected.stdout.readFrom(0).text, 'main sees required, imported\nexit 1\n');
+  assert.match(h.collected.stderr.readFrom(0).text, /Cannot find module '\.\/nope\.cjs'/);
+});
+
+// A node child's thread is gone long before a slow reader of its output is done: the
+// output waits on this side. A command is done when it is all in the collector, and a
+// stream handed to the caller ends when the caller has read all of it.
+test("a node command's output is all there: collected, and piped to a reader slower than the child", async () => {
+  const sp = await runtime();
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ios-'));
+  fs.writeFileSync(path.join(dir, 'both.js'), 'for (let i = 0; i < 50; i++) { console.log("x".repeat(19990) + String(i).padStart(9)); console.error("e".repeat(19990) + String(i).padStart(9)); }');
+  const large = { maxBytes: 8 << 20 };
+  const collected = sp.spawn(spec(['node', 'both.js'], dir, { stdio: { stdin: 'ignore', stdout: large, stderr: large } }));
+  assert.equal((await collected.done).exitCode, 0);
+  for (const name of ['stdout', 'stderr']) {
+    const { text } = collected.collected[name].readFrom(0);
+    assert.deepEqual([text.length, text.slice(-10)], [1000000, '       49\n'], name);
+  }
+  const piped = sp.spawn(spec(['node', 'both.js'], dir, { stdio: { stdin: 'ignore', stdout: 'pipe', stderr: 'pipe' } }));
+  const reads = ['stdout', 'stderr'].map((name) => new Promise((resolve) => {
+    const read = { bytes: 0, end: '' };
+    piped[name].pipe(new Writable({
+      write(chunk, _encoding, callback) {
+        read.bytes += chunk.length;
+        read.end = (read.end + chunk).slice(-10);
+        setTimeout(callback, 2);
+      },
+    })).on('finish', () => resolve(read));
+  }));
+  assert.equal((await piped.done).exitCode, 0);
+  assert.deepEqual(await Promise.all(reads), [{ bytes: 1000000, end: '       49\n' }, { bytes: 1000000, end: '       49\n' }]);
 });
 
 test('terminate aborts a running script', async () => {
@@ -306,7 +348,8 @@ test('nested shells and node see the environment the caller passed', async () =>
 
 test('rg takes Claude Code Grep argv: --max-columns, ripgrep case rules', async () => {
   const sp = await runtime();
-  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ios-rg-')));
+  // -4000- in the path, as a simulator's directories have: a run of digits between dashes is no line number.
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ios-rg-4000-')));
   fs.writeFileSync(path.join(dir, 'a.txt'), `beta needle\nNeedle upper\n${'x'.repeat(40)} needle\n`);
   const run = async (args) => {
     const h = sp.spawn(spec(['/bin/rg', ...args], dir));
@@ -318,6 +361,209 @@ test('rg takes Claude Code Grep argv: --max-columns, ripgrep case rules', async 
   assert.deepEqual(grep.out.trim().split('\n').map((l) => l.slice(dir.length + 1)), ['a.txt:1:beta needle', 'a.txt:3:[Omitted long line]']);
   assert.equal((await run(['-i', '-c', 'needle', dir])).out.trim(), `${dir}/a.txt:3`);
   assert.equal((await run(['-l', '--max-columns=5', 'needle', dir])).out.trim(), `${dir}/a.txt`);
+});
+
+// Texts over 30 characters: plain ones, one that begins like a line and a column (10:20:), one that begins like
+// a file and a line (a.txt:3:), one with a date in it, one that as line 2 of `log` reads on like log-2-3.txt.
+const LONG = {
+  x: `${'x'.repeat(40)} needle`,
+  y: `${'y'.repeat(60)} needle`,
+  numbers: `10:20: ${'z'.repeat(50)} needle`,
+  around: `${'c'.repeat(50)} long context`,
+  file: `a.txt:3:${'q'.repeat(40)} needle`,
+  before: `${'w'.repeat(50)} before`,
+  dated: `${'k'.repeat(40)} on 2026-12-13 kept`,
+  like: `3.txt ${'v'.repeat(40)} tail`,
+};
+
+/**
+ * A tree to search with --max-columns 30, and rg run in it: a directory and files with -digits- in their names,
+ * and a file (log) whose name another's (log-2-3.txt) goes on from; beside the directory, a file of patterns.
+ * `rg(args, file)` gives the lines printed; with `file`, that file is piped to rg by a shell.
+ */
+async function longLines() {
+  const sp = await runtime();
+  const dir = path.join(fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'dsh-ios-rg-'))), 'rg-2026-12-13/run-4000-1');
+  const files = {
+    'a.txt': `beta needle\nNeedle upper\n${LONG.x}\n`,
+    '2026-12-13-notes.txt': `short needle\n${LONG.y}\n`,
+    'v1-2-3.txt': `at 12:30:45 needle here\n${LONG.numbers}\nctx line\n${LONG.around}\nlast needle\n`,
+    'refs.txt': `${LONG.file}\n`,
+    log: `${LONG.dated}\n${LONG.like}\nthe last of log\n`,
+    'log-2-3.txt': `${LONG.before}\nneedle in log\n`,
+  };
+  fs.mkdirSync(dir, { recursive: true });
+  for (const [name, text] of Object.entries(files)) fs.writeFileSync(path.join(dir, name), text);
+  fs.writeFileSync(path.join(dir, '../needles'), 'needle\n');
+  const rg = async (args, file) => {
+    const argv = file ? ['bash', '-c', `cat ${file} | rg ${args.map((arg) => `'${arg}'`).join(' ')}`] : ['/bin/rg', ...args];
+    const h = sp.spawn(spec(argv, dir));
+    const outcome = await h.done;
+    // 1 is a search that found nothing: what is piped does not hold every pattern.
+    assert.ok(outcome.exitCode < 2, `rg ${args.join(' ')}: ${outcome.exitCode} ${h.collected.stderr.readFrom(0).text}`);
+    return h.collected.stdout.readFrom(0).text.replace(/\n$/, '').split('\n');
+  };
+  return { dir, rg };
+}
+
+test('rg --max-columns replaces an over-long text and keeps what the search prints before it: the file, whatever its name, and the numbers', async () => {
+  const { dir, rg } = await longLines();
+  const cut = '[Omitted long line]';
+  // Each with what ripgrep 15.1 prints, the wording of its marker apart. With -n or -N and more than one file, or
+  // with one file, it and the app's rg print lines of one shape.
+  const cases = [
+    // A directory, by its absolute path and as the working directory.
+    [['--max-columns', '30', '-n', 'needle', dir], [`${dir}/2026-12-13-notes.txt:1:short needle`, `${dir}/2026-12-13-notes.txt:2:${cut}`, `${dir}/a.txt:1:beta needle`, `${dir}/a.txt:3:${cut}`, `${dir}/log-2-3.txt:2:needle in log`, `${dir}/refs.txt:1:${cut}`, `${dir}/v1-2-3.txt:1:at 12:30:45 needle here`, `${dir}/v1-2-3.txt:2:${cut}`, `${dir}/v1-2-3.txt:5:last needle`]],
+    [['--max-columns', '30', '-n', 'needle'], ['2026-12-13-notes.txt:1:short needle', `2026-12-13-notes.txt:2:${cut}`, 'a.txt:1:beta needle', `a.txt:3:${cut}`, 'log-2-3.txt:2:needle in log', `refs.txt:1:${cut}`, 'v1-2-3.txt:1:at 12:30:45 needle here', `v1-2-3.txt:2:${cut}`, 'v1-2-3.txt:5:last needle']],
+    [['--max-columns=30', '-N', 'needle'], [`2026-12-13-notes.txt:${cut}`, '2026-12-13-notes.txt:short needle', `a.txt:${cut}`, 'a.txt:beta needle', 'log-2-3.txt:needle in log', `refs.txt:${cut}`, `v1-2-3.txt:${cut}`, 'v1-2-3.txt:at 12:30:45 needle here', 'v1-2-3.txt:last needle']],
+    // One file: nothing comes before the text, or its line number, or what -H adds.
+    [['--max-columns', '30', 'needle', 'v1-2-3.txt'], ['at 12:30:45 needle here', cut, 'last needle']],
+    [['-M', '30', '-n', 'needle', 'v1-2-3.txt'], ['1:at 12:30:45 needle here', `2:${cut}`, '5:last needle']],
+    [['--max-columns', '30', '-H', 'needle', 'v1-2-3.txt'], ['v1-2-3.txt:at 12:30:45 needle here', `v1-2-3.txt:${cut}`, 'v1-2-3.txt:last needle']],
+    [['--max-columns', '30', '-n', '-H', 'needle', 'v1-2-3.txt'], ['v1-2-3.txt:1:at 12:30:45 needle here', `v1-2-3.txt:2:${cut}`, 'v1-2-3.txt:5:last needle']],
+    [['--max-columns', '30', 'needle', 'refs.txt'], [cut]],
+    [['--max-columns', '30', '-n', 'needle', 'refs.txt'], [`1:${cut}`]],
+    [['--max-columns', '30', '-n', '-H', 'needle', 'refs.txt'], [`refs.txt:1:${cut}`]],
+    [['--max-columns', '30', '-n', '--column', 'needle', 'a.txt'], ['1:6:beta needle', `3:42:${cut}`]],
+    [['--max-columns', '30', '-n', '-i', 'needle', '2026-12-13-notes.txt', 'a.txt'], ['2026-12-13-notes.txt:1:short needle', `2026-12-13-notes.txt:2:${cut}`, 'a.txt:1:beta needle', 'a.txt:2:Needle upper', `a.txt:3:${cut}`]],
+    // The lines around a match: a dash after the file and after the number.
+    [['--max-columns', '30', '-n', '-C', '1', 'last needle', 'v1-2-3.txt'], [`4-${cut}`, '5:last needle']],
+    [['--max-columns', '30', '-n', '-C', '1', 'last needle', dir], [`${dir}/v1-2-3.txt-4-${cut}`, `${dir}/v1-2-3.txt:5:last needle`]],
+    [['--max-columns', '30', '-N', '-C', '1', 'last needle'], [`v1-2-3.txt-${cut}`, 'v1-2-3.txt:last needle']],
+    [['--max-columns', '30', '-n', '-B', '1', 'needle in', 'log', 'log-2-3.txt'], [`log-2-3.txt-1-${cut}`, 'log-2-3.txt:2:needle in log']],
+    [['--max-columns', '30', '-n', '-B', '1', 'needle in'], [`log-2-3.txt-1-${cut}`, 'log-2-3.txt:2:needle in log']],
+    [['--max-columns', '30', '-N', '-B', '1', 'needle in'], [`log-2-3.txt-${cut}`, 'log-2-3.txt:needle in log']],
+    // ... and the shorter of the two names, where the text has dashes and digits of its own, or reads on like the longer name.
+    [['--max-columns', '30', '-n', '-B', '2', 'last of', 'log', 'log-2-3.txt'], [`log-1-${cut}`, `log-2-${cut}`, 'log:3:the last of log']],
+    [['--max-columns', '30', '-N', '-B', '2', 'last of'], [`log-${cut}`, `log-${cut}`, 'log:the last of log']],
+    [['--max-columns', '30', '-n', '--passthru', 'last needle', 'v1-2-3.txt'], ['1-at 12:30:45 needle here', `2-${cut}`, '3-ctx line', `4-${cut}`, '5:last needle']],
+    [['--max-columns', '30', '-n', '-U', 'ctx line\\nc+', 'v1-2-3.txt'], ['3:ctx line', `4:${cut}`]],
+    // Under --heading a file's name is a line of its own, and stays whole.
+    [['--max-columns', '30', '-n', '--heading', 'needle', `${dir}/a.txt`, `${dir}/v1-2-3.txt`], [`${dir}/a.txt`, '1:beta needle', `3:${cut}`, '', `${dir}/v1-2-3.txt`, '1:at 12:30:45 needle here', `2:${cut}`, '5:last needle']],
+    [['--max-columns', '30', '-N', '--heading', 'needle', `${dir}/a.txt`, `${dir}/v1-2-3.txt`], [`${dir}/a.txt`, 'beta needle', cut, '', `${dir}/v1-2-3.txt`, 'at 12:30:45 needle here', cut, 'last needle']],
+    // Standard input has no name.
+    [['--max-columns', '30', '-N', 'needle'], ['at 12:30:45 needle here', cut, 'last needle'], 'v1-2-3.txt'],
+    [['--max-columns', '30', '-n', 'needle'], ['1:at 12:30:45 needle here', `2:${cut}`, '5:last needle'], 'v1-2-3.txt'],
+    [['--max-columns', '30', '-n', '-C', '1', 'last needle'], [`4-${cut}`, '5:last needle'], 'v1-2-3.txt'],
+    // ... unless it is the patterns that come from there: then the directory is searched.
+    [['--max-columns', '30', '-n', '-f', '-', 'a.txt', 'v1-2-3.txt'], ['a.txt:1:beta needle', `a.txt:3:${cut}`, 'v1-2-3.txt:1:at 12:30:45 needle here', `v1-2-3.txt:2:${cut}`, 'v1-2-3.txt:5:last needle'], '../needles'],
+    [['--max-columns', '30', '-N', '-f', '-'], [`2026-12-13-notes.txt:${cut}`, '2026-12-13-notes.txt:short needle', `a.txt:${cut}`, 'a.txt:beta needle', 'log-2-3.txt:needle in log', `refs.txt:${cut}`, `v1-2-3.txt:${cut}`, 'v1-2-3.txt:at 12:30:45 needle here', 'v1-2-3.txt:last needle'], '../needles'],
+  ];
+  for (const [args, lines, piped] of cases) {
+    const said = await rg(args, piped);
+    assert.deepEqual(said.sort(), lines.sort(), `rg ${args.join(' ')}${piped ? ` < ${piped}` : ''}`);
+  }
+});
+
+test('rg --max-columns changes nothing but the over-long texts, however the lines of a search begin', async () => {
+  const { dir, rg } = await longLines();
+  // What the search prints without the limit, each line that ends in one of the long texts cut there: a whole
+  // line of a file or, under -o, the part of one that a pattern below matches.
+  const texts = [...Object.values(LONG), `${'q'.repeat(40)} needle`, `${'z'.repeat(50)} needle`, `10:20: ${'z'.repeat(50)}`, 'c'.repeat(50)].sort((a, b) => b.length - a.length);
+  const expected = (lines) => lines.map((line) => {
+    const text = texts.find((text) => line.endsWith(text));
+    return text ? `${line.slice(0, -text.length)}[Omitted long line]` : line;
+  });
+  const searches = [
+    // Where it searches, and how the files are named for it.
+    ['needle'], ['needle', '.'], ['needle', './'], ['needle', dir], ['needle', '../run-4000-1'], ['needle', '../run-4000-1/'],
+    ['needle', 'v1-2-3.txt'], ['needle', `${dir}/v1-2-3.txt`], ['needle', 'a.txt', 'v1-2-3.txt'], ['needle', 'a.txt', '.'],
+    ['-e', 'needle', 'a.txt'], ['-e', 'needle', '--', 'a.txt'], ['--', 'needle', 'a.txt'], ['-e', 'needle', '-e', 'Needle', 'a.txt'], ['--regexp', 'needle', 'refs.txt'],
+    // What it puts before the text: the file, the line, the column, the offset.
+    ['-n', 'needle'], ['-N', 'needle'], ['-I', 'needle'], ['-I', '-N', 'needle'], ['-H', 'needle'], ['--no-filename', '--no-line-number', 'needle'],
+    ['-n', 'needle', 'v1-2-3.txt'], ['-H', 'needle', 'v1-2-3.txt'], ['-nH', 'needle', 'v1-2-3.txt'], ['-HN', 'needle', 'refs.txt'], ['--with-filename', '--line-number', 'needle', 'refs.txt'],
+    ['-N', 'needle', 'a.txt', 'v1-2-3.txt'], ['-I', 'needle', 'a.txt', 'v1-2-3.txt'],
+    ['--column', 'needle'], ['--column', 'needle', 'a.txt'], ['--column', '--no-column', 'needle', 'a.txt'], ['--vimgrep', 'needle'], ['--vimgrep', 'needle', 'refs.txt'],
+    ['-b', 'needle'], ['-b', 'needle', 'a.txt'], ['-b', '--column', 'needle'], ['-bN', 'needle'],
+    ['-o', 'needle'], ['-o', '-n', 'needle'], ['-o', 'needle', 'a.txt'], ['-o', '[a-z]+ needle'], ['-o', '-n', '[a-z]+ needle', 'a.txt'],
+    // The lines around a match, and all lines.
+    ['-C', '1', 'last needle', 'v1-2-3.txt'], ['-nC1', 'last needle', 'v1-2-3.txt'], ['-C', '1', 'last needle'], ['-N', '-C', '1', 'last needle'],
+    ['-A1', 'short needle'], ['-B', '1', 'needle in'], ['-N', '-B', '1', 'needle in'], ['-B', '1', 'needle in', 'log', 'log-2-3.txt'], ['-NB1', 'needle in', 'log', 'log-2-3.txt'],
+    ['-B', '1', 'last of'], ['-N', '-B', '2', 'last of'], ['-B2', 'last of', 'log', 'log-2-3.txt'], ['-NB1', 'last of', dir], ['-H', '-B', '2', 'last of', 'log'],
+    ['-A', '1', '-B', '2', 'ctx line'], ['-o', '-C', '1', 'ctx'], ['-o', '-n', '--column', '-C', '1', 'ctx', 'v1-2-3.txt'],
+    ['--column', '-C', '1', 'needle', 'v1-2-3.txt'], ['--column', '-C', '1', 'needle'], ['-o', '--column', '-C', '1', '[a-z]+ needle', 'v1-2-3.txt'], ['-o', '--column', '-A', '1', '[a-z]+ needle', dir], ['-b', '-C', '1', 'last needle', 'v1-2-3.txt'], ['-b', '-n', '-C', '1', 'needle'], ['-C', '0', '-b', 'needle'], ['--context-separator', '~'.repeat(40), '-C', '1', 'here|last', 'v1-2-3.txt'], ['-U', '--context-separator', '~'.repeat(40), 'here|last', 'v1-2-3.txt'],
+    ['--passthru', 'last needle', 'v1-2-3.txt'], ['--passthru', '-n', 'last needle', 'v1-2-3.txt'], ['--passthru', 'last needle', dir], ['--passthru', '-N', 'last needle', dir],
+    // A file's name on a line of its own.
+    ['--heading', 'needle', dir], ['--heading', '-N', 'needle', dir], ['--heading', '-C', '1', 'last needle', dir], ['--heading', '-N', '-B', '1', 'needle in', dir], ['--heading', 'needle', 'v1-2-3.txt'],
+    // Matches over several lines.
+    ['-U', 'needle\\nNeedle'], ['-U', '-n', 'ctx line\\nc+', 'v1-2-3.txt'], ['-U', '--column', 'ctx line\\nc+'], ['-U', '-b', 'ctx line\\nc+'], ['-U', '-C', '1', 'ctx line\\nc+'], ['-U', '-N', '-C', '1', 'ctx line\\nc+', dir], ['-U', '-v', 'needle', 'v1-2-3.txt'],
+    // ... which -o prints as they are: nothing comes before their later lines. (Where lines are numbered, one
+    // that begins `10:` cannot be told from a first line.)
+    ['-U', '-o', 'ctx line\\nc+'], ['-U', '-o', '-n', 'ctx line\\nc+', dir], ['-U', '-o', '--heading', 'ctx line\\nc+', dir], ['-U', '-o', '-C', '1', 'ctx line\\nc+', 'v1-2-3.txt'],
+    ['-U', '-o', 'here\\n10:20: z+', dir], ['-U', '-o', 'here\\n10:20: z+', 'v1-2-3.txt'], ['-U', '-o', '--heading', 'here\\n10:20: z+', dir],
+    // Options with a value, and the rest of Claude Code's.
+    ['-v', 'needle', 'v1-2-3.txt'], ['-vn', 'zzz', 'v1-2-3.txt'], ['--sort', 'path', 'needle', 'a.txt'], ['--sort=none', 'needle', 'a.txt'],
+    ['-f', '../needles', 'a.txt'], ['--file=../needles', 'refs.txt', 'a.txt'], ['-g', '*.txt', 'needle'], ['--glob', '!refs.txt', '-n', 'needle'], ['-m', '1', 'needle', 'a.txt'], ['-m2', 'needle'], ['-t', 'txt', 'needle'], ['-L', 'needle', 'a.txt'], ['-i', '-w', 'NEEDLE'],
+    ['--hidden', '--glob', '!.git', '-n', 'needle', dir], ['--hidden', '--glob', '!.git', '-n', '-C', '2', 'last needle', dir], ['--hidden', '--glob', '!.git', '-U', '--multiline-dotall', '-n', 'ctx.*context', dir],
+    // Searches that print no lines of files: nothing of theirs is a text.
+    ['--json', 'needle', 'a.txt'], ['--json', 'needle'], ['-c', 'needle', 'a.txt'], ['-l', 'needle', `${dir}/a.txt`], ['--files-without-match', 'nowhere', `${dir}/a.txt`], ['--files', dir],
+  ];
+  let replaced = 0;
+  for (const args of searches) {
+    for (const piped of args.some((arg) => arg.endsWith('.txt') || arg.startsWith('/') || arg.startsWith('.')) ? [undefined] : [undefined, 'v1-2-3.txt']) {
+      const whole = await rg(args, piped);
+      const said = await rg(['--max-columns', '30', ...args], piped);
+      assert.deepEqual(said, expected(whole), `rg ${args.join(' ')}${piped ? ` < ${piped}` : ''}`);
+      replaced += said.filter((line, i) => line !== whole[i]).length;
+    }
+  }
+  assert.ok(replaced > 100, `only ${replaced} lines replaced`);
+});
+
+// --max-columns by its letter, the ways ripgrep takes it: -M 30, -M30, -M=30, and after other letters of the same
+// argument that take no value (-nM30). What is the value of another option is not it: the pattern of -eM30 and of
+// -e -M30, the text of -r -M30. Each with what ripgrep 15.1 prints, or with how it ends.
+test('rg takes -M with its value in one argument, alone or after other letters, and never out of the value of another option', async () => {
+  const { dir, rg } = await longLines();
+  const cut = '[Omitted long line]';
+  const m = 'm'.repeat(40);
+  fs.writeFileSync(path.join(dir, 'm.txt'), `M30 here\nand -M30 here\n${m} M30 long\n`);
+  const numbered = ['1:at 12:30:45 needle here', `2:${cut}`, '5:last needle'];
+  const whole = ['1:at 12:30:45 needle here', `2:${LONG.numbers}`, '5:last needle'];
+  const cases = [
+    // Its value in the same argument.
+    [['-M30', '-n', 'needle', 'v1-2-3.txt'], numbered],
+    [['-M=30', '-n', 'needle', 'v1-2-3.txt'], numbered],
+    // After letters that take no value: its value in that argument, or the next.
+    [['-nM30', 'needle', 'v1-2-3.txt'], numbered],
+    [['-nM=30', 'needle', 'v1-2-3.txt'], numbered],
+    [['-nM', '30', 'needle', 'v1-2-3.txt'], numbered],
+    [['-niM30', 'needle', '2026-12-13-notes.txt', 'a.txt'], ['2026-12-13-notes.txt:1:short needle', `2026-12-13-notes.txt:2:${cut}`, 'a.txt:1:beta needle', 'a.txt:2:Needle upper', `a.txt:3:${cut}`]],
+    [['-NM30', 'needle'], [`2026-12-13-notes.txt:${cut}`, '2026-12-13-notes.txt:short needle', `a.txt:${cut}`, 'a.txt:beta needle', 'log-2-3.txt:needle in log', `refs.txt:${cut}`, `v1-2-3.txt:${cut}`, 'v1-2-3.txt:at 12:30:45 needle here', 'v1-2-3.txt:last needle']],
+    [['-nM30', 'needle'], numbered, 'v1-2-3.txt'],
+    // Anywhere among the options: after the pattern, after an option and its value, before the --.
+    [['needle', '-nM30', 'v1-2-3.txt'], numbered],
+    [['-e', 'needle', '-nM30', 'v1-2-3.txt'], numbered],
+    [['-C1', '-nM30', 'last needle', 'v1-2-3.txt'], [`4-${cut}`, '5:last needle']],
+    [['-nC', '1', '-M30', 'last needle', 'v1-2-3.txt'], [`4-${cut}`, '5:last needle']],
+    [['-nM30', '--', 'needle', 'v1-2-3.txt'], numbered],
+    // The last one counts, and 0 is no limit.
+    [['-M100', '-nM30', 'needle', 'v1-2-3.txt'], numbered],
+    [['-nM30', '-M100', 'needle', 'v1-2-3.txt'], whole],
+    [['-nM30', '--max-columns', '0', 'needle', 'v1-2-3.txt'], whole],
+    [['-nM0', 'needle', 'v1-2-3.txt'], whole],
+    // The pattern -e takes, from its own argument or the next, is no -M ...
+    [['-eM30', 'm.txt'], ['M30 here', 'and -M30 here', `${m} M30 long`]],
+    [['-neM30', 'm.txt'], ['1:M30 here', '2:and -M30 here', `3:${m} M30 long`]],
+    [['-e', '-M30', 'm.txt'], ['and -M30 here']],
+    [['--regexp', '-M30', '-n', 'm.txt'], ['2:and -M30 here']],
+    // ... nor is the text put in a match's place, whichever way the limit is written.
+    [['-r', '-M30', 'M30', 'm.txt'], ['-M30 here', 'and --M30 here', `${m} -M30 long`]],
+    [['--replace', '--max-columns=5', 'M30', 'm.txt'], ['--max-columns=5 here', 'and ---max-columns=5 here', `${m} --max-columns=5 long`]],
+    [['-r', '-M', '-n', 'M30', 'm.txt'], ['1:-M here', '2:and --M here', `3:${m} -M long`]],
+    // Both: a limit, and a pattern that reads like one.
+    [['-M30', '-neM30', 'm.txt'], ['1:M30 here', '2:and -M30 here', `3:${cut}`]],
+    [['-nM30', '-e', '-M30', 'm.txt'], ['2:and -M30 here']],
+  ];
+  for (const [args, lines, piped] of cases) {
+    const said = await rg(args, piped);
+    assert.deepEqual(said.sort(), lines.sort(), `rg ${args.join(' ')}${piped ? ` < ${piped}` : ''}`);
+  }
+  // A value that is no number, or none, and the number another letter takes with M30 after it: the search does not run.
+  const ends = async (args) => (await (await runtime()).spawn(spec(['/bin/rg', ...args], dir)).done).exitCode;
+  for (const args of [['-M30n', 'needle', 'v1-2-3.txt'], ['-Mabc', 'needle', 'v1-2-3.txt'], ['-M', 'abc', 'needle', 'v1-2-3.txt'], ['-M', '-n', 'needle', 'v1-2-3.txt'], ['--max-columns', 'abc', 'needle', 'v1-2-3.txt'], ['needle', 'v1-2-3.txt', '-nM'], ['-nA1M30', 'needle', 'v1-2-3.txt']]) {
+    assert.equal(await ends(args), 2, `rg ${args.join(' ')}`);
+  }
 });
 
 test('/dev/null works confined and unconfined; **/ globs match at the root', async () => {

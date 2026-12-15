@@ -2,8 +2,7 @@ import Foundation
 import StoreKit
 
 /// Fish Pocket Global, the edition for outside mainland China, where the features for there come.
-/// The mainland edition always has a row for it under 探索 → 其他 (on an iPad before iOS 18, in
-/// 设置's links; `listed`). While `announces` is on, a page says so once when the app opens
+/// The mainland edition always has a row for it under 探索 → 其他 (`listed`). While `announces` is on, a page says so once when the app opens
 /// (`GlobalEditionSheet`), to those using an App Store outside mainland China (`applies`): the place
 /// is the App Store's (`Storefront`), the one the user downloads from, not the device's region;
 /// unknown, the page is not shown.

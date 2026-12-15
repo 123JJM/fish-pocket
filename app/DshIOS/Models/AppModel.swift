@@ -16,9 +16,10 @@ struct Workspace: Identifiable, Hashable {
     }
 
     /// The first-use workspace keeps its fixed directory name as title; show it in the reader's language.
-    /// The one Mini Apps' conversations go to (`MiniAppAgent`) is named for them.
+    /// The ones Mini Apps' conversations (`MiniAppAgent`) and the chat mode's (`ChatWorkspace`) go to are named for them.
     var displayTitle: String {
         if path == MiniAppStore.enginePath { return String(localized: "Mini Apps") }
+        if path == ChatWorkspace.enginePath { return String(localized: "聊天") }
         return title == "default-workspace" ? String(localized: "默认工作区") : title
     }
 }
@@ -105,6 +106,8 @@ struct NewSessionRequest: Equatable {
     var draft: String?
     /// A question written for the reader (询问 AI): sent as the conversation's first message.
     var prompt: String?
+    /// A draft sent from the chat mode's new-conversation page, to go from here (`ChatWorkspace`).
+    var carried: ComposerModel.CarriedDraft?
 }
 
 /// A rename dialog for a session (the system alert) or a workspace (a sheet).
@@ -138,6 +141,8 @@ final class AppModel {
     var workspaces: [Workspace] { allWorkspaces }
     private(set) var pinned: [String] = []
     private(set) var archived: Set<String> = []
+    /// `workspace/follow` has sent its baseline: the workspaces, what is archived, what is pinned.
+    @ObservationIgnored private var workspacesRead = false
     /// Conversations deleted for good since launch: the one on screen among them is left, as an
     /// archived one is.
     private(set) var deleted: Set<String> = []
@@ -148,6 +153,11 @@ final class AppModel {
     /// turn's first frames as the message just sent settles. Every other change to `sessions` is
     /// followed by `syncListed()`.
     private(set) var listed: [String: SessionSummary] = [:]
+    /// Whether the list has been read whole from this engine. Until it has, an empty list says
+    /// nothing about whether there are conversations: misplaced session folders keep it from
+    /// reading (`RecoveryState.misplacedSessions`), and the engine restarted to move them aside
+    /// can send its workspaces to this client before its list.
+    private(set) var sessionListRead = false
     /// Live per-session projections from `session/control` (title, todos, inbox…), read through
     /// `control(_:_:)`. Each value is observed by itself: the Host sends a frame for every event
     /// it commits, a dozen in a turn's first second, and as one dictionary each of them redrew
@@ -184,6 +194,8 @@ final class AppModel {
     var pendingPrompts: [String: String] = [:]
     /// Files another app shared, waiting for a session's composer to attach them.
     var pendingFiles: [String: SharedFiles] = [:]
+    /// A draft to send from this conversation as it shows (`ChatWorkspace`), its attachments uploading here first.
+    var pendingCarried: [String: ComposerModel.CarriedDraft] = [:]
     /// Sessions whose composer takes the keyboard when it appears (`fishpocket://new`).
     var pendingFocus: Set<String> = []
     /// A session to open in the main view (set through `open(session:)`; the root view consumes it).
@@ -192,18 +204,14 @@ final class AppModel {
     var pluginStoreRequest: UUID?
     /// Open the engine's web version, where plugin interfaces live (the root view consumes it).
     var webRequest: UUID?
-    /// Open 模型设置, the sidebar's row before iOS 18 on iPad (the root view consumes it).
+    /// Open 模型设置 in a sheet, from the drawer's corner button (the root view consumes it).
     var modelSettingsRequest: UUID?
     /// Open the connectors (the root view consumes it).
     var connectorsRequest: UUID?
     /// Open 操控手机, the iCTRL switch (the root view consumes it).
     var phoneControlRequest: UUID?
-    /// Open the 快捷指令 guide, the sidebar's row before iOS 18 on iPad (the root view consumes it).
-    var shortcutsRequest: UUID?
     /// The drawer's 我的应用 row: the shell opens the page.
     var miniAppsRequest: UUID?
-    /// The drawer's 活动 row: the shell opens the page.
-    var todoRequest: UUID?
     /// A credential step to open (set through `requestCredentials`; the root view consumes it).
     var credentialRequest: (step: CredentialStep, token: UUID)?
     /// The session in the main view, kept by the root view (unread completions skip it).
@@ -271,6 +279,74 @@ final class AppModel {
         fishPocket.onRuntimeKeyChange = { [weak self] in
             guard let self else { return }
             Task { await FishPocketImageGen.sync(in: self.settings) }
+            // Icons Mini Apps drew that waited for the account.
+            MiniAppIconWork.shared.accountChanged()
+        }
+        // Usage statistics, once a day: how the app is set up, as counts and kinds only (`Telemetry`).
+        Telemetry.shared.describe = { [weak self] in
+            guard let self else { return [:] }
+            let provider = ModelCatalog.shared.defaultSelection?.provider
+            let model = switch provider {
+            case nil: "none"
+            // Fish Pocket credits, a DeepSeek account or a DeepSeek API key by name; any other service
+            // (a custom one has the name the user gave it) only as "other".
+            case FishPocketAPI.provider, "deepseek-account", "deepseek-official": provider ?? "none"
+            default: "other"
+            }
+            var props: [String: JSON] = [
+                "signed_in": .bool(self.fishPocket.signedIn),
+                "default_model": .string(model),
+                "miniapps": .number(Double(MiniAppStore.shared.mine.count)),
+            ]
+            if !self.botTeam.team.isNull {
+                props["bots"] = .number(Double(self.botTeam.bots.count))
+                props["groups"] = .number(Double(self.botTeam.rooms.count))
+                // Connected services by count only: a connector the user added has a name they chose.
+                props["connectors"] = .number(Double(self.botTeam.connectors.filter { $0["state"].string == "ready" }.count))
+                // Chat apps by platform (`wechat`, `telegram`), the names DS Bot gives them.
+                let platforms = Set(self.botTeam.team["im"]["connections"].array
+                    .filter { $0["enabled"].bool ?? true }
+                    .compactMap { $0["platform"].string?.lowercased() }
+                    .filter { $0.range(of: #"^[a-z0-9_-]{1,24}$"#, options: .regularExpression) != nil })
+                props["chat_apps"] = .string(platforms.sorted().joined(separator: ","))
+            }
+            props["install_days"] = .number(Double(Telemetry.installDays))
+            props["automations"] = .number(Double(self.scheduleCatalog.filter(ScheduleRule.isArmed).count))
+            // The device features the agent may use now (switched on in the app or allowed by iOS), by
+            // their fixed ids; those that need no permission are left out, they are always there.
+            props["device_on"] = .string(NativeCapability.all.filter { capability in
+                guard capability.appGated || capability.systemPermission != nil,
+                      case .allowed = CapabilityAccess.immediateStatus(of: capability) else { return false }
+                return true
+            }.map(\.id).sorted().joined(separator: ","))
+            props["voice_route"] = .string(VolcSpeech.shared.route.rawValue)
+            props["read_aloud"] = .string(VoicePreferences.shared.readingSource.rawValue)
+            props["desk_pet"] = .bool(PetDefaults.isEnabled)
+            props["keep_alive"] = .bool(UserDefaults.standard.object(forKey: BackgroundKeeper.enabledKey) as? Bool ?? true)
+            props["keep_alive_on_demand"] = .bool(UserDefaults.standard.object(forKey: BackgroundKeeper.onDemandKey) as? Bool ?? BackgroundKeeper.onDemandDefault)
+            props["remote_devices"] = .number(Double(self.remote.devices.count))
+            props["pinned_miniapp"] = .bool(UserDefaults.standard.string(forKey: "dsh.miniApp.pinned") != nil)
+            return props
+        }
+        // What the agent did in every session, counted in the engine (engine/plugins/ios-telemetry).
+        Telemetry.shared.engineCounts = { [weak self] on in
+            guard let self, self.connected else { return nil }
+            var components = URLComponents(url: self.client.origin.appendingPathComponent("api/ios-telemetry"), resolvingAgainstBaseURL: false)!
+            components.queryItems = [URLQueryItem(name: "enabled", value: on ? "1" : "0")]
+            var request = self.client.request(components.url!)
+            request.timeoutInterval = 10
+            guard let (data, _) = try? await self.client.session.data(for: request),
+                  let value = try? JSONDecoder().decode(JSON.self, from: data) else { return nil }
+            var counts: [String: Int] = [:]
+            for (name, amount) in value["counts"].object { if let amount = amount.int { counts[name] = amount } }
+            return counts
+        }
+        // While signed in, the service learns which account this install's statistics belong to.
+        Telemetry.shared.account = { [weak self] in
+            guard let account = self?.fishPocket, account.signedIn, let uid = account.user?.uid, !uid.isEmpty else { return nil }
+            return Telemetry.Account(uid: uid) { installId in
+                (try? await account.sendSignedIn("POST", "v1/telemetry/install", body: .object(["installId": .string(installId)]))) != nil
+            }
         }
     }
 
@@ -281,11 +357,15 @@ final class AppModel {
             // The list is read whole once the engine's events reach here and kept by them after, as
             // the web keeps it: read before, what changed until the stream opened would be missed.
             followRemoteEvents()
+            // Sent for beside the list, as the web does: the engine answers it from memory, long
+            // before the list, which reads every session's file. The lists wait for it (`syncListed`).
+            followWorkspaces()
             let ready = ContinuousClock.now + .seconds(3)
             while !connected, ContinuousClock.now < ready { try? await Task.sleep(for: .milliseconds(20)) }
             await refreshSessions()
             await reloadTheme()
-            followWorkspaces()
+            // After the list: its baseline corrects the blank mark of sessions the list holds
+            // (`noteListMetadata`).
             followControl()
             followScheduleCatalog()
             followJobs()
@@ -491,11 +571,16 @@ final class AppModel {
             // Assigned, not changed in place: an equal value assigned redraws nothing.
             completionUnread = completionUnread.intersection(next.keys)
             sessions = next
+            if !sessionListRead { sessionListRead = true }
             sessionsChanged()
         } catch is CancellationError {
         } catch let error as URLError where error.code == .cancelled {
         } catch {
-            showToast(error.localizedDescription, tone: .warning)
+            // Session folders the engine found misplaced keep the list from reading; the app asks
+            // about them (MisplacedSessionsSheet), so the engine's own words would only repeat it.
+            if NodeEngine.shared.recovery?.misplacedSessions?.isEmpty ?? true {
+                showToast(error.localizedDescription, tone: .warning)
+            }
         }
         listSyncTask?.cancel()
         syncListed()
@@ -599,7 +684,15 @@ final class AppModel {
         }
     }
 
+    /// Not before the workspaces' baseline: without it the lists cannot leave out what is archived,
+    /// put what is pinned first or group by workspace, and showed all of it for a moment (#599). It
+    /// comes first as a rule (`connect`); an engine that cannot list its workspaces (misplaced
+    /// session folders) cannot list its sessions either.
     private func syncListed() {
+        guard workspacesRead else {
+            LaunchTrace.log("session list held for the workspaces")
+            return
+        }
         if listed != sessions { listed = sessions }
     }
 
@@ -779,7 +872,7 @@ final class AppModel {
         let busy = !running.isEmpty
         if MiniAppPublisher.agentBusy != busy {
             MiniAppPublisher.agentBusy = busy
-            if !busy { MiniAppStore.shared.refresh() }
+            if !busy { MiniAppStore.shared.refreshInBackground() }
         }
         BackgroundKeeper.shared.update(running: runningWork.map(\.title), keepAlive: keepsAppAlive)
     }
@@ -840,6 +933,10 @@ final class AppModel {
             archived = Set(frame["value"]["archivedSessionIds"].array.compactMap(\.string))
             BrowserModel.releasePages(of: archived.subtracting(before))
             pinned = frame["value"]["pinnedSessionIds"].array.compactMap(\.string)
+            if !workspacesRead {
+                workspacesRead = true
+                syncListed()
+            }
         case "upsert":
             let workspace = Workspace(frame["workspace"])
             if let index = allWorkspaces.firstIndex(where: { $0.id == workspace.id }) { allWorkspaces[index] = workspace }
@@ -943,6 +1040,8 @@ final class AppModel {
             generation += 1
             // Read before any page asks: a conversation opened now names its model in its first frame.
             Task { await ModelCatalog.shared.load(app: self) }
+            // The engine learns whether to count what the agent does (a fresh one does not know yet).
+            Task { await Telemetry.shared.engineConnected() }
             if reconnect { await refreshSessions() }
             await cordis.refresh(app: self)
         case "waterfall":
@@ -1028,6 +1127,7 @@ final class AppModel {
     /// A new conversation in `workspace`; a blank session already there is reused
     /// (the engine hands it back while it is still blank), so opening "new" twice adds nothing.
     /// `agentPreset` binds the new session to a preset; only a blank session already on it is reused.
+    /// Without one, a blank left on the chat mode (`ChatModeSwitch`) is not: the new one opens on Agent.
     ///
     /// As the web does, the new session goes into `sessions` as soon as the engine names it, and a
     /// second ask for the same workspace and preset while the first is out waits for it instead of
@@ -1054,7 +1154,8 @@ final class AppModel {
         let reusable = workspace.sessionIds.first { id in
             guard let summary = sessions[id], summary.blank, !archived.contains(id),
                   (summary.cwd ?? workspace.path) == workspace.path else { return false }
-            guard let agentPreset, let listed = presetId(of: id) else { return true }
+            guard let agentPreset else { return presetId(of: id) != AgentPresetCatalog.chat }
+            guard let listed = presetId(of: id) else { return true }
             return listed == agentPreset
         }
         if let reusable { request["sessionId"] = .string(reusable) }

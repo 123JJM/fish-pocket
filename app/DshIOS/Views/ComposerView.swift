@@ -50,19 +50,26 @@ struct ModelPicker: View {
         let parts = [context.lineName(model), context.effortName(model)].compactMap { $0 }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
-
-    /// C-109: DeepSeek's `deepseek-flash` served as DeepSeek-V4.1-Flash carries the 「1017」 tag.
-    static func is1017(_ choice: ModelChoice) -> Bool {
-        ["deepseek-account", "deepseek-official"].contains(choice.provider) && choice.model == "deepseek-flash" && choice.name == "DeepSeek-V4.1-Flash"
-    }
 }
 
-/// The 「1017」 info tag after the model name.
-struct Badge1017: View {
+/// The label the catalog gives a model (C-109: DeepSeek's 「1214」 after DeepSeek-V4.1-Flash).
+struct ModelBadgeTag: View {
+    let badge: ModelBadge
+
     var body: some View {
-        Text("1017").font(.caption2.weight(.semibold)).foregroundStyle(Color.accentColor)
+        Text(badge.text).font(.caption2.weight(.semibold)).foregroundStyle(tint)
+            .lineLimit(1).fixedSize()
             .padding(.horizontal, 5).padding(.vertical, 1)
-            .background(Color.accentColor.opacity(0.12), in: Capsule())
+            .background(tint.opacity(0.12), in: Capsule())
+    }
+
+    private var tint: Color {
+        switch badge.tone {
+        case "info": Color.accentColor
+        case "success": .green
+        case "warning": .orange
+        default: Palette.secondary
+        }
     }
 }
 
@@ -96,6 +103,9 @@ struct ComposerView: View {
     /// A question the shell wrote for the reader (询问 AI): sent as soon as the conversation shows.
     var pendingPrompt: String?
     var consumePrompt: () -> Void = {}
+    /// The chat mode's first message, sent from here (`ChatWorkspace`) once its attachments are up.
+    var pendingCarried: ComposerModel.CarriedDraft?
+    var consumeCarried: () -> Void = {}
     /// Take the keyboard once shown (`fishpocket://new` from a widget).
     var focusOnAppear = false
     var consumeFocus: () -> Void = {}
@@ -187,6 +197,14 @@ struct ComposerView: View {
             consumePrompt()
             voice.mode = false
             composer.send(prompt: pendingPrompt)
+        }
+        .task(id: pendingCarried) {
+            guard let pendingCarried else { return }
+            consumeCarried()
+            voice.mode = false
+            // The model it was written for, before the message goes.
+            if let selection = pendingCarried.model { await ChatWorkspace.choose(selection, for: model.sessionId, app: app) }
+            composer.adopt(pendingCarried)
         }
         .task(id: focusOnAppear) {
             guard focusOnAppear else { return }
@@ -307,9 +325,19 @@ struct ComposerView: View {
         .onChange(of: app.settingsRevision) { Task { await context.loadSettings(app: app) } }
     }
 
+    /// A blank conversation in the chat mode outside the 「聊天」 folder (`ChatWorkspace`): its first
+    /// message is sent from a conversation made there.
+    private var leavesForChat: Bool {
+        botComposer == nil && model.subagentAddress == nil && !model.hasItems && model.live.isEmpty && !model.running
+            && composer.bubbles.isEmpty && ChatModeSwitch.isOn(model, app.agentPresets)
+            && !ChatWorkspace.isIt(app.workspace(of: model.sessionId))
+    }
+
     /// The `/` or `@` token being typed. It needs the keyboard: hiding it folds the panel.
+    /// The chat mode has neither, as its ＋ tray has neither: there both are plain text.
     private var activeTrigger: TriggerHit? {
-        guard focused, let hit = TriggerHit.detect(in: composer.text) else { return nil }
+        guard focused, botComposer == nil ? !ChatModeSwitch.isOn(model, app.agentPresets) : true,
+              let hit = TriggerHit.detect(in: composer.text) else { return nil }
         // Once a command claims the draft, a later `/` is text (`@` stays live).
         if hit.trigger == "/", !hit.leading, context.resolve(line: composer.text)?.0.hint != nil { return nil }
         return hit
@@ -602,9 +630,9 @@ struct ComposerView: View {
             Task { _ = await MicrophoneAccess.request() }
             return
         }
-        Haptics.firm()
         Task {
-            let failure = await voice.begin(reachedLimit: releaseHold) { message in
+            // The buzz says "speak now": it waits for the microphone, not the touch.
+            let failure = await voice.begin(live: { Haptics.firm() }, reachedLimit: releaseHold) { message in
                 Haptics.error()
                 app.showToast(message)
             }
@@ -691,6 +719,12 @@ struct ComposerView: View {
     }
 
     private func send(_ gesture: ComposerModel.Gesture, commandsRead: Bool = false) {
+        // The chat mode's first message goes from the 「聊天」 folder, not from this page's workspace.
+        if leavesForChat {
+            Haptics.tap()
+            Task { await ChatWorkspace.send(from: model, app: app) { if focused { clearFocusedTextInput() } } }
+            return
+        }
         let trimmed = composer.text.trimmingCharacters(in: .whitespacesAndNewlines)
         // The client's own commands, typed bare.
         if composer.attachments.isEmpty, trimmed == "/model" || trimmed == "/file" {

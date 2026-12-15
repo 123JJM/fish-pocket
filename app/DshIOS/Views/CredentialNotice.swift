@@ -23,7 +23,7 @@ struct CredentialNotice: View {
         return nil
     }
 
-    /// What a credential is added for: the conversation's model, unless that is the official route's.
+    /// Where a key that stopped working is replaced: the conversation's model's, unless that is the official route's.
     private var keyStep: AppModel.CredentialStep {
         switch model.modelCatalog?.selection(model)?.provider {
         case nil, "deepseek-official", "deepseek-account": .officialKey
@@ -66,15 +66,19 @@ struct CredentialNotice: View {
                 case (.missing, nil):
                     EmptyView()
                 case (.missing, false?):
-                    card("需要先登录或添加 API Key", missingDetail) {
-                        // The official route's key is DeepSeek's: say so, on a row of its own.
-                        Button(keyStep == .officialKey ? "添加 DeepSeek API Key" : "添加 API Key") { app.requestCredentials(keyStep) }
-                            .buttonStyle(.capsule(.outline, height: 36))
-                    } below: {
-                        HStack(spacing: 8) {
+                    // Only the two sign-ins, Fish Pocket first; an API key is added in settings, not offered here.
+                    if app.fishPocket.available {
+                        card("需要登录", "登录 Fish Pocket 或 DeepSeek 账号，就能开始对话。") {
+                            Button("登录 Fish Pocket") { app.requestCredentials(.fishPocket) }
+                                .buttonStyle(.capsule(.primary, height: 36))
+                        } below: {
                             Button("登录 DeepSeek") { app.requestCredentials(.signIn) }
                                 .buttonStyle(.capsule(.outline, height: 36))
-                            if app.fishPocket.available { fishPocketButton }
+                        }
+                    } else {
+                        card("需要登录", "登录 DeepSeek 账号，就能开始对话。") {
+                            Button("登录 DeepSeek") { app.requestCredentials(.signIn) }
+                                .buttonStyle(.capsule(.primary, height: 36))
                         }
                     }
                 case (.missing, true?):
@@ -98,15 +102,6 @@ struct CredentialNotice: View {
         }
     }
 
-    private var missingDetail: LocalizedStringKey {
-        switch (keyStep == .officialKey, app.fishPocket.available) {
-        case (true, true): "登录 DeepSeek 或 Fish Pocket 账号，或者添加 DeepSeek API Key，就能开始对话。"
-        case (true, false): "登录 DeepSeek 账号，或添加一个 DeepSeek API Key，就能开始对话。"
-        case (false, true): "登录 DeepSeek 或 Fish Pocket 账号，或者添加 API Key，就能开始对话。"
-        case (false, false): "登录 DeepSeek 账号，或添加一个 API Key，就能开始对话。"
-        }
-    }
-
     private var record: some View {
         Text(problem == .missing ? "这条消息发送时还没有配置模型。" : "这条消息发送时 API Key 无法使用。")
             .font(.footnote)
@@ -122,12 +117,6 @@ struct CredentialNotice: View {
             }
             .buttonStyle(.capsule(.primary, height: 36))
         }
-    }
-
-    /// The third way in beside the DeepSeek account and a key, when this build has the service.
-    private var fishPocketButton: some View {
-        Button("登录 Fish Pocket") { app.requestCredentials(.fishPocket) }
-            .buttonStyle(.capsule(.outline, height: 36))
     }
 
     private func card<Actions: View>(_ title: LocalizedStringKey, _ detail: LocalizedStringKey, @ViewBuilder actions: () -> Actions) -> some View {
