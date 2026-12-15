@@ -267,13 +267,18 @@ struct AttachmentThumb: View {
 }
 
 /// Full-screen image: pinch or double-tap to zoom, drag to pan, share or close. Opened from a
-/// conversation, 标注 draws on it and puts the marked copy into that conversation's draft.
+/// conversation, 标注 draws on it and puts the marked copy into that conversation's draft;
+/// opened from the draft itself, the marked copy takes the picture's place there (`mark`).
 struct ImageViewer: View {
     let image: UIImage
     var name: String?
     /// Reads the picture's original bytes, so 分享 hands over the file as it is: decoding and
     /// encoding again would drop what is written in it, a generated picture's AI label among it.
     var original: (() async -> Data?)?
+    /// The original already in a file of its own (a picture in the draft): 分享 hands it over as it is.
+    var file: URL?
+    /// Where the marked copy goes instead of being added to the draft; returns the refusal to show.
+    var mark: ((UIImage) -> String?)?
     /// A generated picture that goes out with 「AI生成」 drawn on it (`AIMark.stamped`) instead of as it is.
     var stamps = false
     @State private var originalFile: URL?
@@ -342,7 +347,7 @@ struct ImageViewer: View {
             .padding(.horizontal, 8)
         }
         .overlay(alignment: .bottom) {
-            if model != nil {
+            if model != nil || mark != nil {
                 Button { marking = true } label: {
                     Label("标注", systemImage: "pencil.tip.crop.circle")
                         .font(.body.weight(.semibold))
@@ -357,13 +362,13 @@ struct ImageViewer: View {
         }
         .statusBarHidden()
         .task {
+            if let file { originalFile = file; return }
             if !stamps, let original, let data = await original() { originalFile = OriginalPicture.file(data, named: name) }
         }
         .fullScreenCover(isPresented: $marking) {
             MarkupCanvas(picture: image.still) { marked in
-                if let refusal = model?.composer.addImage(marked, name: String(localized: "标注") + ".jpg") {
-                    app?.showToast(refusal)
-                }
+                let refusal: String? = if let mark { mark(marked) } else { model?.composer.addImage(marked, name: String(localized: "标注") + ".jpg") }
+                if let refusal { app?.showToast(refusal) }
                 // Back to the conversation, where the marked copy now waits in the draft.
                 DispatchQueue.main.async { dismiss() }
             }
