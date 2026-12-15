@@ -271,7 +271,7 @@ function miniApps() {
   const browser = { x: 250, y: 320, w: 180, h: 64, kind: 'app', title: 'Agent 的浏览器', lines: ['截图自查'] };
   const entries = { x: 470, y: 320, w: 180, h: 64, kind: 'app', title: '入口', lines: ['探索页 · 聊天卡片 · 小组件'] };
   const screen = { x: 690, y: 320, w: 170, h: 64, kind: 'app', title: '全屏页面', lines: ['独立存储 · 拦本机地址'] };
-  const sdk = { x: 690, y: 460, w: 170, h: 76, kind: 'app', title: 'MiniAppBridge', lines: ['`window.fishpocket`', '只认本应用的主框架'] };
+  const sdk = { x: 690, y: 460, w: 170, h: 96, kind: 'app', title: 'MiniAppBridge', lines: ['`window.fishpocket`', '只认本应用的主框架', '代发不受跨域限制的请求'] };
   const data = { x: 470, y: 460, w: 180, h: 76, kind: 'data', title: '应用数据', lines: ['`~/apps/<id>/.data/`', '一个键一个 JSON 文件'] };
   const native = { x: 690, y: 600, w: 170, h: 76, kind: 'bridge', title: '本机能力', lines: ['先过 App 的授权卡片', '和 Agent 同一张能力表'] };
   const sessions = { x: 470, y: 600, w: 180, h: 76, kind: 'eng', title: 'Mini App 的会话', lines: ['单独的工作区', '列表里叫「Mini Apps」'] };
@@ -279,7 +279,7 @@ function miniApps() {
   const imported = { x: 40, y: 600, w: 210, h: 76, kind: 'data', title: '导入的（国际版）', lines: ['`~/apps-imported/<id>/`', '受限：只给网页本来有的'] };
   return {
     h: 740,
-    label: 'Mini Apps：Agent 写开发版，App 发布成快照，由 MiniAppServer 提供给全屏页面；页面经 MiniAppBridge 读写应用数据、调 Agent、在用户允许后用本机能力；用户允许后台运行的，另有后台脚本接着跑；国际版从文件导入的放在单独的目录、受限运行，用户的 Agent 读过代码、复制进 ~/apps 后才是用户自己的',
+    label: 'Mini Apps：Agent 写开发版，App 发布成快照，由 MiniAppServer 提供给全屏页面；页面经 MiniAppBridge 读写应用数据、调 Agent、代发网络请求、在用户允许后用本机能力；用户允许后台运行的，另有后台脚本接着跑；国际版从文件导入的放在单独的目录、受限运行，用户的 Agent 读过代码、复制进 ~/apps 后才是用户自己的',
     boxes: [agent, dev, pub, build, preview, server, browser, entries, screen, sdk, data, native, sessions, bg, imported],
     edges: [
       edge(agent, dev, { from: 'r', to: 'l' }),
