@@ -14,10 +14,13 @@ struct HoldToTalk: View {
             switch voice.phase {
             case .idle:
                 Text("按住说话").font(.callout.weight(.semibold)).foregroundStyle(Palette.ink)
-            case .listening:
+            case .starting, .listening:
+                // Faint until the microphone hears: the bar answers the touch, the waveform says speak.
                 VoiceWaveform(levels: voice.levels, color: Palette.onInk)
                     .frame(height: 26)
                     .padding(.horizontal, 4)
+                    .opacity(voice.phase == .listening ? 1 : 0.3)
+                    .animation(.easeOut(duration: 0.12), value: voice.phase)
             case .finishing:
                 HStack(spacing: 8) {
                     ProgressView().controlSize(.small).tint(Palette.secondary)
@@ -173,7 +176,9 @@ struct VoiceHoldOverlay: View {
         .padding(.vertical, 12)
         .background(Palette.bubble, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         .frame(maxWidth: .infinity, alignment: .trailing)
-        .opacity(voice.cancelArmed ? 0.35 : 1)
+        // 正在听… only once it is true.
+        .opacity(voice.phase == .starting ? 0 : voice.cancelArmed ? 0.35 : 1)
+        .animation(.easeOut(duration: 0.12), value: voice.phase)
     }
 
     private var cancelTarget: some View {
