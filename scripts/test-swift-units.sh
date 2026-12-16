@@ -26,6 +26,7 @@ run StreamMuxTests app/DshIOS/Core/JSON.swift app/DshIOS/Core/EngineClient.swift
 run ConnectorListTests app/DshIOS/Core/JSON.swift app/DshIOS/Core/SVGPath.swift app/DshIOS/Core/ConnectorList.swift
 run BrowserPreviewSettingTests app/DshIOS/Browser/BrowserPreviewSetting.swift
 run GroupMembersTests app/DshIOS/Browser/GroupMembers.swift
+run TimelineWindowTests app/DshIOS/Models/TimelineWindow.swift
 run OutputCutTests app/DshIOS/Core/OutputCut.swift
 run BareLinksTests app/DshIOS/Core/BareLinks.swift
 run BottomDocksTests app/DshIOS/Core/BottomDocks.swift
