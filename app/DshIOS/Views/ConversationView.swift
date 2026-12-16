@@ -187,6 +187,12 @@ struct ConversationView: View {
                 content.onScrollPhaseChange { _, phase in
                     viewport.rested = phase == .idle ? viewport.readingPlace : nil
                 }
+                // Half-opening the Duo changes the inset at the fold without
+                // replacing this page. Re-align after its rows have rewrapped.
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { old, new in
+                    guard old != new, viewport.rested != nil else { return }
+                    Task { @MainActor in viewport.restorePlace() }
+                }
             } else {
                 content
             }

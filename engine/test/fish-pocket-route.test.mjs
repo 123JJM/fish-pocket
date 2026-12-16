@@ -186,15 +186,15 @@ test('models appear only once the runtime key is stored', async () => {
   }
 });
 
-test('the gateway\'s model listing replaces the built-in models and tells the app', async () => {
+test('the gateway\'s model listing replaces the built-in models and tells the app', async (t) => {
   const server = await gateway();
   try {
     const seen = {};
     const adapter = await mount(server.api, new Map([[REF, KEY]]), seen);
     await adapter.listModels('fish-pocket');
-    await settle();
+    // The first call returns the built-in models before the gateway finishes.
+    await t.waitFor(() => assert.deepEqual(seen.updates, ['fish-pocket']), { timeout: 3000 });
     assert.equal(server.listings[0].headers.authorization, `Bearer ${KEY}`);
-    assert.deepEqual(seen.updates, ['fish-pocket']);
     const listed = await adapter.listModels('fish-pocket');
     // The image model is not a chat model.
     assert.deepEqual(listed.map((m) => [m.id, m.name, m.inputModalities]), [
@@ -204,6 +204,7 @@ test('the gateway\'s model listing replaces the built-in models and tells the ap
     // Fresh for an hour: asking again does not read it again.
     await settle();
     assert.equal(server.listings.length, 1);
+    assert.deepEqual(seen.updates, ['fish-pocket']);
     // A listed model takes requests, with the efforts the listing gave it.
     await run(adapter, turn('max', 'deepseek-v4-pro'));
     assert.equal(server.requests[0].body.model, 'deepseek-v4-pro');
