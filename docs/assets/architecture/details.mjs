@@ -210,6 +210,7 @@ function engine() {
     h: 430,
     label: '中层：App 启动 Node，main.mjs 在 Worker 里跑 boot.mjs，启动 DSH 引擎；插件来自官方、我们的 iOS 插件、内置第三方和插件市场',
     boxes: [swift, main, boot, dsh, official, ours, builtin, market, skills],
+    notes: [{ x: 450, y: 29, anchor: 'middle', text: '本机端口反复拒绝连接时，NodeEngine 通过 main.mjs 通知 ios-host 检查并恢复监听，Worker 继续运行。' }],
     edges: [
       edge(swift, main, { from: 'r', to: 'l', fromAt: 0.35, toAt: 0.35 }),
       edge(main, swift, { from: 'l', to: 'r', fromAt: 0.7, toAt: 0.7, dashed: true }),

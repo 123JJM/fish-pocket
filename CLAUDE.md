@@ -504,7 +504,7 @@ iOS 17、18 上，弹出页（sheet、全屏页）里的 `ShareLink` 会从窗�
 
 「活动」（以前叫「待办」，代码里仍是 `tab.todo`、`fp.todo`、`-dshOpen todo`）列出 Agent 在这台手机上有哪些事，分两类。页面是 `ActivityPage.swift`。
 
-- **要引擎在后台继续运行的**：后台任务（开发服务器这类，经引擎插件 `engine/plugins/ios-jobs` 一次读全部会话的）、开启的自动化、连着的聊天软件（Bot 设置 → 聊天软件，ds-bot 的 IM 桥在引擎里跑，App 被挂起就收不到消息），进行中的会话（含子智能体、Bot、群聊），以及在后台运行的 Mini App（后台脚本，见 Mini Apps 一节）。这一类就是后台保活的唯一依据（`app/DshIOS/Models/BackgroundWork.swift`）：有内容且「静音音频」开着时，`BackgroundKeeper` 在后台播放静音音频；清单空了 75 秒后停掉音频，让系统照常挂起 App。语音通话期间不放静音音频（通话自己的音频会话让 App 保持运行），通话结束后清单还有内容才恢复。
+- **要引擎在后台继续运行的**：后台任务（开发服务器这类，经引擎插件 `engine/plugins/ios-jobs` 一次读全部会话的）、开启的自动化、连着的聊天软件（Bot 设置 → 聊天软件，ds-bot 的 IM 桥在引擎里跑，App 被挂起就收不到消息），进行中的会话（含子智能体、Bot、群聊），以及在后台运行的 Mini App（后台脚本，见 Mini Apps 一节）。清单由 `app/DshIOS/Models/BackgroundWork.swift` 维护。只有按需保活生效时，`BackgroundKeeper` 才会在清单空了 75 秒后停掉音频。现在按需保活已暂停，「静音音频」开着时即使清单为空也继续播放。语音通话期间由通话自己的音频会话保活，通话结束后按同样的规则恢复静音音频。
 - **不用 App 一直运行、列出来方便找的**：Bot 和群聊等你处理的事（DS Bot 的 `inbox`：审批、提问、要密钥、要连接、待发的邮件、停下的交接和群聊等，`BotModel.inbox`；点一行打开那个 Bot 或群聊，电脑上的不列）、打开的浏览器（离开 App 网页暂停，回来接着用，点开是浏览器）、App 设的闹钟（AlarmKit，iOS 26 起；到点由系统响铃，但系统「时钟」App 里看不到它们，所以列在这里，可以左滑删除）、Agent 或 Mini App 在「音乐」App 里放的歌（`Models/NowPlaying.swift`，见下面「正在播放」）。它们不进 `keepsAppAlive`，每节的脚注写明不需要 App 一直运行。
 
 - **只算必须本机引擎活着才能进行的事。** 远程控制的会话在电脑上跑，不算；回到 App 时刷新就行。
@@ -516,7 +516,7 @@ iOS 17、18 上，弹出页（sheet、全屏页）里的 `ShareLink` 会从窗�
 - 以后新增一种要在后台继续跑的东西，加进 `BackgroundWork.swift` 的清单和「活动」页的一节，不要在 `BackgroundKeeper` 里另开判断，否则页面上说的和实际保活对不上。新的一节也照「最近三项 + 全部 N 个」的做法，不要一项一行全铺开。
 - 以后加不需要保活的类别，照「等你处理」、浏览器、闹钟的做法在页面上单独一节，不进 `keepsAppAlive`。
 - **正在播放**（`NowPlaying`）：只列 Fish Pocket 自己让「音乐」App 放的歌：本机能力里的放歌（Agent 和 Mini App 走的都是它，`caps_music.m`、`MusicCatalogProvider.swift`）成功后发 `DshMusicStarted`，从那时起「音乐」App 在放的就算我们的（记在 UserDefaults 的 `dsh.nowPlaying.ours`），用户自己在别处放的不列。在「活动」页单独一节；正在放时「活动」Tab 的图标换成方框里三根音量条（`fp.todo.playing`，暂停时换回对勾）。不在 Tab 栏上方另放一条播放栏（`tabViewBottomAccessory`）：聊天页里输入框、播放栏、Tab 栏叠三层太占地方，用户不要。点开是一张原生详情页（`NowPlayingSheet`：封面、进度、上一首、播放暂停、下一首、在「音乐」中打开），左滑或详情页底部的「不在 App 里显示」只是不再列出，不停音乐。歌由系统播放，不进 `keepsAppAlive`。Debug 版用 `-dshNowPlayingDemo YES` 显示一首演示的歌。
-- **「后台保活」三个开关**（用户定的，`KeepAliveSection`，只在设置里）：「仅在有未完成任务或计划时」（`backgroundKeepAliveOnDemand`，默认关）管什么时候保活，关着就是没事也一直放静音音频，打开后只在「活动」里有要引擎跑的事时放；「静音音频」（沿用最早的 `backgroundKeepAlive`，默认开）管用什么办法，关掉前先确认，它关着时第一个开关变灰；「任务续跑」（iOS 26 起，`continuedProcessing`，默认关）只为离开时还在跑的会话提交。几个默认值写在 `BackgroundKeeper`（`onDemandDefault`、`continuedDefault`），页面和保活逻辑都读它，不要在别处另写。「活动」页顶上的状态卡按同样的规则说会不会保持运行。不要再合成一个开关。
+- **「后台保活」**（`KeepAliveSection`，只在设置里）。「仅在有未完成任务或计划时」（`backgroundKeepAliveOnDemand`，默认关）因后台挂起后可能无法重连暂时隐藏（`BackgroundKeeper.onDemandAvailable`）。隐藏期间，`BackgroundKeeper` 初始化时把以前保存的开启值改为关闭，以后恢复入口也不会自动打开。设置页说明、「活动」页、保活逻辑和使用统计都按关闭处理。「静音音频」（`backgroundKeepAlive`，默认开）关掉前先确认。「任务续跑」（iOS 26 起，`continuedProcessing`，默认关）只为离开时还在跑的会话提交。几个默认值写在 `BackgroundKeeper`（`onDemandDefault`、`continuedDefault`），页面和保活逻辑都读它，不要在别处另写。不要再合成一个开关。
 - 连着聊天软件时，「后台保活」的说明里写明它们要 App 保持运行才收得到消息，关「静音音频」前的确认里也点名提醒（`chatAppsNote`、`chatAppsOffWarning`）。
 - 后台挂起只能在真机上看准，模拟器不按真机的规矩挂起 App。Debug 版把保活的每一步写进文档目录的 `keepalive-diagnostics.log`（用 `devicectl device copy from --domain-type appDataContainer` 取），在后台时每 10 秒一行 `awake`，行间的长空档就是被挂起的时间。真机上不方便造真实任务时，用启动参数 `-dshKeepAliveProbe "<离开后几秒>,<持续几秒>"` 代替「活动」清单（`0,0` 表示一直没事），比如 `15,60` 专门验证「离开时没事、宽限期内来了事、在后台补开音频」这条路径。用 `devicectl device process launch … com.wsw.dsh-ios -- -dshKeepAliveProbe 15,60` 启动，App 的参数前要有 `--`；每次启动日志先记一行 `launched pid=… probe=…`，据此分清是哪一次启动。真机可能同时被别的会话装包测试，装包会结束正在测的 App，日志里突然断掉先看是不是这个。
 

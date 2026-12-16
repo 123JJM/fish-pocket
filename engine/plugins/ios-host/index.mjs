@@ -22,6 +22,7 @@ import { installBotCare } from './bot-care.mjs';
 import { watchStartup } from './startup.mjs';
 import { installSessionModel } from './session-model.mjs';
 import { installChatPreset } from './chat-preset.mjs';
+import { watchListener } from './listener.mjs';
 
 /**
  * Debounced restart request: waits `settleMs` so the change's RPC answer
@@ -83,6 +84,9 @@ export default class IosHost {
   constructor(ctx) {
     // The launch screen says when only the user's own plugins are left (startup.mjs).
     ctx.effect(() => watchStartup(ctx), 'ios-host start-up progress');
+    ctx.inject(['webServer'], (web) => {
+      web.effect(() => watchListener(parentPort, web.webServer), 'ios-host loopback listener');
+    });
     // Markups reach the model as attachments, not through dsh-image-gen's canvas (image-gen-notes.mjs).
     ctx.inject(['systemPrompt'], (promptCtx) => installImageGenNotes(promptCtx));
     // How a Bot looks after the user, in Bots' Sessions; minor mode's line in every Session (bot-care.mjs).
