@@ -36,6 +36,7 @@ run MiniAppArchiveTests app/DshIOS/MiniApps/MiniAppArchive.swift
 run MarkdownListTests app/DshIOS/Core/MarkdownList.swift
 run MarkdownTableTests app/DshIOS/Core/MarkdownTable.swift
 run NameCheckTests app/DshIOS/Core/NameCheck.swift
+run BotTemplateTests app/DshIOS/Models/BotTemplates.swift
 run AvatarCheckTests app/DshIOS/Core/NameCheck.swift app/DshIOS/Core/AvatarCheck.swift
 run TelemetryNamesTests app/DshIOS/Core/JSON.swift app/DshIOS/Core/TelemetryNames.swift app/DshIOS/Core/TelemetryUpload.swift
 TZ=America/New_York run_objc AlarmDateTests native/ios-native/caps_alarm.m
