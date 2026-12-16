@@ -63,6 +63,7 @@ struct DrawerView: View {
     /// How many sessions each group shows beyond the base five.
     @State private var watermark: [String: Int] = [:]
     @State private var search = ""
+    @State private var showInvites = false
     /// The search page is up; `searchShown` fades it, `searchActive` is the system field's focus.
     @State private var searchOpen = false
     @State private var searchShown = false
@@ -130,6 +131,9 @@ struct DrawerView: View {
             // row is there at all is the service's call (`loadAppOptions`).
             .task { await phoneControl.refresh() }
             .task { await app.fishPocket.loadAppOptions() }
+            .task(id: scenePhase) {
+                if scenePhase == .active { await app.fishPocket.loadInviteStatus() }
+            }
             .onChange(of: scenePhase) { _, phase in
                 if phase == .active {
                     Task { await phoneControl.refresh() }
@@ -139,6 +143,9 @@ struct DrawerView: View {
             .toolbar(.hidden, for: .navigationBar)
         }
         .onChange(of: searchRequest) { openSearch() }
+        .sheet(isPresented: $showInvites) {
+            SheetStack { FishPocketInvitePage() }.inkTint().sheetNotices()
+        }
         .fullScreenCover(isPresented: $searchOpen, onDismiss: { search = "" }) { searchPage }
     }
 
@@ -196,8 +203,24 @@ struct DrawerView: View {
         HStack(spacing: 8) {
             Text(verbatim: "Fish Pocket").font(.title2.weight(.bold)).foregroundStyle(Palette.ink)
                 .lineLimit(1)
+                .minimumScaleFactor(0.7)
                 .accessibilityAddTraits(.isHeader)
             Spacer(minLength: 8)
+            if app.fishPocket.invitesOpen {
+                Button {
+                    Haptics.tap()
+                    Task {
+                        if !app.fishPocket.signedIn { await FishPocketGate.signInPage(app) }
+                        showInvites = app.fishPocket.signedIn && app.fishPocket.invitesOpen
+                    }
+                } label: {
+                    Image(systemName: "gift").font(.body.weight(.medium)).foregroundStyle(Palette.ink)
+                        .frame(width: 44, height: 44)
+                        .floatingGlass(in: Circle())
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel("邀请好友")
+            }
             Button { Haptics.tap(); openSearch() } label: {
                 Image(systemName: "magnifyingglass").font(.subheadline.weight(.semibold)).foregroundStyle(Palette.ink)
                     .frame(width: 44, height: 44)

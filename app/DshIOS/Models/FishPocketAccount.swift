@@ -142,7 +142,7 @@ final class FishPocketAccount {
     private(set) var invitesOff = false
     /// The server credits this account's sandbox purchases.
     private(set) var sandboxPurchases = false
-    /// Whether the service takes invite codes, asked before signing in (`GET /v1/invites/status`).
+    /// The public switch for the drawer and the optional code at sign-in.
     private(set) var invitesOpen = false
     /// A friend's code typed while signing in, entered for the account once it is in.
     var signInInviteCode = ""
@@ -456,6 +456,7 @@ final class FishPocketAccount {
             let read = FishPocketInvites(try await authorized("GET", "v1/invites"))
             invites = read
             invitesOff = false
+            if read != nil { invitesOpen = true }
             guard let earned = read?.justRewarded, earned > 0 else { return 0 }
             if announce { toast = String(localized: "邀请奖励已到账 \(earned.formatted()) 积分") }
             await refresh()
@@ -464,6 +465,7 @@ final class FishPocketAccount {
             // Off on the service (or a service from before invites): no invite page.
             invites = nil
             invitesOff = true
+            invitesOpen = false
         } catch {
             // A failed read keeps what was shown.
         }
@@ -661,8 +663,19 @@ final class FishPocketAccount {
     func loadSignInOptions() async {
         guard let http else { return }
         if let reply = try? await http.send("GET", "v1/auth/options") { phoneSignIn = reply["phone"].bool ?? false }
-        // Whether signing in offers an optional invite code; unknown, it doesn't.
-        invitesOpen = (try? await http.send("GET", "v1/invites/status"))?["open"].bool ?? false
+        await loadInviteStatus()
+    }
+
+    /// Checking the drawer button never creates a code or claims a reward.
+    func loadInviteStatus() async {
+        guard let http else { return }
+        let reply = try? await http.send("GET", "v1/invites/status")
+        guard !Task.isCancelled else { return }
+        let enabled = reply?["open"].bool
+        invitesOpen = enabled ?? false
+        guard let enabled else { return }
+        invitesOff = !enabled
+        if !enabled { invites = nil }
     }
 
     // MARK: App options

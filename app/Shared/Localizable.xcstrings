@@ -23684,6 +23684,120 @@
         }
       }
     },
+    "好友填码立得 %@ 积分" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your friend gets %@ credits with your code"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu amigo recibe %@ créditos al usar tu código"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コード入力で友だちにすぐ %@ クレジット"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "코드를 입력한 친구에게 즉시 %@ 크레딧 지급"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "好友輸入邀請碼，立即獲得 %@ 積分"
+          }
+        }
+      }
+    },
+    "好友首次购买积分包或订阅后，\n你得 %@ 积分，好友再得 %@ 积分。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When they first buy a credit pack or subscription, you get %1$@ credits and they get %2$@ more."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuando compre por primera vez un paquete de créditos o una suscripción, tú recibirás %1$@ créditos y tu amigo, %2$@ más."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "友だちが初めてクレジットパックを購入するか、サブスクリプションに登録すると、あなたに %1$@ クレジット、友だちにさらに %2$@ クレジットが入ります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "친구가 처음으로 크레딧 팩을 구매하거나 구독하면 나는 %1$@ 크레딧을 받고 친구는 %2$@ 크레딧을 더 받아요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "好友首次购买积分包或订阅后，\n你得 %1$@ 积分，好友再得 %2$@ 积分。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "好友首次購買積分包或訂閱後，\n你可獲得 %1$@ 積分，好友再得 %2$@ 積分。"
+          }
+        }
+      }
+    },
+    "已邀请 %lld / %lld 人" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld of %2$lld invited"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Invitaciones usadas: %1$lld de %2$lld"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "招待済み %1$lld / %2$lld 人"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$lld명 중 %1$lld명 초대"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已邀请 %1$lld / %2$lld 人"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已邀請 %1$lld / %2$lld 人"
+          }
+        }
+      }
+    },
     "好友填你的邀请码立得 %@ 积分；好友第一次买积分时，你得 %@ 积分。" : {
       "localizations" : {
         "en" : {
@@ -23725,6 +23839,7 @@
       }
     },
     "好友填写你的邀请码，立刻得到 %@ 积分；之后好友第一次买积分，你得到 %@ 积分，好友再得到 %@ 积分。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -25016,6 +25131,7 @@
       }
     },
     "我的邀请码" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -36309,6 +36425,7 @@
       }
     },
     "邀请好友，一起得积分" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
