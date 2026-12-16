@@ -753,6 +753,12 @@ struct BotCreateSheet: View {
     @State private var refused: Set<NameCheck.Kind> = []
     /// The model picked was put back after 取消 on the line notice; that change asks nothing.
     @State private var reverting = false
+    /// The template as it filled the fields, including any number added to the name.
+    @State private var picked: BotTemplate?
+    @State private var choseShape = false
+    @State private var choseColor = false
+    /// A template tapped over texts of the user's own: asked before they are replaced.
+    @State private var replacing: BotTemplate?
 
     var body: some View { statsBody.statsPage("new-bot") }
 
@@ -780,10 +786,20 @@ struct BotCreateSheet: View {
                         .listRowInsets(EdgeInsets())
                     }
                     Section {
+                        templates
+                            .listRowBackground(Color.clear)
+                            .listRowInsets(EdgeInsets())
+                    } header: { Text("从模板开始") }
+                    Section {
                         TextField("名字，比如：研究员", text: $name)
                         TextField("负责什么，比如：查资料、给出处", text: $role)
                     } footer: {
-                        refusals(.bot, .botRole)
+                        VStack(alignment: .leading, spacing: 4) {
+                            refusals(.bot, .botRole)
+                            if let uses = picked?.uses {
+                                Text("会用到：\(uses)。第一次用到时会问你要不要打开。")
+                            }
+                        }
                     }
                     .id(NameCheck.Kind.bot)
                     Section {
@@ -792,9 +808,13 @@ struct BotCreateSheet: View {
                     } header: { Text("头像") }
                     Section {
                         BotLookPicker(shape: Binding(get: { picture == nil ? shape : nil }, set: { picked in
+                            choseShape = true
                             shape = picked
                             picture = nil
-                        }), color: $color)
+                        }), color: Binding(get: { color }, set: { chosen in
+                            choseColor = true
+                            color = chosen
+                        }))
                     } header: { Text("内置形象") }
                     Section {
                         Picker("模型", selection: $model) {
@@ -819,6 +839,7 @@ struct BotCreateSheet: View {
                     }
                     .id(NameCheck.Kind.botBrief)
                 }
+                .disabled(saving)
                 .navigationTitle("新建 Bot")
                 .navigationBarTitleDisplayMode(.inline)
                 .saveToolbar(canSave: !name.trimmingCharacters(in: .whitespaces).isEmpty, saving: saving, cancel: { dismiss() }) { create() }
@@ -827,6 +848,10 @@ struct BotCreateSheet: View {
                 .onChange(of: role) { refused.remove(.botRole) }
                 .onChange(of: instructions) { refused.remove(.botInstructions) }
                 .onChange(of: brief) { refused.remove(.botBrief) }
+                .confirmationDialog(replacing.map { String(localized: "换成「\($0.name)」？") } ?? "", isPresented: Binding(get: { replacing != nil }, set: { if !$0 { replacing = nil } }), titleVisibility: .visible, presenting: replacing) { template in
+                    Button("换掉已填的内容") { apply(template) }
+                    Button("取消", role: .cancel) {}
+                } message: { _ in Text("名字、负责什么、工作说明和第一件事会换成模板里的。") }
                 .onChange(of: photo) { _, item in
                     guard let item else { return }
                     Task {
@@ -863,6 +888,64 @@ struct BotCreateSheet: View {
         }
     }
 
+    /// A row of templates, one tap fills the fields below.
+    private var templates: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(BotTemplate.all) { template in
+                    let on = picked?.id == template.id
+                    Button { pick(template) } label: {
+                        VStack(spacing: 6) {
+                            BotMark(character: BotCharacter.named(template.shape) ?? BotCharacter.all[0],
+                                    color: BotInk.color(template.color) ?? Palette.secondary, size: 40)
+                            Text(template.name).font(.subheadline.weight(.semibold))
+                            Text(template.line).font(.caption).foregroundStyle(Palette.secondary)
+                        }
+                        .fixedSize(horizontal: true, vertical: false)
+                        .padding(.horizontal, 6)
+                        .padding(.vertical, 12)
+                        .frame(minWidth: 96)
+                        .background(Color(.secondarySystemGroupedBackground), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
+                        .overlay {
+                            RoundedRectangle(cornerRadius: 14, style: .continuous)
+                                .strokeBorder(on ? Palette.ink : .clear, lineWidth: 1.5)
+                        }
+                        .contentShape(RoundedRectangle(cornerRadius: 14, style: .continuous))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityElement(children: .combine)
+                    .accessibilityAddTraits(on ? .isSelected : [])
+                }
+            }
+            .padding(.horizontal, 20)
+            .padding(.vertical, 2)
+        }
+        .scrollClipDisabled()
+    }
+
+    private func pick(_ template: BotTemplate) {
+        Haptics.select()
+        if picked?.id == template.id { return }
+        if BotTemplate.needsConfirmation(previous: picked, name: name, role: role, instructions: instructions, brief: brief) {
+            replacing = template
+        } else {
+            apply(template)
+        }
+    }
+
+    private func apply(_ source: BotTemplate) {
+        let template = source.avoidingNames(Set(app.botTeam.bots.map(\.name)))
+        withAnimation {
+            picked = template
+            name = template.name
+            role = template.role
+            instructions = template.instructions
+            brief = template.brief
+            if !choseShape { shape = template.shape }
+            if !choseColor { color = template.color }
+        }
+    }
+
     /// The texts checked, in the order they are on the page.
     private static let order: [NameCheck.Kind] = [.bot, .botRole, .botInstructions, .botBrief]
 
@@ -878,6 +961,7 @@ struct BotCreateSheet: View {
 
     private func create() {
         let team = app.botTeam
+        let templateID = picked?.id
         var payload: [String: JSON] = ["name": .string(name.trimmingCharacters(in: .whitespaces)), "role": .string(role.trimmingCharacters(in: .whitespaces))]
         if let color { payload["color"] = .string(color) }
         if let picture { payload["avatar"] = ["image": .string(picture)] } else if let shape { payload["avatar"] = ["shape": .string(shape)] }
@@ -900,6 +984,7 @@ struct BotCreateSheet: View {
             }
             do {
                 let bot = try await team.call("create-bot", .object(payload))
+                if let templateID { Telemetry.record("bot.template.\(templateID)") }
                 // Kept in the photo library too, as one picked on the Bot's own page.
                 if let picture { _ = try? await team.call("avatar-import", ["items": [["name": "photo", "image": .string(picture)]]]) }
                 await team.refreshState()
