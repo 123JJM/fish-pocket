@@ -68,10 +68,13 @@ final class FrameMeter {
     /// Called on every frame while it runs (the scroller drives from it).
     var tick: ((CFTimeInterval) -> Void)?
 
-    func begin(_ phase: String) {
+    /// `now`: the first frame is timed from now, not from the frame before it (a page that just
+    /// appeared and is laid out before its first frame).
+    func begin(_ phase: String, now: Bool = false) {
         self.phase = phase
-        frames = 0; hitches = 0; hitchTime = 0; worst = 0; last = 0
+        frames = 0; hitches = 0; hitchTime = 0; worst = 0
         started = CACurrentMediaTime()
+        last = now ? started : 0
         if link == nil {
             let link = CADisplayLink(target: self, selector: #selector(frame(_:)))
             link.add(to: .main, forMode: .common)
@@ -80,6 +83,8 @@ final class FrameMeter {
     }
 
     func end() {
+        link?.invalidate()
+        link = nil
         let seconds = CACurrentMediaTime() - started
         let line = String(format: "[perf] %@: %.1f s, %d frames, %d hitches, hitch time %.0f ms (%.1f ms/s), worst frame %.0f ms",
                           phase, seconds, frames, hitches, hitchTime * 1000, seconds > 0 ? hitchTime * 1000 / seconds : 0, worst * 1000)
@@ -206,6 +211,24 @@ extension TimelineFixture {
     static func debugUser(_ text: String) -> JSON { user(text) }
     static func debugEvent(_ type: String, _ data: JSON) -> JSON { event(type, data) }
     static func debugAssistant(_ turn: Int, text: String) -> JSON { assistant(turn, id: "lm\(turn)", [["type": "text", "text": .string(text)]]) }
+}
+
+/// `-dshPerfOpen YES`: the frames of a conversation's first seconds on screen, timed, each time
+/// a page opens one (a group, a Bot's chat, a session): the measure for how heavy opening is (#385).
+@MainActor
+enum OpenTiming {
+    private static var run = 0
+
+    static func start(_ kind: String) {
+        guard UserDefaults.standard.bool(forKey: "dshPerfOpen") else { return }
+        run += 1
+        let mine = run
+        FrameMeter.shared.begin("open \(kind)", now: true)
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(6))
+            if run == mine { FrameMeter.shared.end() }
+        }
+    }
 }
 
 /// What `-dshOpen longtimeline` does once the conversation is on screen.

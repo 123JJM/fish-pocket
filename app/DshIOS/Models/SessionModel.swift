@@ -64,7 +64,8 @@ final class SessionModel {
     private(set) var turnInfo: [Int: TurnInfo] = [:]
     private(set) var runningSince: Date?
     private(set) var hasMoreHistory = false
-    private(set) var loadingOlder = false
+    @ObservationIgnored private var olderPage: Task<Void, Never>?
+    var loadingOlder: Bool { olderPage != nil }
     private(set) var loaded = false
     /// The stream is open and its snapshot is in: from here on each event comes as it happens.
     /// A kept conversation resuming is `loaded` from before, while what happens until its stream
@@ -478,9 +479,19 @@ final class SessionModel {
     /// Read the page before the oldest loaded event (C-11). The window options are
     /// the web's: up to 500 messages, at least 50 messages and 2 turn starts.
     func loadOlder(minMessages: Int = 50) async {
-        guard hasMoreHistory, !loadingOlder, let first = events.first?["seq"].int else { return }
-        loadingOlder = true
-        defer { loadingOlder = false }
+        // A jump may catch the scroll view already reading this page. Wait for the same page:
+        // returning early would tell anchor(of:) that there was no more history.
+        if let olderPage { return await olderPage.value }
+        guard hasMoreHistory, let first = events.first?["seq"].int else { return }
+        let page = Task {
+            defer { olderPage = nil }
+            await readOlder(before: first, minMessages: minMessages)
+        }
+        olderPage = page
+        await page.value
+    }
+
+    private func readOlder(before first: Int, minMessages: Int) async {
         #if DEBUG
         if let page = debugOlderPages.first {
             try? await Task.sleep(for: .milliseconds(150))
