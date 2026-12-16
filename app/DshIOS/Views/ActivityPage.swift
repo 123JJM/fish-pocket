@@ -214,7 +214,7 @@ struct ActivityPage: View {
     /// with 仅在有未完成任务或计划时 off.
     private func status(sessions: Int, chatApps: [ChatAppLink], backgroundApps: Int, holds: Bool) -> some View {
         let (glyph, title): (ExploreGlyph.Kind, String) =
-            if keepAlive && (holds || !onDemand) {
+            if keepAlive && (holds || !BackgroundKeeper.usesOnDemand(onDemand)) {
                 (.awake, String(localized: "离开 App 后会保持运行"))
             } else if !holds {
                 (.asleep, String(localized: "没有需要后台运行的事"))

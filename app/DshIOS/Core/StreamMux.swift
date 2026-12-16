@@ -7,14 +7,22 @@ import Foundation
 /// may `cancel`. One socket per connection, reopened on demand.
 final class StreamMux: NSObject, @unchecked Sendable, URLSessionWebSocketDelegate {
     private let client: EngineClient
+    private let session = URLSession(configuration: .ephemeral)
     private var task: URLSessionWebSocketTask?
-    private var opened = false
-    private var waiters: [CheckedContinuation<Void, Error>] = []
     private var streams: [String: AsyncThrowingStream<JSON, Error>.Continuation] = [:]
     private let lock = NSLock()
 
-    init(client: EngineClient) {
+    /// A local engine answers these even when there are no events to send. A timeout belongs
+    /// to just that request on just that socket, never to a later connection.
+    private enum Check: Equatable { case ready(String), pong(UUID) }
+    private var pending: Check?
+    private let readyTimeout: Duration
+    private let pingTimeout: Duration
+
+    init(client: EngineClient, readyTimeout: Duration = .seconds(10), pingTimeout: Duration = .seconds(5)) {
         self.client = client
+        self.readyTimeout = readyTimeout
+        self.pingTimeout = pingTimeout
     }
 
     /// Open one logical stream; the sequence ends with the engine's `end`, throws its `error`,
@@ -27,63 +35,91 @@ final class StreamMux: NSObject, @unchecked Sendable, URLSessionWebSocketDelegat
     /// `send` delivers one `item` frame on the same logical stream.
     func openDuplex(_ endpoint: String, _ args: JSON) -> (items: AsyncThrowingStream<JSON, Error>, send: @Sendable (JSON) async throws -> Void) {
         let streamId = UUID().uuidString.lowercased()
-        let items = AsyncThrowingStream<JSON, Error> { continuation in
-            lock.withLock { streams[streamId] = continuation }
-            continuation.onTermination = { [weak self] reason in
-                guard let self else { return }
-                let wasOpen = self.lock.withLock { self.streams.removeValue(forKey: streamId) != nil }
-                if case .cancelled = reason, wasOpen {
-                    Task { try? await self.send(["type": "cancel", "streamId": .string(streamId)]) }
-                }
-            }
-            Task {
-                do {
-                    try await self.send(["type": "open", "streamId": .string(streamId), "endpoint": .string(endpoint), "payload": ["args": args]])
-                } catch {
-                    self.finish(streamId, error)
-                }
-            }
+        let (items, continuation) = AsyncThrowingStream<JSON, Error>.makeStream()
+        let socket = lock.withLock {
+            let socket = socketLocked()
+            streams[streamId] = continuation
+            if endpoint == "$events" { expect(.ready(streamId), on: socket, within: readyTimeout) }
+            return socket
         }
+        continuation.onTermination = { [weak self] reason in
+            guard let self, case .cancelled = reason, self.remove(streamId) != nil else { return }
+            self.send(["type": "cancel", "streamId": .string(streamId)], on: socket)
+        }
+        send(["type": "open", "streamId": .string(streamId), "endpoint": .string(endpoint), "payload": ["args": args]], on: socket)
         let send: @Sendable (JSON) async throws -> Void = { [weak self] value in
-            try await self?.send(["type": "item", "streamId": .string(streamId), "value": value])
+            let message = try Self.message(["type": "item", "streamId": .string(streamId), "value": value])
+            do { try await socket.send(message) }
+            catch {
+                if !Task.isCancelled { self?.drop(socket, error) }
+                throw error
+            }
         }
         return (items, send)
     }
 
-    private func finish(_ streamId: String, _ error: Error?) {
-        let continuation = lock.withLock { streams.removeValue(forKey: streamId) }
-        continuation?.finish(throwing: error)
+    private func remove(_ streamId: String) -> AsyncThrowingStream<JSON, Error>.Continuation? {
+        lock.withLock {
+            if pending == .ready(streamId) { pending = nil }
+            return streams.removeValue(forKey: streamId)
+        }
     }
 
-    private func socket() async throws -> URLSessionWebSocketTask {
-        if let task = lock.withLock({ opened ? self.task : nil }) { return task }
-        if lock.withLock({ task == nil }) {
-            var components = URLComponents(url: client.origin, resolvingAgainstBaseURL: false)!
-            components.scheme = components.scheme == "https" ? "wss" : "ws"
-            components.path = "/api/remote.mux"
-            let request = client.request(components.url!)
-            let session = URLSession(configuration: .default, delegate: self, delegateQueue: nil)
-            let task = session.webSocketTask(with: request)
-            task.maximumMessageSize = 64 * 1024 * 1024
-            lock.withLock { self.task = task }
-            task.resume()
-            receive(on: task)
-        }
-        try await withCheckedThrowingContinuation { continuation in
-            let ready = lock.withLock { () -> Bool in
-                if opened { return true }
-                waiters.append(continuation)
-                return false
+    /// Called under the same lock as stream registration. URLSession queues reads and writes
+    /// through the handshake, so concurrent subscribers need neither extra sockets nor waiters.
+    private func socketLocked() -> URLSessionWebSocketTask {
+        if let task { return task }
+        var components = URLComponents(url: client.origin, resolvingAgainstBaseURL: false)!
+        components.scheme = components.scheme == "https" ? "wss" : "ws"
+        components.path = "/api/remote.mux"
+        let socket = session.webSocketTask(with: client.request(components.url!))
+        socket.delegate = self
+        socket.maximumMessageSize = 64 * 1024 * 1024
+        task = socket
+        socket.resume()
+        receive(on: socket)
+        return socket
+    }
+
+    private static func message(_ frame: JSON) throws -> URLSessionWebSocketTask.Message {
+        .string(String(decoding: try JSONEncoder().encode(frame), as: UTF8.self))
+    }
+
+    private func send(_ frame: JSON, on socket: URLSessionWebSocketTask) {
+        do {
+            socket.send(try Self.message(frame)) { [weak self] error in
+                if let error { self?.drop(socket, error) }
             }
-            if ready { continuation.resume() }
+        } catch {
+            if let id = frame["streamId"].string { remove(id)?.finish(throwing: error) }
         }
-        return lock.withLock { task! }
     }
 
-    private func send(_ frame: JSON) async throws {
-        let task = try await socket()
-        let data = try JSONEncoder().encode(frame)
-        try await task.send(.string(String(decoding: data, as: UTF8.self)))
+    /// On return from suspension the old receive may still be waiting on a dead socket.
+    /// Keep a working one (and all its subscriptions) intact. An opening $events already
+    /// has a deadline that covers both the handshake and the first ready frame.
+    func checkConnection() {
+        let check = Check.pong(UUID())
+        let socket = lock.withLock { () -> URLSessionWebSocketTask? in
+            guard let task, pending == nil else { return nil }
+            expect(check, on: task, within: pingTimeout)
+            return task
+        }
+        socket?.sendPing { [weak self, weak socket] error in
+            guard let self, let socket else { return }
+            if let error { self.drop(socket, error, ifPending: check) }
+            else { self.lock.withLock { if self.pending == check { self.pending = nil } } }
+        }
+    }
+
+    /// Called under the lock. The reply and timeout race under that same lock in dispatch/drop.
+    private func expect(_ check: Check, on socket: URLSessionWebSocketTask, within timeout: Duration) {
+        pending = check
+        Task { [weak self, weak socket] in
+            try? await Task.sleep(for: timeout)
+            guard !Task.isCancelled, let socket else { return }
+            self?.drop(socket, URLError(.timedOut), ifPending: check)
+        }
     }
 
     private func receive(on task: URLSessionWebSocketTask) {
@@ -98,7 +134,7 @@ final class StreamMux: NSObject, @unchecked Sendable, URLSessionWebSocketDelegat
                 @unknown default: data = Data()
                 }
                 if let frame = try? JSON.parse(data) { self.dispatch(frame) }
-                self.receive(on: task)
+                if self.lock.withLock({ self.task === task }) { self.receive(on: task) }
             case .failure(let error):
                 self.drop(task, error)
             }
@@ -109,45 +145,42 @@ final class StreamMux: NSObject, @unchecked Sendable, URLSessionWebSocketDelegat
         guard let streamId = frame["streamId"].string else { return }
         switch frame["type"].string {
         case "item":
-            _ = lock.withLock { streams[streamId] }?.yield(frame["value"])
+            let value = frame["value"]
+            let continuation = lock.withLock {
+                if pending == .ready(streamId), value["type"].string == "ready" { pending = nil }
+                return streams[streamId]
+            }
+            continuation?.yield(value)
         case "end":
-            finish(streamId, nil)
+            remove(streamId)?.finish()
         case "error":
             let error = frame["error"]
-            finish(streamId, EngineError(code: error["code"].string, message: error["message"].string ?? "stream failed", detail: error))
+            remove(streamId)?.finish(throwing: EngineError(code: error["code"].string, message: error["message"].string ?? "stream failed", detail: error))
         default:
             break
         }
     }
 
     /// The socket closed: every stream on it ends with the failure, and the next open reconnects.
-    private func drop(_ task: URLSessionWebSocketTask, _ error: Error) {
-        let (continuations, pending) = lock.withLock { () -> ([AsyncThrowingStream<JSON, Error>.Continuation], [CheckedContinuation<Void, Error>]) in
-            guard self.task === task else { return ([], []) }
+    private func drop(_ task: URLSessionWebSocketTask, _ error: Error, ifPending check: Check? = nil) {
+        let continuations = lock.withLock { () -> [AsyncThrowingStream<JSON, Error>.Continuation]? in
+            guard self.task === task, check == nil || pending == check else { return nil }
             self.task = nil
-            opened = false
+            pending = nil
             let all = Array(streams.values)
             streams.removeAll()
-            let waiting = waiters
-            waiters.removeAll()
-            return (all, waiting)
+            return all
         }
+        guard let continuations else { return }
+        task.cancel()
         continuations.forEach { $0.finish(throwing: error) }
-        pending.forEach { $0.resume(throwing: error) }
     }
 
-    func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didOpenWithProtocol protocol: String?) {
-        let pending = lock.withLock { () -> [CheckedContinuation<Void, Error>] in
-            guard task === webSocketTask else { return [] }
-            opened = true
-            let waiting = waiters
-            waiters.removeAll()
-            return waiting
-        }
-        pending.forEach { $0.resume() }
+    func urlSession(_ session: URLSession, task: URLSessionTask, didCompleteWithError error: Error?) {
+        if let socket = task as? URLSessionWebSocketTask { drop(socket, error ?? URLError(.networkConnectionLost)) }
     }
 
     func urlSession(_ session: URLSession, webSocketTask: URLSessionWebSocketTask, didCloseWith closeCode: URLSessionWebSocketTask.CloseCode, reason: Data?) {
-        drop(webSocketTask, EngineError(code: "WS_CLOSED", message: String(localized: "连接已断开"), detail: .null))
+        drop(webSocketTask, URLError(.networkConnectionLost))
     }
 }

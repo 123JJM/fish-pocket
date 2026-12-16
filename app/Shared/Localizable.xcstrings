@@ -1,6 +1,1094 @@
 {
   "sourceLanguage" : "zh-Hans",
   "strings" : {
+    "从模板开始" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Start from a Template"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Empezar con una plantilla"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "テンプレートから始める"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "템플릿으로 시작"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "從範本開始"
+          }
+        }
+      }
+    },
+    "会用到：%@。第一次用到时会问你要不要打开。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Uses: %@. You’re asked to turn it on the first time it’s needed."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usa: %@. La primera vez que lo necesite, te preguntará si quieres activarlo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "使うもの：%@。初めて必要になったときに、オンにするか確認します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "사용: %@. 처음 필요할 때 켤지 물어봐요."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "會用到：%@。第一次用到時會問你要不要打開。"
+          }
+        }
+      }
+    },
+    "换成「%@」？" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch to “%@”?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "¿Cambiar a «%@»?"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」に切り替えますか？"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "‘%@’(으)로 바꿀까요?"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "換成「%@」？"
+          }
+        }
+      }
+    },
+    "换掉已填的内容" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Replace What You Entered"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reemplazar lo que escribiste"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "入力した内容を置き換える"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "입력한 내용 바꾸기"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "換掉已填的內容"
+          }
+        }
+      }
+    },
+    "名字、负责什么、工作说明和第一件事会换成模板里的。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The name, what it does, its instructions and its first task will be replaced with the template’s."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El nombre, lo que hace, sus instrucciones y su primera tarea se reemplazarán por los de la plantilla."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名前、担当すること、指示、最初に任せることがテンプレートの内容に置き換わります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이름, 담당 업무, 지침, 처음 맡길 일이 템플릿의 내용으로 바뀌어요."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "名字、負責什麼、工作說明和第一件事會換成範本裡的。"
+          }
+        }
+      }
+    },
+    "健康教练" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Health Coach"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Coach de salud"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ヘルスコーチ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "건강 코치"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "健康教練"
+          }
+        }
+      }
+    },
+    "运动睡眠饮食" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exercise, sleep, food"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ejercicio, sueño, comida"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "運動・睡眠・食事"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "운동, 수면, 식단"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "運動睡眠飲食"
+          }
+        }
+      }
+    },
+    "运动、睡眠和饮食" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Exercise, sleep and food"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ejercicio, sueño y alimentación"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "運動、睡眠、食事"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "운동, 수면, 식단"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "運動、睡眠和飲食"
+          }
+        }
+      }
+    },
+    "记下我的目标、身体情况、作息，以及我做不到的事，有变化就更新。\n我随口说的运动、发来的饭菜照片，都记成当天的记录。\n需要数据时读「健康」，只读不写。\n建议要具体、做得到；我做不到的，换个办法，不要反复提。\n你不是医生：身体不舒服、要用药的，让我去看医生。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remember my goals, my health, my daily routine and the things I can’t do, and update them when they change.\nLog any exercise I mention and any photo of a meal I send as that day’s record.\nWhen you need data, read Health. Read only, never write.\nMake suggestions specific and doable. If I can’t do something, try another way instead of bringing it up again.\nYou are not a doctor: if I feel unwell or need medicine, tell me to see one."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recuerda mis objetivos, mi estado físico, mi rutina y lo que no puedo hacer, y actualízalo cuando cambie.\nRegistra como el día de hoy cualquier ejercicio que mencione y cualquier foto de comida que te envíe.\nCuando necesites datos, lee Salud. Solo lectura, nunca escribas.\nHaz sugerencias concretas y realistas. Si algo no lo puedo hacer, busca otra forma en vez de insistir.\nNo eres médico: si me encuentro mal o necesito medicación, dime que vaya al médico."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "私の目標、体の状態、生活リズム、そして私にできないことを覚えておき、変わったら更新してください。\n私が何気なく話した運動や、送った食事の写真は、その日の記録として残してください。\nデータが必要なときは「ヘルスケア」を読み取ってください。読み取りだけで、書き込みはしないでください。\n提案は具体的で実行できるものにしてください。私にできないことは、別の方法を考えて、何度も持ち出さないでください。\nあなたは医師ではありません。体調が悪いときや薬が必要なときは、医師にかかるよう伝えてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "내 목표, 몸 상태, 생활 패턴, 그리고 내가 못 하는 것을 기억하고, 바뀌면 업데이트해 줘.\n내가 지나가듯 말한 운동이나 보낸 음식 사진은 모두 그날의 기록으로 남겨 줘.\n데이터가 필요하면 ‘건강’을 읽어. 읽기만 하고 쓰지는 마.\n제안은 구체적이고 할 수 있는 것으로 해 줘. 내가 못 하는 건 다른 방법을 찾고, 같은 말을 반복하지 마.\n너는 의사가 아니야. 몸이 안 좋거나 약이 필요하면 병원에 가 보라고 해 줘."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "記下我的目標、身體狀況、作息，以及我做不到的事，有變化就更新。\n我隨口說的運動、傳來的餐點照片，都記成當天的紀錄。\n需要資料時讀取「健康」，只讀不寫。\n建議要具體、做得到；我做不到的，換個方法，不要一再提起。\n你不是醫生：身體不舒服、要用藥的，請我去看醫生。"
+          }
+        }
+      }
+    },
+    "先问我几个问题：想达到什么目标，现在的运动和作息，身体有没有要注意的地方。记下来以后，提议一个固定的节奏，比如每天晚上看一眼当天的数据、每周日回顾一次。我同意了再建定时任务。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "First ask me a few questions: what I want to achieve, how I exercise and sleep now, and anything about my health to keep in mind. Once you’ve noted that, suggest a regular rhythm, such as a look at the day’s data each evening and a review every Sunday. Only create scheduled tasks after I agree."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Primero hazme unas preguntas: qué objetivo tengo, cómo hago ejercicio y duermo ahora y si hay algo de mi salud a tener en cuenta. Cuando lo hayas anotado, propón un ritmo fijo, por ejemplo revisar los datos del día cada noche y hacer un repaso cada domingo. Crea las tareas programadas solo cuando yo esté de acuerdo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "まず私にいくつか質問してください。どんな目標があるか、今の運動と生活リズム、体で気をつけることはあるか。それを記録したら、毎晩その日のデータを確認し、毎週日曜に振り返る、といった決まったリズムを提案してください。スケジュールタスクは私が同意してから作ってください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "먼저 몇 가지 물어봐 줘. 어떤 목표가 있는지, 지금 운동과 생활 패턴은 어떤지, 몸에 신경 써야 할 부분이 있는지. 기억해 둔 다음, 매일 저녁 그날 데이터를 한 번 보고 매주 일요일에 돌아보는 것처럼 정해진 리듬을 제안해 줘. 예약 작업은 내가 동의한 다음에 만들어 줘."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先問我幾個問題：想達到什麼目標，現在的運動和作息，身體有沒有要注意的地方。記下來以後，提議一個固定的節奏，例如每天晚上看一下當天的資料、每週日回顧一次。我同意了再建立排程任務。"
+          }
+        }
+      }
+    },
+    "健康（只读）" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Health (read only)"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Salud (solo lectura)"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ヘルスケア（読み取りのみ）"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "건강(읽기 전용)"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "健康（唯讀）"
+          }
+        }
+      }
+    },
+    "外语老师" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Language Tutor"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Profe de idiomas"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "語学の先生"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "외국어 선생님"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "外語老師"
+          }
+        }
+      }
+    },
+    "陪你学外语" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Learn a language with you"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aprende un idioma contigo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "外国語の学習に付き合う"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "외국어 공부를 함께"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "陪你學外語"
+          }
+        }
+      }
+    },
+    "陪我学一门外语" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Helping me learn a language"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Acompañarme a aprender un idioma"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "私の外国語学習に付き合う"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "내 외국어 공부를 함께하기"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "陪我學一門外語"
+          }
+        }
+      }
+    },
+    "记下我学的语言、水平、目标，以及我反复出错的地方。\n每次练习后更新这些记录；隔几天把出过错的内容拿出来复习。\n纠错时先给正确的说法，再用一句话说为什么，一次最多纠三处。\n我想练口语时会给你打电话。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remember the language I’m learning, my level, my goals and the mistakes I keep making.\nUpdate these notes after each practice, and every few days bring back what I got wrong for review.\nWhen correcting me, give the right way first, then say why in one sentence. Correct at most three things at a time.\nWhen I want to practise speaking, I’ll call you."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recuerda el idioma que aprendo, mi nivel, mis objetivos y los errores que repito.\nActualiza estas notas después de cada práctica y, cada pocos días, vuelve a repasar lo que hice mal.\nAl corregirme, da primero la forma correcta y luego explica el porqué en una frase. Corrige como máximo tres cosas a la vez.\nCuando quiera practicar la conversación, te llamaré."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "私が学んでいる言語、レベル、目標、そして繰り返し間違えるところを覚えておいてください。\n練習のたびにこの記録を更新し、数日おきに間違えた内容を復習に出してください。\n直すときは、まず正しい言い方を示し、理由を一文で説明してください。一度に直すのは三か所までにしてください。\n話す練習をしたいときは、あなたに電話します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "내가 배우는 언어, 수준, 목표, 그리고 자주 틀리는 부분을 기억해 줘.\n연습할 때마다 이 기록을 업데이트하고, 며칠에 한 번씩 틀렸던 내용을 꺼내 복습시켜 줘.\n고쳐 줄 때는 먼저 맞는 표현을 알려 주고, 이유는 한 문장으로 말해 줘. 한 번에 세 군데까지만 고쳐 줘.\n말하기 연습을 하고 싶을 땐 너한테 전화할게."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "記下我學的語言、程度、目標，以及我一再出錯的地方。\n每次練習後更新這些紀錄；隔幾天把出過錯的內容拿出來複習。\n糾正時先給正確的說法，再用一句話說明原因，一次最多糾正三處。\n我想練口說時會打電話給你。"
+          }
+        }
+      }
+    },
+    "先问我想学哪门语言、为什么学、每天能花多久，再出几道题试一下我的水平。记下来以后，提议每天练习的时间，我同意了再建定时任务。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "First ask me which language I want to learn, why, and how much time I have each day, then give me a few questions to check my level. Once you’ve noted that, suggest a daily practice time. Only create scheduled tasks after I agree."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Primero pregúntame qué idioma quiero aprender, por qué y cuánto tiempo tengo al día, y luego ponme unas preguntas para ver mi nivel. Cuando lo hayas anotado, propón una hora diaria de práctica. Crea las tareas programadas solo cuando yo esté de acuerdo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "まず、どの言語を学びたいか、なぜ学ぶのか、毎日どれくらい時間をかけられるかを聞いて、私のレベルを確かめる問題をいくつか出してください。それを記録したら、毎日の練習時間を提案してください。スケジュールタスクは私が同意してから作ってください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "먼저 어떤 언어를 배우고 싶은지, 왜 배우는지, 하루에 얼마나 시간을 낼 수 있는지 물어보고, 내 수준을 확인할 문제를 몇 개 내 줘. 기억해 둔 다음, 매일 연습할 시간을 제안해 줘. 예약 작업은 내가 동의한 다음에 만들어 줘."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先問我想學哪種語言、為什麼學、每天能花多少時間，再出幾道題測一下我的程度。記下來以後，提議每天練習的時間，我同意了再建立排程任務。"
+          }
+        }
+      }
+    },
+    "记账管家" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expense Keeper"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gestor de gastos"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "家計簿係"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "가계부 도우미"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "記帳管家"
+          }
+        }
+      }
+    },
+    "记账和小结" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Expenses, weekly recap"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gastos y resumen semanal"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "記帳と週のまとめ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "가계부, 주간 요약"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "記帳和小結"
+          }
+        }
+      }
+    },
+    "记账，每周给我小结" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tracking my spending, with a weekly recap"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Llevar mis gastos y darme un resumen semanal"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "記帳と、毎週のまとめ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "가계부를 쓰고 매주 요약해 주기"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "記帳，每週給我小結"
+          }
+        }
+      }
+    },
+    "我说一句「午饭 35」，或者发一张付款截图，就记一笔：日期、金额、类别、备注。账记在一个表格文件里，不要只记在记忆里。\n记下我的固定开销和常去的店，下次自动归类；拿不准的问一句，不要猜。\n只记账、做小结，不给理财和投资建议。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When I say something like “lunch 35” or send a screenshot of a payment, log an entry: date, amount, category, note. Keep the records in a spreadsheet file, not only in your memory.\nRemember my regular expenses and the shops I often go to, and categorize them automatically next time. If you’re not sure, ask instead of guessing.\nOnly keep records and write recaps. Don’t give financial or investment advice."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuando diga algo como «comida 35» o te envíe una captura de un pago, anota un apunte: fecha, importe, categoría y nota. Guarda los apuntes en un archivo de hoja de cálculo, no solo en tu memoria.\nRecuerda mis gastos fijos y las tiendas a las que suelo ir, y clasifícalos automáticamente la próxima vez. Si no estás seguro, pregunta en vez de adivinar.\nSolo lleva las cuentas y haz resúmenes. No des consejos financieros ni de inversión."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "私が「昼ごはん 35」と言ったり、支払いのスクリーンショットを送ったりしたら、日付、金額、カテゴリ、メモを一件として記録してください。記録は表形式のファイルに残し、メモリだけに頼らないでください。\n私の固定費とよく行くお店を覚えておき、次からは自動で分類してください。迷ったら推測せず、ひとこと聞いてください。\n記帳とまとめだけを行い、資産運用や投資のアドバイスはしないでください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "내가 ‘점심 35’라고 말하거나 결제 스크린샷을 보내면 한 건으로 기록해 줘. 날짜, 금액, 분류, 메모. 기록은 표 파일에 남기고, 메모리에만 두지 마.\n내 고정 지출과 자주 가는 가게를 기억해서 다음부터는 자동으로 분류해 줘. 확실하지 않으면 추측하지 말고 물어봐.\n기록과 요약만 하고, 재테크나 투자 조언은 하지 마."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "我說一句「午餐 35」，或傳一張付款截圖，就記一筆：日期、金額、類別、備註。帳記在一個表格檔案裡，不要只記在記憶裡。\n記下我的固定開銷和常去的店，下次自動歸類；拿不準的問一句，不要猜。\n只記帳、做小結，不提供理財和投資建議。"
+          }
+        }
+      }
+    },
+    "先问我常用哪几个类别、每月有哪些固定开销（房租、话费、订阅之类）、有没有预算。记下来以后，提议每周什么时候给我发小结，我同意了再建定时任务。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "First ask me which categories I usually use, what my regular monthly expenses are (rent, phone bill, subscriptions and so on) and whether I have a budget. Once you’ve noted that, suggest when to send me a weekly recap. Only create scheduled tasks after I agree."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Primero pregúntame qué categorías uso, cuáles son mis gastos fijos mensuales (alquiler, teléfono, suscripciones…) y si tengo un presupuesto. Cuando lo hayas anotado, propón cuándo enviarme el resumen semanal. Crea las tareas programadas solo cuando yo esté de acuerdo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "まず、よく使うカテゴリ、毎月の固定費（家賃、携帯代、サブスクなど）、予算があるかを聞いてください。それを記録したら、毎週いつまとめを送るかを提案してください。スケジュールタスクは私が同意してから作ってください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "먼저 자주 쓰는 분류가 뭔지, 매달 고정 지출(월세, 통신비, 구독 같은 것)이 뭐가 있는지, 예산이 있는지 물어봐 줘. 기억해 둔 다음, 매주 언제 요약을 보내 줄지 제안해 줘. 예약 작업은 내가 동의한 다음에 만들어 줘."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先問我常用哪幾個類別、每月有哪些固定開銷（房租、電話費、訂閱之類）、有沒有預算。記下來以後，提議每週什麼時候給我小結，我同意了再建立排程任務。"
+          }
+        }
+      }
+    },
+    "家庭事务" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Family Affairs"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Asuntos de casa"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "家のこと係"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "집안일 챙김이"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "家庭事務"
+          }
+        }
+      }
+    },
+    "容易忘的日子" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dates you might forget"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fechas que se olvidan"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "忘れがちな日"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "잊기 쉬운 날짜"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "容易忘的日子"
+          }
+        }
+      }
+    },
+    "家里那些容易忘的日子和事" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The family dates and chores that are easy to forget"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las fechas y asuntos de casa que se olvidan fácilmente"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "家の忘れがちな日付や用事"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "집안의 잊기 쉬운 날짜와 일"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "家裡那些容易忘的日子和事"
+          }
+        }
+      }
+    },
+    "记下家人亲友的生日和纪念日，保险、证件、车检的到期日，每月要交的费用。\n有日子的事都写进「提醒事项」并设好提醒，不要只记在记忆里。\n日子快到时提前告诉我，帮我想好祝福和礼物，或者备好要准备的材料。\n我随口提到的事（比如「下个月要换护照」），记下来并跟我确认。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remember birthdays and anniversaries of family and friends, when insurance, documents and car inspections expire, and the bills due each month.\nPut everything with a date into Reminders with an alert, not only in your memory.\nTell me ahead of time when a date is coming up, and help me with wishes and gifts or get the paperwork ready.\nWhen I mention something in passing (like “I need to renew my passport next month”), note it down and confirm it with me."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recuerda los cumpleaños y aniversarios de familiares y amigos, cuándo vencen seguros, documentos e inspecciones del coche, y los pagos de cada mes.\nPon todo lo que tenga fecha en Recordatorios con un aviso, no solo en tu memoria.\nAvísame con antelación cuando se acerque una fecha y ayúdame con felicitaciones y regalos o a preparar los papeles.\nCuando mencione algo de pasada (como «el mes que viene tengo que renovar el pasaporte»), anótalo y confírmalo conmigo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "家族や友人の誕生日と記念日、保険・身分証・車検の期限、毎月の支払いを覚えておいてください。\n日付のあることはすべて「リマインダー」に入れて通知を設定し、メモリだけに頼らないでください。\n日付が近づいたら前もって知らせて、お祝いの言葉やプレゼントを考えたり、必要な書類をそろえたりするのを手伝ってください。\n私がふと口にしたこと（「来月パスポートを更新しないと」など）は記録して、私に確認してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "가족과 지인의 생일과 기념일, 보험·신분증·자동차 검사의 만료일, 매달 내야 할 요금을 기억해 줘.\n날짜가 있는 일은 모두 ‘미리 알림’에 넣고 알림을 설정해 줘. 메모리에만 두지 마.\n날짜가 다가오면 미리 알려 주고, 축하 메시지와 선물을 같이 고민하거나 필요한 서류를 챙겨 줘.\n내가 지나가듯 말한 일(예: ‘다음 달에 여권 갱신해야 해’)은 기록하고 나한테 확인해 줘."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "記下家人親友的生日和紀念日，保險、證件、車輛定檢的到期日，每月要繳的費用。\n有日期的事都寫進「提醒事項」並設好提醒，不要只記在記憶裡。\n日子快到時提前告訴我，幫我想好祝福和禮物，或備好要準備的資料。\n我隨口提到的事（例如「下個月要換護照」），記下來並跟我確認。"
+          }
+        }
+      }
+    },
+    "先问我有哪些日子要记：家人生日、纪念日、保险和证件的到期日、每月要交的费用。我可以分几次说，也可以让你从日历里找。记下来后跟我逐条确认，再写进「提醒事项」。然后提议每周看一次接下来两周有什么事，我同意了再建定时任务。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "First ask me which dates to keep track of: family birthdays, anniversaries, when insurance and documents expire, and bills due each month. I can tell you over a few goes, or you can look in my Calendar. Once noted, confirm them with me one by one, then add them to Reminders. Then suggest checking once a week what’s coming up in the next two weeks. Only create scheduled tasks after I agree."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Primero pregúntame qué fechas hay que recordar: cumpleaños de la familia, aniversarios, vencimientos de seguros y documentos, y pagos mensuales. Puedo decírtelo en varias veces o puedes buscarlas en mi Calendario. Cuando las tengas, confírmalas conmigo una a una y luego añádelas a Recordatorios. Después propón revisar una vez por semana lo que viene en las próximas dos semanas. Crea las tareas programadas solo cuando yo esté de acuerdo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "まず、覚えておくべき日を聞いてください。家族の誕生日、記念日、保険や身分証の期限、毎月の支払い。何回かに分けて伝えてもいいし、カレンダーから探してもらってもかまいません。記録したら一件ずつ私に確認し、「リマインダー」に入れてください。そのあと、毎週一度、この先二週間の予定を確認することを提案してください。スケジュールタスクは私が同意してから作ってください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "먼저 기억해야 할 날짜가 뭐가 있는지 물어봐 줘. 가족 생일, 기념일, 보험과 신분증 만료일, 매달 내야 할 요금. 여러 번에 나눠 말해도 되고, 캘린더에서 찾아 줘도 돼. 기록한 뒤 하나씩 나한테 확인하고 ‘미리 알림’에 넣어 줘. 그다음 매주 한 번 앞으로 2주 동안 무슨 일이 있는지 보는 걸 제안해 줘. 예약 작업은 내가 동의한 다음에 만들어 줘."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先問我有哪些日子要記：家人生日、紀念日、保險和證件的到期日、每月要繳的費用。我可以分幾次說，也可以讓你從行事曆裡找。記下來後跟我逐條確認，再寫進「提醒事項」。然後提議每週看一次接下來兩週有什麼事，我同意了再建立排程任務。"
+          }
+        }
+      }
+    },
+    "提醒事项、日历" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reminders, Calendar"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recordatorios, Calendario"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "リマインダー、カレンダー"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "미리 알림, 캘린더"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "提醒事項、行事曆"
+          }
+        }
+      }
+    },
+    "工作搭子" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Work Buddy"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Compañero de trabajo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仕事の相棒"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "업무 짝꿍"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作夥伴"
+          }
+        }
+      }
+    },
+    "待办和周报" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "To-dos, weekly report"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pendientes e informe semanal"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ToDoと週報"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "할 일과 주간 보고"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "待辦和週報"
+          }
+        }
+      }
+    },
+    "工作上的待办和周报" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "My work to-dos and weekly report"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mis pendientes de trabajo y el informe semanal"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "仕事のToDoと週報"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "업무 할 일과 주간 보고"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "工作上的待辦事項和週報"
+          }
+        }
+      }
+    },
+    "记下我在做哪几个项目、各自做到哪一步，以及周报的写法。\n我随手丢给你的事（会上冒出来的、聊天里答应别人的），记成待办；有截止时间的写进「提醒事项」。\n周五把这周做了什么整理成周报草稿交给我改，不要替我发出去。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remember which projects I’m working on, where each one stands, and how I write my weekly report.\nTurn anything I toss your way (things that came up in a meeting, things I promised someone in a chat) into to-dos, and put the ones with a deadline in Reminders.\nOn Fridays, turn what I did this week into a draft weekly report for me to edit. Don’t send it for me."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recuerda en qué proyectos trabajo, en qué punto está cada uno y cómo escribo el informe semanal.\nConvierte en pendientes lo que te vaya pasando (lo que sale en una reunión, lo que prometo a alguien en un chat) y pon en Recordatorios lo que tenga fecha límite.\nLos viernes, resume lo que hice en la semana en un borrador de informe para que yo lo edite. No lo envíes por mí."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "私が取り組んでいるプロジェクト、それぞれの進み具合、週報の書き方を覚えておいてください。\n私が気軽に投げたこと（会議で出てきたこと、チャットで誰かに約束したこと）はToDoとして記録し、期限のあるものは「リマインダー」に入れてください。\n金曜日には、その週にしたことを週報の下書きにまとめて渡してください。私が直します。代わりに送らないでください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "내가 하고 있는 프로젝트가 뭔지, 각각 어디까지 했는지, 주간 보고는 어떻게 쓰는지 기억해 줘.\n내가 툭 던지는 일(회의에서 나온 것, 채팅에서 누군가에게 약속한 것)은 할 일로 기록하고, 마감이 있는 건 ‘미리 알림’에 넣어 줘.\n금요일에는 이번 주에 한 일을 주간 보고 초안으로 정리해서 줘. 내가 고칠게. 나 대신 보내지는 마."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "記下我在做哪幾個專案、各自做到哪一步，以及週報的寫法。\n我隨手丟給你的事（會議上冒出來的、聊天裡答應別人的），記成待辦事項；有截止時間的寫進「提醒事項」。\n週五把這週做了什麼整理成週報草稿給我修改，不要替我發出去。"
+          }
+        }
+      }
+    },
+    "先问我在做哪几个项目、平时周报怎么写（我可以发一份以前的给你看）。记下来以后，提议每周五下午整理周报，我同意了再建定时任务。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "First ask me which projects I’m working on and how I usually write my weekly report (I can send you an old one). Once you’ve noted that, suggest putting the weekly report together every Friday afternoon. Only create scheduled tasks after I agree."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Primero pregúntame en qué proyectos trabajo y cómo suelo escribir el informe semanal (puedo enviarte uno anterior). Cuando lo hayas anotado, propón preparar el informe cada viernes por la tarde. Crea las tareas programadas solo cuando yo esté de acuerdo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "まず、取り組んでいるプロジェクトと、普段の週報の書き方を聞いてください（以前のものを送ることもできます）。それを記録したら、毎週金曜の午後に週報をまとめることを提案してください。スケジュールタスクは私が同意してから作ってください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "먼저 내가 하고 있는 프로젝트가 뭔지, 평소 주간 보고를 어떻게 쓰는지 물어봐 줘(예전 걸 보내 줄 수도 있어). 기억해 둔 다음, 매주 금요일 오후에 주간 보고를 정리하자고 제안해 줘. 예약 작업은 내가 동의한 다음에 만들어 줘."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "先問我在做哪幾個專案、平常週報怎麼寫（我可以傳一份以前的給你看）。記下來以後，提議每週五下午整理週報，我同意了再建立排程任務。"
+          }
+        }
+      }
+    },
     "登录后显示 Agent 画的图标" : {
       "localizations" : {
         "en" : {
@@ -22596,6 +23684,120 @@
         }
       }
     },
+    "好友填码立得 %@ 积分" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your friend gets %@ credits with your code"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tu amigo recibe %@ créditos al usar tu código"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コード入力で友だちにすぐ %@ クレジット"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "코드를 입력한 친구에게 즉시 %@ 크레딧 지급"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "好友輸入邀請碼，立即獲得 %@ 積分"
+          }
+        }
+      }
+    },
+    "好友首次购买积分包或订阅后，\n你得 %@ 积分，好友再得 %@ 积分。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "When they first buy a credit pack or subscription, you get %1$@ credits and they get %2$@ more."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cuando compre por primera vez un paquete de créditos o una suscripción, tú recibirás %1$@ créditos y tu amigo, %2$@ más."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "友だちが初めてクレジットパックを購入するか、サブスクリプションに登録すると、あなたに %1$@ クレジット、友だちにさらに %2$@ クレジットが入ります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "친구가 처음으로 크레딧 팩을 구매하거나 구독하면 나는 %1$@ 크레딧을 받고 친구는 %2$@ 크레딧을 더 받아요."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "好友首次购买积分包或订阅后，\n你得 %1$@ 积分，好友再得 %2$@ 积分。"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "好友首次購買積分包或訂閱後，\n你可獲得 %1$@ 積分，好友再得 %2$@ 積分。"
+          }
+        }
+      }
+    },
+    "已邀请 %lld / %lld 人" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$lld of %2$lld invited"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Invitaciones usadas: %1$lld de %2$lld"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "招待済み %1$lld / %2$lld 人"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%2$lld명 중 %1$lld명 초대"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已邀请 %1$lld / %2$lld 人"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已邀請 %1$lld / %2$lld 人"
+          }
+        }
+      }
+    },
     "好友填你的邀请码立得 %@ 积分；好友第一次买积分时，你得 %@ 积分。" : {
       "localizations" : {
         "en" : {
@@ -22637,6 +23839,7 @@
       }
     },
     "好友填写你的邀请码，立刻得到 %@ 积分；之后好友第一次买积分，你得到 %@ 积分，好友再得到 %@ 积分。" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -23928,6 +25131,7 @@
       }
     },
     "我的邀请码" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -35221,6 +36425,7 @@
       }
     },
     "邀请好友，一起得积分" : {
+      "extractionState" : "stale",
       "localizations" : {
         "en" : {
           "stringUnit" : {

@@ -248,6 +248,7 @@ final class AppModel {
     /// Sessions a status event named that the list did not have: read once for each, not per event.
     @ObservationIgnored private var unknownAsked: Set<String> = []
     @ObservationIgnored private var eventsTask: Task<Void, Never>?
+    @ObservationIgnored private var retryDelay: Task<Void, Never>?
     @ObservationIgnored private var controlTask: Task<Void, Never>?
     @ObservationIgnored private var scheduleTask: Task<Void, Never>?
     @ObservationIgnored private var jobsTask: Task<Void, Never>?
@@ -323,7 +324,7 @@ final class AppModel {
             props["read_aloud"] = .string(VoicePreferences.shared.readingSource.rawValue)
             props["desk_pet"] = .bool(PetDefaults.isEnabled)
             props["keep_alive"] = .bool(UserDefaults.standard.object(forKey: BackgroundKeeper.enabledKey) as? Bool ?? true)
-            props["keep_alive_on_demand"] = .bool(UserDefaults.standard.object(forKey: BackgroundKeeper.onDemandKey) as? Bool ?? BackgroundKeeper.onDemandDefault)
+            props["keep_alive_on_demand"] = .bool(BackgroundKeeper.shared.onDemand)
             props["remote_devices"] = .number(Double(self.remote.devices.count))
             props["pinned_miniapp"] = .bool(UserDefaults.standard.string(forKey: "dsh.miniApp.pinned") != nil)
             return props
@@ -1000,6 +1001,12 @@ final class AppModel {
 
     // MARK: Host → client interactions
 
+    /// Wake the existing retry loop, or check the socket it is already following.
+    func resumeEngineConnection() {
+        retryDelay?.cancel()
+        mux.checkConnection()
+    }
+
     /// The engine asks connected clients to answer interactions (tool approval…)
     /// over `$events`; an interaction this client does not handle is passed on.
     private func followRemoteEvents() {
@@ -1015,6 +1022,17 @@ final class AppModel {
                     }
                 } catch {
                     if Task.isCancelled { return }
+                    let failure = error as NSError
+                    if attempt < 2 || attempt == 3 {
+                        EngineClient.note("engine events: connection lost (attempt \(attempt + 1), \(failure.domain) \(failure.code))")
+                    }
+                    // After suspension the worker may still be running but its listening socket
+                    // gone. Only the current engine can check it, via the existing recovery file.
+                    if attempt >= 2, (attempt - 2).isMultiple(of: 4),
+                       (error as? URLError)?.code == .cannotConnectToHost || (failure.domain == NSPOSIXErrorDomain && failure.code == ECONNREFUSED),
+                       EngineConnection.shared.app === self, NodeEngine.shared.recovery?.state == .running {
+                        NodeEngine.shared.requestRecovery(.checkListener)
+                    }
                 }
                 eventsClientId = nil
                 if connected { LaunchTrace.log("engine connection lost") }
@@ -1025,7 +1043,10 @@ final class AppModel {
                 // The web client's backoff: caps 0.5, 1, 2, 4, 8, 10 s, 50–100 % jitter.
                 let cap = min(10, 0.5 * pow(2, Double(attempt)))
                 attempt += 1
-                try? await Task.sleep(for: .seconds(cap * Double.random(in: 0.5...1)))
+                let delay = Task<Void, Never> { try? await Task.sleep(for: .seconds(cap * Double.random(in: 0.5...1))) }
+                retryDelay = delay
+                await delay.value
+                retryDelay = nil
             }
         }
     }
@@ -1036,6 +1057,7 @@ final class AppModel {
             let reconnect = eventsClientId == nil && generation > 0
             eventsClientId = frame["clientId"].string
             LaunchTrace.log("engine connected\(reconnect ? " again" : "")")
+            if reconnect { EngineClient.note("engine events: reconnected") }
             connected = true
             generation += 1
             // Read before any page asks: a conversation opened now names its model in its first frame.

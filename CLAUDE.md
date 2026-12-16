@@ -195,6 +195,16 @@ Debug 构建共用一份编译缓存（`app/project.yml` 的 `configs: Debug`）
 - 公式图平时按文字颜色染色显示。带自己颜色的（`\color`、`\colorbox`，以及 KaTeX 标红的不支持命令）一律交给 KaTeX，按原色显示，深色模式另画一份；彩色底框里没指定颜色的字，按底色深浅选深色或浅色墨水。
 - KaTeX 的文件在 `Math/KaTeX`，由 `scripts/build-katex.sh` 生成并提交。**升级 `@deepseek-ai/dsh` 后看一眼网页版用的 KaTeX 版本**（`dsh-web-frontend/dist/assets/vendor-*.js` 里的 `"0.x.y"`），变了就改脚本里的版本重跑，更新 `THIRD_PARTY_NOTICES.md`，再用 `-dshOpen timeline` 看一遍样例里的公式，iOS 17 也看（字体没加载完时 iOS 17 会漏画字符）。
 
+## 消息列表的分段渲染
+
+普通会话、Bot 私聊和群聊共用 `ConversationView` 的 `TimelineList`。群聊一轮会展开成多条成员回复，一次画完 25 轮会卡住页面（#385）。`TimelineWindow` 只让 `VStack` 先画最新一段。保留 `VStack` 是为了用实际行高定位底部，`LazyVStack` 的估算曾让新回复下面露出大片空白。
+
+- 每段按 `TimelineWindow.part` 计，普通行算 1，群聊一轮算 4。记住第一条已画消息的 ID，收到新消息不丢上面的行，读入更早一页也不会一次画完整页。
+- 离顶部还有两屏时，`LoadOlderTrigger` 等布局稳定后再确认位置，按需补上一段。群聊先读好这一段的成员回复，避免补上后又变高。短消息填不满一屏时继续补。
+- `TimelineViewport.addAbove` 在 UIKit 更新内容高度时补偿滚动位置，只补一次。反复补偿会打断惯性滚动，事后用 `scrollTo` 则会闪一下。iOS 17 靠 `LegacyBottomFollow` 判断用户是否还在底部，避免读历史回复时把页面拉回底部。
+- 「跳转到轮次」和上翻共用正在读取的历史页。先画到目标上方一段，等目标行进入列表再滚过去，避免落在顶部时又触发补行。
+- 用 `scripts/test-swift-units.sh` 检查分段边界。Debug 启动参数 `-dshPerfOpen YES` 会把每次打开对话页前 6 秒的掉帧写到文档目录的 `perf.log`。用 `-dshOpen longtimeline` 启动后还要点进一个普通会话，才会自动滚过 300 轮再模拟流式回复。手动滚动用 `-dshOpen longfixture`，录屏后逐帧看序号有没有回跳。
+
 ## 模型上下文：改工具、skill、提示之前先想缓存
 
 请求按前缀命中缓存。工具定义排在最前面，然后是系统提示，再往后是整段历史，skill 目录、加载过的 skill、我们加的提示和命令的输出都在历史里。前面哪一处变了，它后面的整段都要按未命中价重读；往历史里加的东西，以后每次请求都要带着。陪伴用户常常一个会话用很久，几十万 token 的历史断一次缓存，比改动本身贵得多。
@@ -324,6 +334,7 @@ App 的链接前缀是 `fishpocket://`（`DSH_URL_SCHEME`）。早先用的 `dsh
 - **选模型和选推理档位是一步**：点有档位的模型，档位以胶囊排在这一行下面，点档位就一起选好并关掉；当前模型的档位默认展开。试过把档位做成顶栏旁边单独的胶囊、做成标题菜单里和「模型」并列的一行，用户都不要。Bot 也一样，不再单独有「思考强度」页。
 - **卡片朴素**：只有连接方式的名字和模型行，不放图标、按连接方式筛选的胶囊、「添加连接方式」入口。Fish Pocket 和别的卡片结构一样，没登录时卡里是一行普通黑字的「登录 Fish Pocket ›」，不加描边、大按钮、红字；唯一的强调色是选中它的模型时的对勾。
 - **Fish Pocket 的模型由服务端下发**（`engine/plugins/fish-pocket`）：引擎读服务的 `GET /v1/models`，每个模型自带名称、上下文、输出上限、能不能看图、思考档位和请求写法（`compat`，不写就是 DeepSeek 的写法）；没写上下文的条目（生图模型）不是对话模型，跳过。服务按 `x-client-bundle` 给两个版本各自的模型，加模型、换模型都不用发版。列表存在 `$DSH_IOS_DATA/fish-pocket-models.json`，下次启动先用它，从没读到过时用内置的 `deepseek-flash`；目录被读到时，上次读满一小时（读失败后五分钟）或者运行时密钥换了就重读，请求了不认识的模型先重读一次（一分钟最多一次）。读到新列表发 `llm/models-updated`，模型列表和 Bot 的模型页跟着刷新。
+- **Fish Pocket 线路的多图缓存**（`engine/plugins/fish-pocket/image-budget.mjs`）。请求里图片的 Base64 合计超过 20 MiB 时，尽量一次退到 15 MiB 以内，避免每发一张图就改写一遍历史前缀。只从已结束的轮次里额外卸载，超硬上限必须卸载的数量仍由 pi-ai 决定。DSH 用 `image/offload` 记录，之后同一会话里换线路也会沿用占位文字，原附件还在。升级 pi-ai 后，检查它是否已支持按字节批量卸载，用连续发图的真实请求对比模型返回的缓存命中量。
 - **对话请求标出哪些是用户自己发的**（`engine/plugins/fish-pocket/input-marks.mjs`）：`fish-pocket` 线路的每个对话请求带请求头 `x-fish-input`，说明最新这几条消息里哪几段文字、哪几张图、哪几个文件是用户这一轮自己发的，以及怎么发的（打字、按住说话、通话、App 代发、回答 Agent 的提问、定时任务、聊天软件、Bot API）。请求头里只有位置和摘要，没有原文；消息本身不改，前缀缓存不受影响。格式写在那个文件开头。
   - 发送方式由 App 写进每条消息的 requestId：`fp:<会话类型>:<发送方式>:<各附件来源，逗号分隔>:<uuid>`（`Models/PromptRequest.swift`），引擎从消息的 `source.rpcId` 读回来。**以后新加发消息的入口，requestId 一律用 `PromptRequest.id` 生成**，新的附件入口给 `addImage` / `addFiles` 传 `origin`，不要再直接用 UUID。
   - 引擎靠 DSH 和 DS Bot 的提示格式认出回答、定时任务、群聊里用户的那几行、新 Bot 的第一句话。**升级 DSH 或 DS Bot 后**，对着新版看一遍这些格式（`[SCHEDULE REMINDER]`、`ask_user_question` 的结果、群聊成员提示里的 `This round so far`、Bot 创建时的开场提示）有没有变，变了就改 `input-marks.mjs` 和 `engine/test/input-marks.test.mjs`；pi-ai 改了发给模型的消息怎么排（系统提醒、工具结果、空回复），对一遍 `requestMessages`。
@@ -458,7 +469,9 @@ iOS 18 起，iPhone、iPhone Duo、iPad 共用一套系统 `TabView`，样式是
 - **iPadOS 26 起，窗口从宽转回窄时，系统会清空新建的窄屏导航栈的路径。**会话 Tab、Bot Tab 宽时是分栏，窄时是导航栈；台前调度的窄窗口转到横屏再转回竖屏，系统新建窄屏的栈，在推入的会话或 Bot 聊天显示出来之前就把路径清空了。原先 `onChange(of: sessionsPath)` 把它当成用户返回，打开的会话连同上面弹着的卡片都没了。iPadOS 18 的分屏、拖窗口变窄、Duo 开合不会这样。`settle` 变窄时记下哪个栈推着页面（`NarrowedStacks`），页面显示出来之前路径被清空就放回去，显示过之后的清空才算用户返回。宽屏时分栏自己开的空白会话（`splitOpened`）变窄时回到列表，不推入。以后在 Tab 里再放「宽是分栏、窄是栈」的页面，也照这样处理，并在 iPadOS 26、27 上验证：窄窗口里点开一页，转横屏再转回。
 - **新增一个全局入口**（像插件、连接器、操控手机、远程控制、网页版这类），放进 `ExploreTabView`；它是每台设备上都有的入口。iPhone 的抽屉只放 Tab 和探索页里没有、又要随手就到的几样，不必跟着加。
 - **文案和给模型的说明里写入口位置时**，写成「探索 → …」，英文 "the app's Explore tab"。以前写的「（iOS 17 的 iPad 上在侧边栏）」已经去掉；生图说明（`image-gen-notes.mjs`）里还留着这句，它在系统提示里，改一个字老会话就整段重读，等下次攒着改系统提示时一起去掉。
-- **iPhone Duo 开合时 Tab 界面按尺寸重建**（`tabLayout` 上的 `.id(ThisDevice.isDuo ? layoutWidth : nil)`）。Duo 展开后，右侧那一列同时放 Tab 栏和导航栏按钮，系统只在 Tab 界面创建时安排这一列：合着启动、再展开，会话一侧的新会话和工作台按钮会丢。重建不丢状态，因为 Tab、各 Tab 的导航路径、当前会话和哪些会话开着工作台都存在外层：开着的工作台记在 `OpenWorkbenches`，重建出来的会话页按它重新打开，再按工作台的规则重新判断放在旁边还是弹出；关着的不会被打开。
+- **iPhone Duo 开合时 Tab 界面按尺寸重建**（`tabLayout` 上的 `.id(ThisDevice.isDuo ? layoutWidth : nil)`）。Duo 展开后，右侧那一列同时放 Tab 栏和导航栏按钮，系统只在 Tab 界面创建时安排这一列：合着启动、再展开，会话一侧的新会话和工作台按钮会丢。Tab、各 Tab 的导航路径和当前会话都存在外层。
+  - `DuoPages` 在开合前记下哪些会话开着工作台。重建后按原来的规则重新判断工作台放在旁边还是弹出。
+  - 普通会话、Bot 私聊和群聊共用的 `TimelineList` 只在 Duo 上记录各行在内容中的位置。滚动停下时，记住屏幕中间那行的 ID 和读到这一行的比例。等到切换分栏再量，旧页面可能已经按过渡宽度重新换行了。开合时 `DuoPages` 只把前台会话的位置和已绘制范围交给新页面，在底部的照常跟随最新消息。新旧页面可能短暂共存，也可能先关后开。后者要等新页面接手再释放旧页面持有的会话，否则重新订阅时只有最近一页，翻到的旧消息会丢。如果新页面没打开，两秒后释放。
 - **弹出页的顶栏放着自己的按钮时不让系统收起**（`Theme.swift` 的 `steadyBar()`）。iOS 27 在 iPhone Duo 外屏上，弹出页（sheet）的顶栏随内容往下滚会被系统收起：先变虚、再整个变空。输入框获得焦点时页面会自己滚一下，所以键盘一弹，取消、开始、保存、✕ 就跟着没了（「在电脑上新建会话」、新建 Bot 都中过）。主页面在 Duo 上用右侧竖条，不受影响。`saveToolbar`、`editPage`、`closeButton`（含 `SheetStack`）已经带上它；自己往弹出页顶栏放取消、确认、关闭按钮时，在那一页加 `.steadyBar()`。它只管所在那一页：要加在 `NavigationStack` 里面的页面上，加在 sheet 外层没用，推入的下级页要自己加。
 - **iPadOS 18 的顶部 Tab 栏会盖住分栏的导航栏**：全宽页面系统会自己把标题挪到第二行，分栏（会话 Tab 的列表和对话）不会，标题、模型选择器、左上角按钮都被挡住。所以 iOS 18–25 的 iPad 上，Tab 栏浮在顶部时会话和 Bot 的分栏整体下移一行（`MainView` 的 `BelowFloatingTabBar`，改的是 UIKit 分栏控制器的安全区，SwiftUI 的 inset、padding 挪不动这层导航栏），切成侧边栏时再收回。iOS 26 起系统自己处理。以后在 Tab 里再放分栏，也要套上它。
 - **iPadOS 27 给分栏让出顶部 Tab 栏有两种摆法，要固定成一种。**某个 Tab 第一次显示时，系统把整个分栏放在 Tab 栏下面；切走再切回来，改成分栏顶到 Tab 栏底下、两栏的导航栏各自下移。前一种会零碎地变成后一种：收起左侧列表、弹出带键盘的表单之后，两栏的标题行先各自下移一行，分栏却还停在 Tab 栏下面，于是标题行整体低一行，要切一次 Tab 才恢复。`BelowFloatingTabBar` 在 iOS 27 上发现页面处在前一种时，让它重算一次安全区，直接进入后一种（`SplitBelowTabBar.settle`）。iPadOS 26.4 上没有这个现象，所以只在 iOS 27 起这样做。
@@ -504,7 +517,7 @@ iOS 17、18 上，弹出页（sheet、全屏页）里的 `ShareLink` 会从窗�
 
 「活动」（以前叫「待办」，代码里仍是 `tab.todo`、`fp.todo`、`-dshOpen todo`）列出 Agent 在这台手机上有哪些事，分两类。页面是 `ActivityPage.swift`。
 
-- **要引擎在后台继续运行的**：后台任务（开发服务器这类，经引擎插件 `engine/plugins/ios-jobs` 一次读全部会话的）、开启的自动化、连着的聊天软件（Bot 设置 → 聊天软件，ds-bot 的 IM 桥在引擎里跑，App 被挂起就收不到消息），进行中的会话（含子智能体、Bot、群聊），以及在后台运行的 Mini App（后台脚本，见 Mini Apps 一节）。这一类就是后台保活的唯一依据（`app/DshIOS/Models/BackgroundWork.swift`）：有内容且「静音音频」开着时，`BackgroundKeeper` 在后台播放静音音频；清单空了 75 秒后停掉音频，让系统照常挂起 App。语音通话期间不放静音音频（通话自己的音频会话让 App 保持运行），通话结束后清单还有内容才恢复。
+- **要引擎在后台继续运行的**：后台任务（开发服务器这类，经引擎插件 `engine/plugins/ios-jobs` 一次读全部会话的）、开启的自动化、连着的聊天软件（Bot 设置 → 聊天软件，ds-bot 的 IM 桥在引擎里跑，App 被挂起就收不到消息），进行中的会话（含子智能体、Bot、群聊），以及在后台运行的 Mini App（后台脚本，见 Mini Apps 一节）。清单由 `app/DshIOS/Models/BackgroundWork.swift` 维护。只有按需保活生效时，`BackgroundKeeper` 才会在清单空了 75 秒后停掉音频。现在按需保活已暂停，「静音音频」开着时即使清单为空也继续播放。语音通话期间由通话自己的音频会话保活，通话结束后按同样的规则恢复静音音频。
 - **不用 App 一直运行、列出来方便找的**：Bot 和群聊等你处理的事（DS Bot 的 `inbox`：审批、提问、要密钥、要连接、待发的邮件、停下的交接和群聊等，`BotModel.inbox`；点一行打开那个 Bot 或群聊，电脑上的不列）、打开的浏览器（离开 App 网页暂停，回来接着用，点开是浏览器）、App 设的闹钟（AlarmKit，iOS 26 起；到点由系统响铃，但系统「时钟」App 里看不到它们，所以列在这里，可以左滑删除）、Agent 或 Mini App 在「音乐」App 里放的歌（`Models/NowPlaying.swift`，见下面「正在播放」）。它们不进 `keepsAppAlive`，每节的脚注写明不需要 App 一直运行。
 
 - **只算必须本机引擎活着才能进行的事。** 远程控制的会话在电脑上跑，不算；回到 App 时刷新就行。
@@ -516,7 +529,7 @@ iOS 17、18 上，弹出页（sheet、全屏页）里的 `ShareLink` 会从窗�
 - 以后新增一种要在后台继续跑的东西，加进 `BackgroundWork.swift` 的清单和「活动」页的一节，不要在 `BackgroundKeeper` 里另开判断，否则页面上说的和实际保活对不上。新的一节也照「最近三项 + 全部 N 个」的做法，不要一项一行全铺开。
 - 以后加不需要保活的类别，照「等你处理」、浏览器、闹钟的做法在页面上单独一节，不进 `keepsAppAlive`。
 - **正在播放**（`NowPlaying`）：只列 Fish Pocket 自己让「音乐」App 放的歌：本机能力里的放歌（Agent 和 Mini App 走的都是它，`caps_music.m`、`MusicCatalogProvider.swift`）成功后发 `DshMusicStarted`，从那时起「音乐」App 在放的就算我们的（记在 UserDefaults 的 `dsh.nowPlaying.ours`），用户自己在别处放的不列。在「活动」页单独一节；正在放时「活动」Tab 的图标换成方框里三根音量条（`fp.todo.playing`，暂停时换回对勾）。不在 Tab 栏上方另放一条播放栏（`tabViewBottomAccessory`）：聊天页里输入框、播放栏、Tab 栏叠三层太占地方，用户不要。点开是一张原生详情页（`NowPlayingSheet`：封面、进度、上一首、播放暂停、下一首、在「音乐」中打开），左滑或详情页底部的「不在 App 里显示」只是不再列出，不停音乐。歌由系统播放，不进 `keepsAppAlive`。Debug 版用 `-dshNowPlayingDemo YES` 显示一首演示的歌。
-- **「后台保活」三个开关**（用户定的，`KeepAliveSection`，只在设置里）：「仅在有未完成任务或计划时」（`backgroundKeepAliveOnDemand`，默认关）管什么时候保活，关着就是没事也一直放静音音频，打开后只在「活动」里有要引擎跑的事时放；「静音音频」（沿用最早的 `backgroundKeepAlive`，默认开）管用什么办法，关掉前先确认，它关着时第一个开关变灰；「任务续跑」（iOS 26 起，`continuedProcessing`，默认关）只为离开时还在跑的会话提交。几个默认值写在 `BackgroundKeeper`（`onDemandDefault`、`continuedDefault`），页面和保活逻辑都读它，不要在别处另写。「活动」页顶上的状态卡按同样的规则说会不会保持运行。不要再合成一个开关。
+- **「后台保活」**（`KeepAliveSection`，只在设置里）。「仅在有未完成任务或计划时」（`backgroundKeepAliveOnDemand`，默认关）因后台挂起后可能无法重连暂时隐藏（`BackgroundKeeper.onDemandAvailable`）。隐藏期间，`BackgroundKeeper` 初始化时把以前保存的开启值改为关闭，以后恢复入口也不会自动打开。设置页说明、「活动」页、保活逻辑和使用统计都按关闭处理。「静音音频」（`backgroundKeepAlive`，默认开）关掉前先确认。「任务续跑」（iOS 26 起，`continuedProcessing`，默认关）只为离开时还在跑的会话提交。几个默认值写在 `BackgroundKeeper`（`onDemandDefault`、`continuedDefault`），页面和保活逻辑都读它，不要在别处另写。不要再合成一个开关。
 - 连着聊天软件时，「后台保活」的说明里写明它们要 App 保持运行才收得到消息，关「静音音频」前的确认里也点名提醒（`chatAppsNote`、`chatAppsOffWarning`）。
 - 后台挂起只能在真机上看准，模拟器不按真机的规矩挂起 App。Debug 版把保活的每一步写进文档目录的 `keepalive-diagnostics.log`（用 `devicectl device copy from --domain-type appDataContainer` 取），在后台时每 10 秒一行 `awake`，行间的长空档就是被挂起的时间。真机上不方便造真实任务时，用启动参数 `-dshKeepAliveProbe "<离开后几秒>,<持续几秒>"` 代替「活动」清单（`0,0` 表示一直没事），比如 `15,60` 专门验证「离开时没事、宽限期内来了事、在后台补开音频」这条路径。用 `devicectl device process launch … com.wsw.dsh-ios -- -dshKeepAliveProbe 15,60` 启动，App 的参数前要有 `--`；每次启动日志先记一行 `launched pid=… probe=…`，据此分清是哪一次启动。真机可能同时被别的会话装包测试，装包会结束正在测的 App，日志里突然断掉先看是不是这个。
 
