@@ -22,6 +22,7 @@ run_objc() {
 
 run BrowserOwnershipTests app/DshIOS/Browser/BrowserOwnership.swift
 run FishPocketBillingTests app/DshIOS/Core/JSON.swift app/DshIOS/Models/FishPocketBilling.swift
+run StreamMuxTests app/DshIOS/Core/JSON.swift app/DshIOS/Core/EngineClient.swift app/DshIOS/Core/StreamMux.swift
 run ConnectorListTests app/DshIOS/Core/JSON.swift app/DshIOS/Core/SVGPath.swift app/DshIOS/Core/ConnectorList.swift
 run BrowserPreviewSettingTests app/DshIOS/Browser/BrowserPreviewSetting.swift
 run GroupMembersTests app/DshIOS/Browser/GroupMembers.swift

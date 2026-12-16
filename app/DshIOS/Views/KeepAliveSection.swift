@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 后台保活 in 设置: three switches (`BackgroundKeeper`).
+/// 后台保活 in 设置 (`BackgroundKeeper`).
 ///
 /// - 仅在有未完成任务或计划时 (off by default): when to keep the app running off screen. Off, the
 ///   whole time it is off screen; on, only while the 活动 tab lists work that needs the engine. It
@@ -17,9 +17,10 @@ struct KeepAliveSection: View {
 
     var body: some View {
         Section {
-            // Greyed out the switch alone; the label fades with it.
-            Toggle(isOn: $onDemand) { Label("仅在有未完成任务或计划时", systemImage: "checklist").opacity(silentAudio ? 1 : 0.4) }
-                .disabled(!silentAudio)
+            if BackgroundKeeper.onDemandAvailable {
+                Toggle(isOn: $onDemand) { Label("仅在有未完成任务或计划时", systemImage: "checklist").opacity(silentAudio ? 1 : 0.4) }
+                    .disabled(!silentAudio)
+            }
             // Turning it off asks first: without it the system may end the engine in the background.
             Toggle(isOn: Binding(get: { silentAudio }, set: { on in
                 if on { silentAudio = true } else { confirmingOff = true }
@@ -47,7 +48,7 @@ struct KeepAliveSection: View {
         } footer: {
             Text([footer, app.chatAppsNote(keepingAlive: silentAudio)].compactMap { $0 }.joined(separator: "\n"))
         }
-        .onChange(of: onDemand) { BackgroundKeeper.shared.settingsChanged() }
+        .onChange(of: BackgroundKeeper.usesOnDemand(onDemand)) { BackgroundKeeper.shared.settingsChanged() }
         .onChange(of: silentAudio) { BackgroundKeeper.shared.settingsChanged() }
         .onChange(of: continuedProcessing) { BackgroundKeeper.shared.settingsChanged() }
     }
@@ -69,7 +70,7 @@ struct KeepAliveSection: View {
         if !silentAudio {
             return String(localized: "离开 App 后，\(turnsOffScreen)，之后引擎可能被系统暂停。")
         }
-        if onDemand {
+        if BackgroundKeeper.usesOnDemand(onDemand) {
             return continuesTurns
                 ? String(localized: "「活动」里有进行中的会话、后台任务、开启的自动化或连着的聊天软件时，离开 App 后播放无声音频让它们继续运行，会多耗一些电；都没有时不做额外保活，App 照常被系统暂停，回来时自动恢复。音频被来电等打断时，进行中的任务仍会继续跑完。")
                 : String(localized: "「活动」里有进行中的会话、后台任务、开启的自动化或连着的聊天软件时，离开 App 后播放无声音频让它们继续运行，会多耗一些电；都没有时不做额外保活，App 照常被系统暂停，回来时自动恢复。")

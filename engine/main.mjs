@@ -315,6 +315,12 @@ setInterval(async () => {
   fs.rmSync(recoveryRequest, { force: true });
   try {
     if (typeof request?.id !== 'string') return;
+    // The app could not reach the port after suspension. Let the worker check its
+    // own listener in place, without a restart or a change to the repair report.
+    if (request.action === 'check-listener') {
+      if (phase === 'running') engine.postMessage({ type: 'dsh-ios/check-listener' });
+      return;
+    }
     const at = new Date().toISOString();
     try {
       lastAction = { id: request.id, action: request.action, at, ok: true, ...(await recover(request)) };

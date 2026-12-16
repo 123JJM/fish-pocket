@@ -81,6 +81,8 @@ Node 在一个进程里只能启动一次，所以引擎跑在 Worker 里：要�
 
 App 和官方网页版说的是同一套协议：普通调用是 `POST /api/<方法>`，流式的（会话、工作区、终端）共用 `/api/remote.mux` 一条 WebSocket。网页版仍然保留，作为备用入口在 App 里打开。
 
+从后台回来时，`StreamMux` 检查这条连接。探测超时或重连时等不到 `$events` 的 `ready`，各订阅会在新连接上恢复。如果本机端口反复拒绝连接，`NodeEngine` 通过已有的 `.ios/recovery-request.json` 让 `main.mjs` 通知 Worker 里的 `ios-host`。插件自己再连一次，确认被拒绝才在原端口恢复监听，保留正在运行的任务。
+
 <p align="center">
   <img src="assets/architecture/app.svg" width="100%" alt="上层：SwiftUI 界面经状态模型和 EngineClient 调引擎；状态经 App Group 和 WatchConnectivity 交给小组件、分享扩展、Siri 和手表">
 </p>
