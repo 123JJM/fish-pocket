@@ -43,6 +43,7 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import fs from 'node:fs';
 import path from 'node:path';
 import * as PiAi from '@deepseek-ai/dsh-llm-pi-ai';
+import { MAX_IMAGE_BYTES, batchImageOffload, measuredAttachments } from './image-budget.mjs';
 import { INPUT_HEADER, InputNotes, inputMarks } from './input-marks.mjs';
 
 export const name = 'fish-pocket';
@@ -104,6 +105,7 @@ export function profile(origin = process.env.FISH_POCKET_API_URL, models = BUILT
     displayName: 'Fish Pocket',
     apiKeyEnv: KEY_REF,
     api: 'openai-completions',
+    maxRequestImageBytes: MAX_IMAGE_BYTES,
     baseURL: apiBase(origin),
     ...(Object.keys(headers).length > 0 ? { headers } : {}),
     // Each model carries its own dialect (`compat`); its badge is the catalog's, not pi-ai's.
@@ -208,17 +210,25 @@ export function modelsFromListing(body) {
 /**
  * The part of `ctx` pi-ai's `apply` may use here: the route's adapter goes to the
  * real LLM registry (through `wrap`), credentials and request hooks are read as
- * usual (the request's headers then pass through `headers`), and the things that
- * belong to the `llm-pi-ai` entry are dropped.
+ * usual. Only this route observes the encoded sizes and adds input marks.
+ * Drop the registrations that belong to the user's `llm-pi-ai` entry.
  */
-function routeOnly(ctx, wrap, headers) {
+function routeOnly(ctx, wrap, requests) {
   return {
     fiber: ctx.fiber,
     logger: ctx.logger,
-    get: (service) => ctx.get(service),
+    get(service) {
+      const value = ctx.get(service);
+      const sizes = service === 'attachments' && requests.getStore()?.sizes;
+      return value && sizes ? measuredAttachments(value, sizes) : value;
+    },
     waterfall: (event, ...args) => {
       const result = ctx.waterfall(event, ...args);
-      return event === 'llm-pi-ai/request-headers' ? headers(result) : result;
+      if (event === 'llm-pi-ai/request-headers') {
+        const marks = requests.getStore()?.marks;
+        if (marks !== undefined) result.set(INPUT_HEADER, marks);
+      }
+      return result;
     },
     inject() {},
     on: () => () => {},
@@ -299,11 +309,11 @@ export function apply(ctx) {
     }
   })().finally(() => { reading = undefined; });
 
-  // What the user sent, as their messages reach an agent; and the marks of the
-  // request being made, for its headers (pi-ai prepares them inside the stream).
+  // pi-ai resolves the attachment service and adds headers inside the stream.
+  // Keep the measured sizes and input marks private to that request.
   const notes = new InputNotes();
   ctx.on('agent/inbox/inserted', ({ message }) => notes.note(message));
-  const marking = new AsyncLocalStorage();
+  const requests = new AsyncLocalStorage();
   const marksOf = (options) => {
     try {
       const compat = models.find((entry) => entry.id === options?.model)?.compat ?? DEEPSEEK_COMPAT;
@@ -313,12 +323,14 @@ export function apply(ctx) {
       return undefined;
     }
   };
-  const marked = (options, stream) => withStore(marking, marksOf(options), stream);
-  const headers = (result) => {
-    const marks = marking.getStore();
-    if (marks !== undefined) result.set(INPUT_HEADER, marks);
-    return result;
-  };
+  async function* marked(options, stream) {
+    const sizes = new Map();
+    try {
+      yield* withStore(requests, { marks: marksOf(options), sizes }, stream);
+    } catch (error) {
+      throw batchImageOffload(error, options.messages, sizes);
+    }
+  }
 
   const wrap = (adapter) => new Proxy(adapter, {
     get(target, property) {
@@ -349,12 +361,11 @@ export function apply(ctx) {
     },
   });
 
-  PiAi.apply(routeOnly(ctx, wrap, headers), { providers: { get: () => providers } });
+  PiAi.apply(routeOnly(ctx, wrap, requests), { providers: { get: () => providers } });
 }
 
-/** `stream`, each step of it run with `store` in `storage` (nothing when there is none). */
+/** Run each step inside the request scope, without exposing it to the consumer. */
 function withStore(storage, store, stream) {
-  if (store === undefined) return stream;
   return {
     [Symbol.asyncIterator]() {
       const iterator = storage.run(store, () => stream[Symbol.asyncIterator]());

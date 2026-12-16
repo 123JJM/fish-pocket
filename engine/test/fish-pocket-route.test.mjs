@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import http from 'node:http';
 import os from 'node:os';
 import path from 'node:path';
+import { isDeepStrictEqual } from 'node:util';
 import { createRequire } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import { Context } from '@deepseek-ai/cordis';
@@ -63,6 +64,11 @@ async function mount(api, credentials, seen = {}, data = undefined, bundle = BUN
   ctx.set('credentials', {
     resolve: async (ref) => (credentials.has(ref) ? { value: credentials.get(ref), source: 'store' } : undefined),
   });
+  if (seen.attachments) {
+    ctx.provide('attachments');
+    ctx.set('attachments', seen.attachments);
+    seen.ctx = ctx;
+  }
   ctx.plugin(FishPocket);
   await new Promise((done) => setTimeout(done, 30));
   setEnv('FISH_POCKET_API_URL', saved);
@@ -443,4 +449,104 @@ test('a 402 from the gateway ends the turn with QUOTA', async () => {
   } finally {
     server.close();
   }
+});
+
+// The request version, not the original, contributes exactly 1 MiB of base64.
+const MiB = 1024 * 1024;
+const picture = (id, encoded = 3 * MiB / 4) => ({
+  type: 'image',
+  attachment: { attachmentId: id, mediaType: 'image/jpeg', width: 800, height: 800, bytes: 3 * MiB, encoded },
+});
+const photos = (...content) => ({ role: 'user', content });
+const reply = {
+  role: 'assistant', source: { provider: FishPocket.ROUTE, model: FLASH.id },
+  content: [{ type: 'text', text: 'ok' }],
+};
+const photoStore = {
+  imageHostPath: () => undefined,
+  async readImageRequest(ref) {
+    const data = Buffer.alloc(ref.encoded);
+    return { ...ref, attachment: ref, bytes: data.length, data };
+  },
+};
+
+const needsOffload = (n) => (error) => {
+  assert.equal(error.code, 'IMAGE_OFFLOAD_REQUIRED');
+  assert.equal(error.failure.offloadImages, n);
+  return true;
+};
+
+test('byte overflow makes room for more photos and the next upload preserves the entire retry prefix', async (t) => {
+  const server = await gateway();
+  t.after(server.close);
+  const seen = { attachments: photoStore };
+  const adapter = await mount(server.api, new Map([[REF, KEY]]), seen);
+  const send = (messages) => run(adapter, { ...turn('off'), messages });
+  // One attachment occurs repeatedly. pi-ai reads it only once per request.
+  const old = Array(20).fill(picture('same'));
+  const latest = {
+    ...photos(picture('new')), id: 'u1', source: { kind: 'user', rpcId: 'fp:session:typed:camera:1' },
+  };
+  seen.ctx.emit('agent/inbox/inserted', { agent: 'a', message: latest });
+  const full = [photos(...old), reply, latest];
+  await assert.rejects(send(full), needsOffload(6));
+  assert.equal(server.requests.length, 0);
+  assert.equal(old[0].offloaded, undefined);
+
+  // Replay the six omissions as the DSH projection does on retry.
+  const retry = [photos(...old.map((block, i) => i < 6 ? { ...block, offloaded: true } : block)), ...full.slice(1)];
+  await send(retry);
+  // Five more pictures bring it to exactly 20 MiB. The next one over
+  // the cap should start another batch, skipping all six old omissions.
+  const exact = [...retry, reply, photos(...Array(5).fill(picture('next')))];
+  await send(exact);
+  await assert.rejects(send([...exact, reply, photos(picture('last'))]), needsOffload(6));
+  assert.equal(server.requests.length, 2);
+  const marks = JSON.parse(server.requests[0].headers['x-fish-input']);
+  assert.deepEqual(marks.images, [{ m: 1, i: 0, form: 'camera' }]);
+  const [first, next] = server.requests.map((request) => request.body.messages);
+  assert.equal(first.flatMap((m) => m.content).filter((p) => p.type === 'image_url').length, 15);
+  assert.equal(next.flatMap((m) => m.content).filter((p) => p.type === 'image_url').length, 20);
+  assert.ok(isDeepStrictEqual(next.slice(0, first.length), first), 'previous request is an exact prefix');
+});
+
+test('the two stream entry points keep concurrent image budgets separate', async (t) => {
+  const server = await gateway();
+  t.after(server.close);
+  const adapter = await mount(server.api, new Map([[REF, KEY]]), { attachments: photoStore });
+  const many = (n, size) => photos(...Array(n).fill(picture('same', size)));
+  // 51 × 384 KiB is below the byte cap, above the 15 MiB target. Keep the
+  // existing count batch of ten instead of removing enough to reach 15 MiB.
+  const count = { ...turn(), messages: [many(50, 288 * 1024), reply, many(1, 288 * 1024)] };
+  const bytes = { ...turn(), messages: [many(20), reply, many(1)] };
+  await Promise.all([
+    assert.rejects(run(adapter, count), needsOffload(10)),
+    assert.rejects(adapter.stream(bytes)[Symbol.asyncIterator]().next(), needsOffload(6)),
+  ]);
+  assert.equal(server.requests.length, 0);
+});
+
+test('byte batching counts tool images, skips old omissions and protects the current turn', async (t) => {
+  const server = await gateway();
+  t.after(server.close);
+  const adapter = await mount(server.api, new Map([[REF, KEY]]), { attachments: photoStore });
+  const send = (...messages) => run(adapter, { ...turn('off'), messages });
+  const call = { ...reply, content: [{ type: 'tool-call', id: 't1', name: 'read', arguments: '{}' }] };
+  const result = (...content) => ({ role: 'tool', toolCallId: 't1', content });
+  const small = picture('small', 3 * MiB / 8);
+  const many = (n) => Array(n).fill(picture('same'));
+  // Two half-MiB occurrences followed by 20 whole ones. The first block
+  // was already offloaded in a previous batch and must not count again.
+  await assert.rejects(send(
+    photos({ ...picture('gone'), offloaded: true }, small), call, result(small),
+    photos(...many(19)), reply, photos(picture('new')),
+  ), needsOffload(7));
+  // This turn alone takes 16 MiB. Keep its photos and tool output even
+  // with a trailing reminder, while still respecting the hard limit.
+  await assert.rejects(send(
+    photos(...many(5)), reply, photos(...many(15)), call, result(picture('new')),
+    photos({ type: 'text', text: 'Reminder' }),
+  ), needsOffload(5));
+  await assert.rejects(send(photos(...many(21))), needsOffload(1));
+  assert.equal(server.requests.length, 0);
 });
