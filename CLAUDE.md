@@ -611,7 +611,7 @@ App 把使用统计直接发给 Fish Pocket 服务那边自己部署的 Umami（
   - 新用户走到哪一步：统计打开以后第一次发消息 `first.send`、第一次收到完整回复 `first.reply`（`Telemetry.first`，每个安装各一次）。
   - Fish Pocket 账号：登录 `account.signin.<apple|phone>`、绑定手机号 `account.bind-phone`、注销 `account.delete`（失败的加 `.failed`，带服务端的错误码，不带提示文字）、退出 `account.signout`；购买 `buy.start`、`buy.paid`、`buy.pending`、`buy.cancel`、`buy.failed`、`buy.credited`、`buy.credit-failed`（带 App Store 的商品 ID）、`buy.restore`。打开购买页另记页面浏览（`fishpocket-signin`、`fishpocket`、积分用完时的 `fishpocket-topup`）。
   - DS Bot 的操作：经 `BotModel.call` 的那几个用户操作（新建、删除、编辑 Bot 和群聊，定时任务，连接器，聊天软件，回答审批和提问等，名单在 `BotModel.counted`）记 `bot.<操作名>`，失败的 `bot.<操作名>.failed`。
-  - 语音：发起通话 `call.<session|bot>`、结束 `call.end`（`by`：用户、对方挂断、没人说话、被系统打断；`seconds`）、失败 `call.failed`（`kind`：没设置好、麦克风、识别、合成被拒、音频）；朗读 `readaloud`、语音消息 `voicemsg.play`。
+  - 语音：发起通话 `call.<session|bot>`、结束 `call.end`（`by`：用户、对方挂断、没人说话、被系统打断；`seconds`）、失败 `call.failed`（`kind`：没设置好、麦克风、识别、合成被拒、音频，以及接入方式被拒的具体原因：Fish Pocket 余额不足 `balance`、没绑定手机号 `phone`、登录失效 `signed-out`、自己的 Key 无效 `invalid-key`、Key 没被接受 `key-rejected`、所选计费方式没有额度 `no-quota`；`seconds`）；朗读 `readaloud`、语音消息 `voicemsg.play`。
   - Mini App（示例按 id，用户自己做的只记 `miniapp.mine`）、插件安装和更新的结果 `plugin.<install|update>.<done|failed|cancel>`、操控手机 `phone-control.<start|stop>`。
   - 出错：引擎启动 `engine.ready`（`ms`：启动用了多久）、`engine.restart`、`engine.stalled`、`engine.exited`、`engine.install-failed`、`engine.unsupported`；连 Fish Pocket 服务失败按接口和状态计数 `fp.fail.<接口>.<状态码或网络错误>`：网络错误分 `offline`、`timeout`、`lost`、`dns`、`refused`、`tls`，别的记成 `net<错误码>`（`FishPocketHTTP.networkFailure`）；请求被取消的（页面离开屏幕时 `.task` 会取消它）不算失败，登录过期的 401 要等刷新也失败了才算（`renewsOn401`）。
   - 从 App 外面进来：链接 `open.link.<打开的东西>`（小组件、主屏幕图标、NFC、灵动岛）、快捷指令和 Siri `open.shortcut.<打开的东西>`、系统分享 `share.<去处>`（带文件个数）。点通知打开的分不出来，没记。
