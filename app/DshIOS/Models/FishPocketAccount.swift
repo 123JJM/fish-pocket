@@ -142,6 +142,9 @@ final class FishPocketAccount {
     private(set) var invitesOff = false
     /// The server credits this account's sandbox purchases.
     private(set) var sandboxPurchases = false
+    /// The service turned down a sandbox purchase made here: whatever the install was taken for,
+    /// it buys in the sandbox, so packs are not offered again until the app is next launched.
+    private(set) var sandboxRefused = false
     /// The public switch for the drawer and the optional code at sign-in.
     private(set) var invitesOpen = false
     /// A friend's code typed while signing in, entered for the account once it is in.
@@ -533,7 +536,7 @@ final class FishPocketAccount {
     /// the accounts it names (App Review's, which buys in the sandbox too), so packs and
     /// subscriptions are sold there to them alone. Signing in is open to everyone: credits
     /// bought in the App Store version are spent here as well.
-    var canPurchase: Bool { AppDistribution.channel != .testFlight || sandboxPurchases }
+    var canPurchase: Bool { (AppDistribution.channel != .testFlight && !sandboxRefused) || sandboxPurchases }
 
     /// Sign out this device: the server revokes its session and runtime key, the engine forgets the key.
     func signOut() async {
@@ -919,9 +922,13 @@ final class FishPocketAccount {
         } catch let error as FishPocketError where error.status == 400 && transaction.environment != .production {
             // A sandbox purchase (a development or TestFlight build) the server turned down: the
             // production service credits only real ones (and App Review's demo account). Nothing
-            // was paid and it never goes through, so it is finished quietly: left unfinished,
-            // StoreKit handed it back at every launch, and every launch said it would retry.
+            // was paid and it never goes through, so it is finished: left unfinished, StoreKit
+            // handed it back at every launch, and every launch said it would retry. It is said
+            // plainly, though: finished without a word, it looked like a payment gone missing, and
+            // people paid again.
             await transaction.finish()
+            sandboxRefused = true
+            if !quiet { toast = String(localized: "测试版里的购买不会扣款，也不会到账。请在 App Store 版本里购买。") }
         } catch {
             // Left unfinished: StoreKit hands it back at the next launch or sign-in, and the
             // server's redemption is idempotent. Every consumable and subscription here is

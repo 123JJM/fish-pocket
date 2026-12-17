@@ -149307,6 +149307,40 @@
         }
       }
     },
+    "测试版里的购买不会扣款，也不会到账。请在 App Store 版本里购买。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Purchases in a test version aren’t charged and don’t add credits. Please buy in the App Store version."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las compras en una versión de prueba no se cobran ni añaden créditos. Compra en la versión del App Store."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "テスト版での購入は請求されず、クレジットも追加されません。App Store 版で購入してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "테스트 버전에서 한 구매는 결제되지 않고 크레딧도 추가되지 않습니다. App Store 버전에서 구매해 주세요."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "測試版裡的購買不會扣款，也不會入帳。請在 App Store 版本裡購買。"
+          }
+        }
+      }
+    },
     "TestFlight 版本不能购买额度" : {
       "localizations" : {
         "en" : {
