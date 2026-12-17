@@ -236,6 +236,9 @@ final class BotModel {
     /// when each came and what it said. A member's line in the group's book is one of them when it
     /// says the same at about the same time (the book keeps no more of the answer than its text).
     private(set) var moderationMarks: [String: [ModerationMark]] = [:]
+    /// The groups whose refusals are being read (`loadModerationMarks`): true when it was asked
+    /// for again meanwhile.
+    @ObservationIgnored private var moderationReads: [String: Bool] = [:]
     /// Group rounds with a refused line, by the round's relay call id: their message from the user
     /// is hidden (`TimelineList`).
     private(set) var moderatedRelays: Set<String> = []
@@ -687,15 +690,22 @@ final class BotModel {
         "secret-set", "memory-forget", "approval-answer", "answer-question",
     ]
 
-    /// One endpoint call; returns `value`, throws the plugin's error.
+    /// One endpoint call; returns `value`, throws the plugin's error. `timeout` as in `EngineClient.call`.
     @discardableResult
-    func call(_ endpoint: String, _ payload: JSON = [:]) async throws -> JSON {
+    func call(_ endpoint: String, _ payload: JSON = [:], timeout: TimeInterval? = nil) async throws -> JSON {
         let client = app.client
         var request = client.request(client.origin.appendingPathComponent("api/bot"))
+        if let timeout { request.timeoutInterval = timeout }
         request.httpMethod = "POST"
         request.setValue("application/json", forHTTPHeaderField: "content-type")
         request.httpBody = try JSONEncoder().encode(["endpoint": .string(endpoint), "payload": payload] as JSON)
-        let (data, response) = try await client.session.data(for: request)
+        let data: Data, response: URLResponse
+        do {
+            (data, response) = try await client.session.data(for: request)
+        } catch {
+            EngineClient.noteUnanswered("bot \(endpoint)", error, timeout: timeout)
+            throw error
+        }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         guard let reply = try? JSON.parse(data), reply["ok"].bool != nil else {
             if status == 404 { throw Unreachable() }
@@ -916,19 +926,36 @@ final class BotModel {
     }
 
     /// Read the refusals in a group's member Sessions (`FishPocketModeration`): their latest
-    /// snapshot each, the way a conversation opens.
+    /// snapshot each, the way a conversation opens. Every round on screen asks as its replies
+    /// come in, all of them together as a group opens: the group is read once for them, and
+    /// once more after that when one asked meanwhile (it may have seen a reply the read missed).
     func loadModerationMarks(roomId: String) async {
-        guard let room = rooms.first(where: { $0.id == roomId || $0.sessionId == roomId }) else { return }
-        var marks: [ModerationMark] = []
-        for sessionId in room.sessions where sessionId != room.sessionId {
-            for event in await snapshotEvents(sessionId) where event["type"].string == "assistant/message" {
-                let message = event["data"]["message"]
-                guard FishPocketModeration.refused(message) else { continue }
-                let text = message["content"].array.filter { $0["type"].string == "text" }.compactMap { $0["text"].string }.joined()
-                marks.append(ModerationMark(time: event["time"].double ?? 0, text: text))
-            }
+        guard let id = rooms.first(where: { $0.id == roomId || $0.sessionId == roomId })?.id else { return }
+        if moderationReads[id] != nil {
+            moderationReads[id] = true
+            return
         }
-        if moderationMarks[room.id] != marks { moderationMarks[room.id] = marks }
+        moderationReads[id] = false
+        // Several rows share the read. Losing the first row must not cancel it for the others.
+        await Task { await readModerationMarks(id) }.value
+    }
+
+    private func readModerationMarks(_ id: String) async {
+        defer { moderationReads[id] = nil }
+        repeat {
+            guard let room = room(id) else { return }
+            moderationReads[id] = false
+            var marks: [ModerationMark] = []
+            for sessionId in room.sessions where sessionId != room.sessionId {
+                for event in await snapshotEvents(sessionId) where event["type"].string == "assistant/message" {
+                    let message = event["data"]["message"]
+                    guard FishPocketModeration.refused(message) else { continue }
+                    let text = message["content"].array.filter { $0["type"].string == "text" }.compactMap { $0["text"].string }.joined()
+                    marks.append(ModerationMark(time: event["time"].double ?? 0, text: text))
+                }
+            }
+            if moderationMarks[room.id] != marks { moderationMarks[room.id] = marks }
+        } while moderationReads[id] == true
     }
 
     private func snapshotEvents(_ sessionId: String) async -> [JSON] {
@@ -1018,18 +1045,20 @@ final class BotModel {
     func update(_ bot: BotInfo, _ patch: [String: JSON]) async -> Bool {
         var payload = patch
         payload["id"] = .string(bot.id)
-        return await run("update-bot", payload)
+        return await run("update-bot", payload, timeout: EngineClient.writeTimeout)
     }
 
+    /// `timeout`, for a change the user waits on (`EngineClient.writeTimeout`); other actions can
+    /// rightly take long (a sign-in, a summary) and keep the session's.
     @discardableResult
-    func run(_ endpoint: String, _ payload: [String: JSON]) async -> Bool {
+    func run(_ endpoint: String, _ payload: [String: JSON], timeout: TimeInterval? = nil) async -> Bool {
         do {
-            let value = try await call(endpoint, .object(payload))
+            let value = try await call(endpoint, .object(payload), timeout: timeout)
             if endpoint.hasPrefix("connector-") { applyConnectors(value) }
             await refreshState()
             return true
         } catch {
-            app.showToast(error.localizedDescription, tone: .warning)
+            app.showToast(EngineClient.unanswered(error) ? String(localized: "引擎没有响应，这次没有保存，请稍后再试") : error.localizedDescription, tone: .warning)
             return false
         }
     }

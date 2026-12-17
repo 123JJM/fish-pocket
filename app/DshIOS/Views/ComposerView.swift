@@ -630,9 +630,9 @@ struct ComposerView: View {
             Task { _ = await MicrophoneAccess.request() }
             return
         }
-        Haptics.firm()
         Task {
-            let failure = await voice.begin(reachedLimit: releaseHold) { message in
+            // The buzz says "speak now": it waits for the microphone, not the touch.
+            let failure = await voice.begin(live: { Haptics.firm() }, reachedLimit: releaseHold) { message in
                 Haptics.error()
                 app.showToast(message)
             }

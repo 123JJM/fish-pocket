@@ -141,6 +141,8 @@ final class AppModel {
     var workspaces: [Workspace] { allWorkspaces }
     private(set) var pinned: [String] = []
     private(set) var archived: Set<String> = []
+    /// `workspace/follow` has sent its baseline: the workspaces, what is archived, what is pinned.
+    @ObservationIgnored private var workspacesRead = false
     /// Conversations deleted for good since launch: the one on screen among them is left, as an
     /// archived one is.
     private(set) var deleted: Set<String> = []
@@ -246,6 +248,7 @@ final class AppModel {
     /// Sessions a status event named that the list did not have: read once for each, not per event.
     @ObservationIgnored private var unknownAsked: Set<String> = []
     @ObservationIgnored private var eventsTask: Task<Void, Never>?
+    @ObservationIgnored private var retryDelay: Task<Void, Never>?
     @ObservationIgnored private var controlTask: Task<Void, Never>?
     @ObservationIgnored private var scheduleTask: Task<Void, Never>?
     @ObservationIgnored private var jobsTask: Task<Void, Never>?
@@ -321,7 +324,7 @@ final class AppModel {
             props["read_aloud"] = .string(VoicePreferences.shared.readingSource.rawValue)
             props["desk_pet"] = .bool(PetDefaults.isEnabled)
             props["keep_alive"] = .bool(UserDefaults.standard.object(forKey: BackgroundKeeper.enabledKey) as? Bool ?? true)
-            props["keep_alive_on_demand"] = .bool(UserDefaults.standard.object(forKey: BackgroundKeeper.onDemandKey) as? Bool ?? BackgroundKeeper.onDemandDefault)
+            props["keep_alive_on_demand"] = .bool(BackgroundKeeper.shared.onDemand)
             props["remote_devices"] = .number(Double(self.remote.devices.count))
             props["pinned_miniapp"] = .bool(UserDefaults.standard.string(forKey: "dsh.miniApp.pinned") != nil)
             return props
@@ -355,11 +358,15 @@ final class AppModel {
             // The list is read whole once the engine's events reach here and kept by them after, as
             // the web keeps it: read before, what changed until the stream opened would be missed.
             followRemoteEvents()
+            // Sent for beside the list, as the web does: the engine answers it from memory, long
+            // before the list, which reads every session's file. The lists wait for it (`syncListed`).
+            followWorkspaces()
             let ready = ContinuousClock.now + .seconds(3)
             while !connected, ContinuousClock.now < ready { try? await Task.sleep(for: .milliseconds(20)) }
             await refreshSessions()
             await reloadTheme()
-            followWorkspaces()
+            // After the list: its baseline corrects the blank mark of sessions the list holds
+            // (`noteListMetadata`).
             followControl()
             followScheduleCatalog()
             followJobs()
@@ -678,7 +685,15 @@ final class AppModel {
         }
     }
 
+    /// Not before the workspaces' baseline: without it the lists cannot leave out what is archived,
+    /// put what is pinned first or group by workspace, and showed all of it for a moment (#599). It
+    /// comes first as a rule (`connect`); an engine that cannot list its workspaces (misplaced
+    /// session folders) cannot list its sessions either.
     private func syncListed() {
+        guard workspacesRead else {
+            LaunchTrace.log("session list held for the workspaces")
+            return
+        }
         if listed != sessions { listed = sessions }
     }
 
@@ -919,6 +934,10 @@ final class AppModel {
             archived = Set(frame["value"]["archivedSessionIds"].array.compactMap(\.string))
             BrowserModel.releasePages(of: archived.subtracting(before))
             pinned = frame["value"]["pinnedSessionIds"].array.compactMap(\.string)
+            if !workspacesRead {
+                workspacesRead = true
+                syncListed()
+            }
         case "upsert":
             let workspace = Workspace(frame["workspace"])
             if let index = allWorkspaces.firstIndex(where: { $0.id == workspace.id }) { allWorkspaces[index] = workspace }
@@ -982,6 +1001,12 @@ final class AppModel {
 
     // MARK: Host → client interactions
 
+    /// Wake the existing retry loop, or check the socket it is already following.
+    func resumeEngineConnection() {
+        retryDelay?.cancel()
+        mux.checkConnection()
+    }
+
     /// The engine asks connected clients to answer interactions (tool approval…)
     /// over `$events`; an interaction this client does not handle is passed on.
     private func followRemoteEvents() {
@@ -997,6 +1022,17 @@ final class AppModel {
                     }
                 } catch {
                     if Task.isCancelled { return }
+                    let failure = error as NSError
+                    if attempt < 2 || attempt == 3 {
+                        EngineClient.note("engine events: connection lost (attempt \(attempt + 1), \(failure.domain) \(failure.code))")
+                    }
+                    // After suspension the worker may still be running but its listening socket
+                    // gone. Only the current engine can check it, via the existing recovery file.
+                    if attempt >= 2, (attempt - 2).isMultiple(of: 4),
+                       (error as? URLError)?.code == .cannotConnectToHost || (failure.domain == NSPOSIXErrorDomain && failure.code == ECONNREFUSED),
+                       EngineConnection.shared.app === self, NodeEngine.shared.recovery?.state == .running {
+                        NodeEngine.shared.requestRecovery(.checkListener)
+                    }
                 }
                 eventsClientId = nil
                 if connected { LaunchTrace.log("engine connection lost") }
@@ -1007,7 +1043,10 @@ final class AppModel {
                 // The web client's backoff: caps 0.5, 1, 2, 4, 8, 10 s, 50–100 % jitter.
                 let cap = min(10, 0.5 * pow(2, Double(attempt)))
                 attempt += 1
-                try? await Task.sleep(for: .seconds(cap * Double.random(in: 0.5...1)))
+                let delay = Task<Void, Never> { try? await Task.sleep(for: .seconds(cap * Double.random(in: 0.5...1))) }
+                retryDelay = delay
+                await delay.value
+                retryDelay = nil
             }
         }
     }
@@ -1018,6 +1057,7 @@ final class AppModel {
             let reconnect = eventsClientId == nil && generation > 0
             eventsClientId = frame["clientId"].string
             LaunchTrace.log("engine connected\(reconnect ? " again" : "")")
+            if reconnect { EngineClient.note("engine events: reconnected") }
             connected = true
             generation += 1
             // Read before any page asks: a conversation opened now names its model in its first frame.

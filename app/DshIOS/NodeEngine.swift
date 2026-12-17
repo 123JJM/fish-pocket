@@ -67,6 +67,8 @@ final class NodeEngine: ObservableObject {
     @discardableResult
     func requestRecovery(_ action: RecoveryAction) -> String {
         let id = UUID().uuidString
+        // A background connection check must never replace a repair the user requested.
+        if action == .checkListener, FileManager.default.fileExists(atPath: Self.recoveryRequest.path) { return id }
         var body: [String: Any] = ["id": id, "action": action.name]
         if case .edit(let path, let text) = action {
             body["path"] = path
@@ -118,6 +120,8 @@ final class NodeEngine: ObservableObject {
         DeskPetAgent.install()
         // `mini-app`：固定到 Tab 栏的那个 Mini App 由 App 记着（MiniAppPin）。
         MiniAppPinAgent.install()
+        // `office_render` 看 Word、Excel、PPT：用系统自带的文档预览画成 PDF，网页在 Swift 侧。
+        OfficeAgent.install()
         guard EnginePaths.install() else {
             phase = .exited(-1)
             Telemetry.record("engine.install-failed")
@@ -268,6 +272,8 @@ enum RecoveryAction: Equatable {
     case edit(path: String, text: String)
     /// Only start the engine again.
     case restart
+    /// Ask the running worker to check its loopback listener without stopping any jobs.
+    case checkListener
     /// Move aside the session folders that keep every session from listing (`RecoveryState.misplacedSessions`),
     /// as the user agreed; the engine then starts again.
     case quarantineSessions(paths: [String])
@@ -279,6 +285,7 @@ enum RecoveryAction: Equatable {
         case .reset: "reset"
         case .edit: "edit"
         case .restart: "restart"
+        case .checkListener: "check-listener"
         case .quarantineSessions: "quarantine-sessions"
         }
     }

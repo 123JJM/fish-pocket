@@ -242,6 +242,8 @@ final class MiniAppStore {
         let write: @Sendable () -> Void = { [catalog = read.catalog, images = read.images] in
             guard MiniAppCatalog.write(catalog, images: images) else { return }
             WidgetCenter.shared.reloadTimelines(ofKind: MiniAppCatalog.widgetKind)
+            // The Mini App controls show the new name, or Mini Apps for an app that is gone.
+            if #available(iOS 18.0, *) { ControlCenter.shared.reloadControls(ofKind: MiniAppCatalog.controlKind) }
             // Siri's phrases that name a Mini App.
             DshShortcuts.updateAppShortcutParameters()
         }

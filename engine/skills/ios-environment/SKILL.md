@@ -60,7 +60,7 @@ Pipes, redirects, `&&`, `||`, variables, arrays, functions, loops, here-document
 - **Nothing is interactive.** There is no TTY. Commands that prompt or open an editor fail or wait forever: pass flags that avoid the prompt.
 - **`trap` does nothing.** It is accepted, but no signal arrives and `EXIT` traps do not run. Do not rely on them for cleanup.
 - **Heavy shell work is slow.** Each command runs on a thread of its own, so a long `while` loop or a big `sed`, `sort` or `awk` no longer holds up the app or other conversations, and stopping the turn ends it. It still takes seconds where a real shell takes milliseconds, and it has limits: a script stops after 100,000 commands, `seq` stops at 100,000 numbers, and `awk` fails on input over 100,000 lines. Do heavy text processing in a Node or Python script.
-- **Shell commands read files up to 10 MB.** For a larger file `cat`, `sed`, `grep` and the rest report `No such file or directory`, and `rg` skips it when searching a directory. Read or search it from Node or Python.
+- **Files over 10 MiB.** `cat`, `wc` and `tar` may report `No such file or directory`. `rg` may skip them. Check `stat -c %s "$file"` and stream with Node or Python. Verify copies by size or hash. For transfers, use an authorized cloud drive or GitHub connector. Keep backups private.
 - **`&` does not detach.** The shell returns only after background jobs finish, so `server & curl localhost` still waits for `server`, and nothing survives the command. `wait` works.
 - **Run scripts with their interpreter.** `./tool.js` works only as a whole command on its own: in `./tool.js && next`, or in a pipe, the shell tries to parse it as bash and fails. Write `node tool.js`. The same goes for `./tool.py`: write `python3 tool.py`. Scripts in other languages do not run.
 - **`xargs` is limited.** `xargs -n 1 cmd` works (with the space); `-n1` and `-I{}` do not. Use a `for` loop when you need placeholders.
@@ -80,7 +80,7 @@ Pipes, redirects, `&&`, `||`, variables, arrays, functions, loops, here-document
 
 ## While the user is away
 
-iOS suspends the app about 30 seconds after the user leaves it, and that pauses you, dev servers and everything else until they come back. By default the app keeps running off screen the whole time, unless the user has turned that off in the app's settings (后台保活 → 静音音频). They can also limit it to while something here needs it (后台保活 → 仅在有未完成任务或计划时): a turn in progress, a running background job, a switched-on automation, or a Bot connected to a chat app (WeChat, Telegram and the like). They see this list in the app's 活动 (Activity) tab. A session on one of their computers (remote control) does not count: it runs there.
+By default the app plays silent audio to stay running in the background, even when idle. If the user turns off 后台保活 → 静音音频 in Settings, iOS may suspend the app after about 30 seconds. That pauses you, dev servers and other local work until the user returns. The 活动 (Activity) tab shows what needs the app to keep running, including conversations, background jobs, automations and connected chat apps. Remote sessions run on the user's computer and continue there.
 
 ## Node
 
@@ -103,7 +103,9 @@ Python 3.15 is built into the app: `python`, `python3`, `python3.15`, `pip`, `pi
 
 - `pip install` works for pure-Python packages. Outside a venv they go to `~/.local`. The first `pip` sets pip itself up, which takes a few seconds.
 - `python3 -m venv .venv` works, and so does `source .venv/bin/activate` (for that one command, or for the rest of a terminal session). Its `bin/python`, `bin/pip` and the commands pip installs (`bin/black`, `bin/pytest`…) run anywhere in a command line.
-- **Packages with compiled extensions do not work**: `numpy`, `pandas`, `Pillow`, `lxml`, `torch`, `cryptography` and the like. pip fails to build them, or they fail to import. Say so instead of retrying, and look for a pure-Python alternative.
+- **Bundled packages:** `numpy`, `pandas`, `lxml`, `Pillow`, `python-docx`, `python-pptx`, `openpyxl` and `XlsxWriter` are installed. Do not `pip install` them; pip sees them as installed. A venv sees them only with `--system-site-packages`.
+- **Other packages with compiled extensions do not work**: `matplotlib`, `scipy`, `torch`, `cryptography` and the like. pip fails to build them, or they fail to import. Say so instead of retrying, and look for a pure-Python alternative.
+- **Programs that import `numpy`, `pandas`, `lxml`, `PIL`, `docx` or `pptx` run one at a time**, in a shared Python that stays loaded, so the next one imports them at once. While one runs, the next waits: keep them short, and do not run servers or endless loops in them. What a program sets inside these packages (pandas options, print options, random seeds) carries over to the next: set what you rely on. A program that imports them only through another package fails to import them: run it with `DSH_PYTHON_SHARED=1` in its environment.
 - **`subprocess` runs only Python.** From Python, `subprocess.run([sys.executable, …])` and `python3 …` work; any other program (`git`, `ls`, a shell) raises `FileNotFoundError`. So does `multiprocessing`. Use Python's own modules (`shutil`, `pathlib`, `glob`) instead of shelling out.
 - **Do not use `ctypes` to call system libraries.** Python runs inside the app's own process, so one wrong type or release crashes the whole app, not just the script.
 - **No interactive Python.** `python3` with no script reads its program from stdin; there is no prompt, and `input()` gets only what was piped in.
@@ -121,6 +123,14 @@ FFmpeg 9.0 is built into the app: `ffmpeg` and `ffprobe` work as on a desktop fo
 - **One at a time.** A second `ffmpeg` or `ffprobe` waits until the running one finishes. Stopping a command stops `ffmpeg` cleanly; `ffprobe` runs to its end.
 - **Only from the shell.** Python's `subprocess` cannot run it, so packages that call `ffmpeg` (`moviepy`, `pydub`) do not work. Run `ffmpeg` in a command instead.
 - Decoding runs on the CPU. For long or 4K videos, limit the work with `-ss`, `-t` and `fps=`.
+
+## PDF and Office files
+
+- **A PDF**, scanned or not: load the `office` skill, then call `office_render` with the PDF's path and the `pages` you need, and read the page images. This needs a model that accepts images. For the text alone, `pip install pypdf` works too.
+- **Word, Excel and PowerPoint files:** create, read and edit them with `python-docx`, `openpyxl` (with `pandas` for analysis) and `python-pptx`, or with the `office-tools` skill. These read only docx, xlsx and pptx: legacy `.doc`, `.xls` and `.ppt` files can only be looked at, with `office_render`.
+- **To see them** (doc, docx, xls, xlsx, ppt, pptx): `office_render` shows them, drawn by iOS's own document viewer. Documents and slides take `pages`; workbooks take `sheet` and an A1 `range`, and a large sheet comes back as several images. The layout is iOS's, not Office's: page breaks and margins are the document's, but a page can end elsewhere than in Word, headers and footers appear once, and some table borders and chart colours are missing. Check exact pagination or styling in the file itself, not from the images.
+- `office_convert` with `format: "pdf"` saves that same layout as a PDF. Every other conversion (txt, csv, docx from doc, OpenDocument) and `office_recalculate` report the operation unavailable, so formulas you write have no calculated values until a spreadsheet app opens the file, and OpenDocument files (odt, ods, odp) do not render.
+- The viewer pauses while the app is in the background without background keep-alive; a render then fails with a timeout. Retry once the user has the app open.
 
 ## Packages
 

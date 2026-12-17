@@ -16,7 +16,7 @@ Fish Pocket 是一个 App 进程，里面分三层：上层是我们自己写的
 |---|---|---|
 | 上层 · App | SwiftUI 界面，以及 App 自己做的事：Mini Apps、内置浏览器、语音、远程控制、小组件、手表、Siri、分享扩展、Fish Pocket 账号。通过引擎的 HTTP 接口用引擎，和官方网页版用的是同一套接口；不少功能完全不经过引擎。 | `app/` |
 | 中层 · DSH 引擎和插件 | 官方 DSH 原样运行，源码一行不改，只用 `engine/ios.patch.yml` 关掉或换掉个别条目。插件分四类：官方插件、我们写的 iOS 插件、内置的第三方插件（DS Bot、生图、永久删除会话）、用户从插件市场装的。 | `engine/`（入口、补丁、我们的插件和 skill） |
-| 底层 · iOS 兼容层 | 让 DSH 以为自己在一台普通的 Unix 机器上：命令、「进程」、文件路径、原生模块都有。iOS 不允许起子进程、不允许运行下载的二进制，所以全部在 App 进程里实现。 | `engine/runtime/`、`engine/shims/`、`native/`；`engine/plugins/subprocess-ios` 和 `sandbox-ios` 虽然是插件，作用是把底层接到 DSH 的服务接缝上，也算这一层 |
+| 底层 · iOS 兼容层 | 让 DSH 以为自己在一台普通的 Unix 机器上：命令、「进程」、文件路径、原生模块都有。iOS 不允许起子进程、不允许运行下载的二进制，所以全部在 App 进程里实现。 | `engine/runtime/`、`engine/shims/`、`native/`；`engine/plugins/subprocess-ios`、`sandbox-ios` 和 `office-kit-ios` 虽然是插件，作用是把底层接到 DSH 的服务接缝上，也算这一层 |
 
 ## 内嵌 CLI 和本机桥：都在底层
 
@@ -25,14 +25,16 @@ Agent 能用的命令和本机工具，按「调用最后落到哪里」分成�
 - **内嵌运行时**：命令在 App 里自己跑完，不碰界面。`bash` 是 JavaScript 写的解释器，每个脚本在自己的 Worker 线程里解释，`node`、`pnpm` 是 Worker 线程，`python3` 和 `ffmpeg` 是链进 App 的框架、跑在自己的线程上，`git` 是静态链接的 libgit2。
 - **本机桥**：入口看上去和别的命令、工具一样，实现却在 iOS 系统框架或 App 里。`open`、`xdg-open` 把链接交给系统；日历、健康、照片这些本机能力是 `device` 命令，调系统框架；`browser` 命令直接驱动 App 里的浏览器；写日历时的确认框、闹钟、天气也由 App 实现。本机能力做成命令而不是工具，是为了让模型的工具列表在整个会话里不变（`docs/action-catalog.md`）。
 
-两种都算底层。分层看的是接口：DSH 调 `open` 和调 `git` 没有区别，它不知道、也不该知道后面是不是 Swift。本机桥背后用到的那部分 App 代码（`BrowserAgent`、写操作确认的 `NativeBridge`、`AlarmProvider`、`WeatherProvider`、`DeskPetAgent`）是 App 在给底层提供服务，所以总图里那条虚线是从底层回到上层的。
+两种都算底层。分层看的是接口：DSH 调 `open` 和调 `git` 没有区别，它不知道、也不该知道后面是不是 Swift。本机桥背后用到的那部分 App 代码（`BrowserAgent`、写操作确认的 `NativeBridge`、`AlarmProvider`、`WeatherProvider`、`DeskPetAgent`、看 Office 文件的 `OfficeAgent`）是 App 在给底层提供服务，所以总图里那条虚线是从底层回到上层的。
 
 | 例子 | Agent 看到的入口 | 实现落在哪 | 归类 |
 |---|---|---|---|
 | `bash`、`grep`、`jq`、`curl` | shell 命令 | `just-bash`，一个脚本一个 Worker 线程（`engine/runtime/shell-pool.mjs`、`shell.mjs`） | 内嵌运行时 |
 | `node`、`pnpm` | shell 命令 | Worker 线程（`engine/runtime/direct.mjs`） | 内嵌运行时 |
-| `python3`、`pip`、`ffmpeg` | shell 命令 | 链进 App 的框架，一个「进程」一个线程（`native/python`、`native/ffmpeg`） | 内嵌运行时 |
+| `python3`、`pip`、`ffmpeg` | shell 命令 | 链进 App 的框架，一个「进程」一个线程（`native/python`、`native/ffmpeg`）；用到 numpy、pandas、lxml、Pillow 的 Python 程序在一个常驻的共用解释器里排队跑 | 内嵌运行时 |
 | `git` | shell 命令 | libgit2，经 N-API（`native/git`） | 内嵌运行时 |
+| `office_render`（PDF） | 官方工具，加载 `office` skill 后出现 | `office-kit-ios` 换掉 DSH 的 Office 服务，CoreGraphics 画 PDF 页，经 N-API（`native/image`） | 内嵌运行时 |
+| `office_render`、`office_convert`（Word、Excel、PPT） | 同上 | `office-kit-ios` 经本机桥让 App 用 iOS 自带的文档预览把文件转成 PDF（`caps_office.m` → `OfficeRenderer`，一个看不见的 WKWebView），再像上一行那样画页；转成别的格式、重算公式没有 LibreOffice 做不了 | 本机桥 |
 | `open`、`xdg-open` | shell 命令 | 本机桥 → 系统打开链接（`caps_open.m`） | 本机桥 |
 | `device calendar`、`device health`、`device photos`… | shell 命令（定义由中层的 `ios-native` 插件登记，经 DSH 的工具流水线执行） | 本机桥 → 系统框架；写操作的确认框在 App | 本机桥 |
 | `notify` | 常驻工具 | 本机桥 → 系统通知 | 本机桥 |
@@ -78,6 +80,8 @@ Node 在一个进程里只能启动一次，所以引擎跑在 Worker 里：要�
 ### 上层：App 怎么用引擎
 
 App 和官方网页版说的是同一套协议：普通调用是 `POST /api/<方法>`，流式的（会话、工作区、终端）共用 `/api/remote.mux` 一条 WebSocket。网页版仍然保留，作为备用入口在 App 里打开。
+
+从后台回来时，`StreamMux` 检查这条连接。探测超时或重连时等不到 `$events` 的 `ready`，各订阅会在新连接上恢复。如果本机端口反复拒绝连接，`NodeEngine` 通过已有的 `.ios/recovery-request.json` 让 `main.mjs` 通知 Worker 里的 `ios-host`。插件自己再连一次，确认被拒绝才在原端口恢复监听，保留正在运行的任务。
 
 <p align="center">
   <img src="assets/architecture/app.svg" width="100%" alt="上层：SwiftUI 界面经状态模型和 EngineClient 调引擎；状态经 App Group 和 WatchConnectivity 交给小组件、分享扩展、Siri 和手表">

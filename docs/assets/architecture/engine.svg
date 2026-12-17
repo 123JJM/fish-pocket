@@ -58,4 +58,5 @@
 <text x="782.8" y="373.0" text-anchor="middle" font-size="12.5" style="fill:#59636e">ios-environment</text>
 <text x="782.8" y="391.0" text-anchor="middle" font-size="12.5" style="fill:#59636e">mini-apps</text>
 </g>
+<text x="450" y="29" text-anchor="middle" font-size="12.5" style="fill:#59636e">本机端口反复拒绝连接时，NodeEngine 通过 main.mjs 通知 ios-host 检查并恢复监听，Worker 继续运行。</text>
 </svg>

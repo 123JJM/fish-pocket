@@ -26,6 +26,7 @@ command -v npm >/dev/null || { brew_install node@24; export PATH="$(brew --prefi
 
 "$root/scripts/fetch-nodejs-mobile.sh"
 "$root/scripts/fetch-python.sh"
+"$root/scripts/fetch-python-packages.sh"
 "$root/scripts/build-libgit2.sh"
 "$root/scripts/fetch-ffmpeg.sh"
 "$root/scripts/build-engine.sh"

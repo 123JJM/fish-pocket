@@ -13,6 +13,14 @@
 | [polywasm](https://github.com/evanw/polywasm) | 0.2.0 | MIT | Copyright (c) 2024 Evan Wallace | 编进 Node 的 WebAssembly 替身：iOS 上的 V8 不能即时编译，自己没有 WebAssembly，`fetch` 等要靠它 |
 | [just-bash](https://github.com/vercel-labs/just-bash) | 3.6.2 | Apache-2.0 | Copyright 2025 Vercel Inc. | bash 解释器和内置命令 |
 | [CPython](https://github.com/python/cpython)（python.org 的 iOS 构建） | 3.15.2 | PSF 许可证第 2 版（及其捆绑组件的各自许可证） | Copyright (c) 2001 Python Software Foundation 等 | 内嵌 Python 运行时，以预编译的 `Python.xcframework` 下载，含标准库和 `ensurepip` 自带的 pip |
+| [numpy](https://numpy.org) | 2.5.5 | BSD-3-Clause（及其捆绑组件的 0BSD、MIT、Zlib、CC0-1.0） | Copyright (c) 2005-2025 NumPy Developers | 内嵌 Python 预装的库，从官方源码编译，见下文 |
+| [pandas](https://pandas.pydata.org) | 3.1.2 | BSD-3-Clause（及其捆绑组件的各自许可证） | AQR Capital Management、Lambda Foundry 及 PyData 开发团队 | 同上 |
+| [lxml](https://lxml.de) | 6.2.1 | BSD-3-Clause；静态编入的 [libxml2](https://gitlab.gnome.org/GNOME/libxml2) 2.14.6、[libxslt](https://gitlab.gnome.org/GNOME/libxslt) 1.1.43 为 MIT | lxml 贡献者；Daniel Veillard 等 | 同上 |
+| [Pillow](https://python-pillow.github.io) | 13.0.0 | MIT-CMU（及其捆绑的 libjpeg、libpng、FreeType 等的各自许可证） | Jeffrey A. Clark 及贡献者 | 内嵌 Python 预装的库，PyPI 上的官方 iOS 版 |
+| [python-docx](https://github.com/python-openxml/python-docx)、[python-pptx](https://github.com/scanny/python-pptx) | 1.2.0、1.0.2 | MIT | Steve Canny | 内嵌 Python 预装的库 |
+| [openpyxl](https://foss.heptapod.net/openpyxl/openpyxl)、et_xmlfile | 3.1.5、2.0.0 | MIT | Eric Gazoni、Charlie Clark | 同上 |
+| [XlsxWriter](https://github.com/jmcnamara/XlsxWriter) | 3.3.6 | BSD-2-Clause | John McNamara | 同上 |
+| python-dateutil、typing_extensions、tzdata | 4.0.0、4.16.0、2026.6 | BSD-3-Clause、PSF-2.0、Apache-2.0 | 各自的作者 | 同上，前几个库的依赖 |
 | [FFmpeg](https://ffmpeg.org) | 9.0.2 | LGPL 2.1 或更高版本（只开 LGPL 组件） | FFmpeg 贡献者 | `ffmpeg`、`ffprobe` 命令，从官方源码编译成动态框架 `FFmpeg.framework`，有少量改动，见下文 |
 | [libgit2](https://github.com/libgit2/libgit2) | 1.9.7 | GPLv2 + 链接例外 | libgit2 贡献者 | git 能力，未修改源码，静态链接 |
 | [SwiftTerm](https://github.com/migueldeicaza/SwiftTerm) | 1.10.0 | MIT | Copyright (c) 2019-2022 Miguel de Icaza 等 | 终端界面 |
@@ -39,6 +47,8 @@ page-agent 也是例外：`scripts/build-page-controller.sh` 把它的 page cont
 React 和 Sucrase 同样不走 npm 包：`scripts/build-mini-app-runtime.sh` 把它们打成几个脚本，提交在 `app/DshIOS/MiniApps/Runtime`，每个文件开头保留了所含各包的许可证全文。没有改动它们的源码。
 
 CPython 的完整许可证及其捆绑组件（OpenSSL、SQLite、libffi、zlib、bzip2、xz、zstd、expat、mpdecimal 等）的许可证见 [Python 文档的许可证页](https://docs.python.org/3.15/license.html)；标准库里的 `LICENSE.txt` 随 App 一起分发。
+
+内嵌 Python 预装的库（numpy、pandas、lxml、Pillow 和处理 Word、Excel、PowerPoint 的几个纯 Python 包）由 `scripts/build-python-packages.sh` 从钉死版本、校验过 sha256 的官方源码包和 PyPI 上的官方包构建，装在 App 里的 `python/site-packages`。各包自带的许可证文件随包分发（在各自的 `*.dist-info` 里）。改动只有构建需要的几处：numpy 在 iOS 上不检测 `endian.h`，去掉了测试套件和只给测试用的扩展模块，扩展模块的 libSystem 换成了 App 的路径层 DshRoot。为了省去每次构建都编译一遍，本仓库的 GitHub Release（tag 以 `python-packages-` 开头）里放着用同一个脚本编好的包，`scripts/fetch-python-packages.sh` 下载它并校验 sha256。
 
 Node.js 从官方源码编译，构建方式见 `scripts/build-nodejs-mobile.sh`：
 
@@ -68,7 +78,7 @@ libgit2 的完整许可证见其仓库的 [COPYING](https://github.com/libgit2/l
 | BSD-3-Clause | 20 |
 | ISC | 16 |
 | BSD-2-Clause | 7 |
-| 其他（0BSD、Unlicense、Python-2.0、MPL-2.0、MIT-0、BlueOak-1.0.0 各 1 个） | 6 |
+| 其他（0BSD、Unlicense、Python-2.0、MIT-0、BlueOak-1.0.0 各 1 个） | 5 |
 
 另有 4 个包是双许可，已按首选许可证计入上表。
 
@@ -76,7 +86,7 @@ libgit2 的完整许可证见其仓库的 [COPYING](https://github.com/libgit2/l
 
 需要单独留意的几项：
 
-- **`@deepseek-ai/libreoffice-kit`（MPL-2.0）：** 只保留了很小的 JS 外壳，平台二进制、静态库和 wasm 在打包时已删除，`office-kit` 和 Office 技能也已禁用（`engine/ios.patch.yml`）。
+- **`@deepseek-ai/libreoffice-kit`（MPL-2.0）：** 不打进 App。只有官方的 Office 服务用它，`office-kit` 和 Office 技能已禁用（`engine/ios.patch.yml`），打包时连同只有它用到的 `fontkit` 等依赖一起删掉（`scripts/build-engine.sh`）。
 - **`ds-bot`（Apache-2.0）：** 它的 npm 包只带 LICENSE，不带上游仓库的 NOTICE。按 Apache-2.0 第 4 条，`engine/notices/ds-bot.NOTICE`（取自上游 v0.3.8）在打包时放到 `ds-bot/NOTICE`，随 App 一起分发。原生界面只调用它的接口，没有使用它的界面代码。
 - **`dsh-image-gen`（Apache-2.0）：** 上游仓库没有 NOTICE，npm 包里的 LICENSE 随包分发。打包时删掉了它的 README 截图和文档，代码没有改动。原生的设置页、对话里的图片卡片和图片标注都是 App 自己的界面，只调用它的接口；网页版里用的是它自己的界面。它的灵感库收录了以下开源内容：
   - 手绘风格手册取自 [yang0/handraw-style](https://github.com/yang0/handraw-style)（MIT），原作者 yang0 要求使用时署名，App 的生图设置页里也写明了出处。

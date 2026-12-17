@@ -18,6 +18,7 @@ udid="$(python3 -I -c 'import json,sys; print(json.load(open(sys.argv[1]))["resu
 rm -f "$info"
 [ -d "$root/vendor/nodejs-mobile/rooted" ] || "$root/scripts/fetch-nodejs-mobile.sh"
 [ -d "$root/vendor/python/rooted" ] || "$root/scripts/fetch-python.sh"
+[ -d "$root/vendor/python-packages/iphoneos" ] || "$root/scripts/fetch-python-packages.sh"
 [ -d "$root/vendor/libgit2/Libgit2.xcframework" ] || "$root/scripts/build-libgit2.sh"
 [ -d "$root/vendor/ffmpeg/FFmpeg.xcframework" ] || "$root/scripts/fetch-ffmpeg.sh"
 "$root/scripts/build-engine.sh"

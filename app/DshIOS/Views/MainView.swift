@@ -237,8 +237,8 @@ struct MainView: View {
     /// out of sight, and whatever a page had presented (a file's preview) would be gone, or on a
     /// device be left standing empty.
     @State private var settledWidth: UserInterfaceSizeClass?
-    /// iPhone Duo: the workbenches open as a fold makes the tab view again, open again after it.
-    @State private var openWorkbenches = OpenWorkbenches()
+    /// Reading position and open workbenches survive the tab view on iPhone Duo.
+    @State private var duoPages = DuoPages()
     @State private var windowCommandsBox = WindowCommands.Box()
     @State private var openSessionBox = OpenSessionAction.Box()
     private var layoutWidth: UserInterfaceSizeClass? { settledWidth ?? sizeClass }
@@ -626,8 +626,8 @@ struct MainView: View {
     /// The window's width changed on screen (an iPad window resized, iPhone Duo folded or opened).
     private func settle(_ size: UserInterfaceSizeClass?) {
         guard size != layoutWidth else { return }
-        // iPhone Duo: this makes the tab view again (`tabLayout`); what has its workbench open opens it again.
-        if ThisDevice.isDuo { openWorkbenches.carry() }
+        // Save the visible page before the Duo replaces the tab view (`tabLayout`).
+        if ThisDevice.isDuo { duoPages.carry(session: onScreen) }
         settledWidth = size
         // The tab bar keeps its tabs in every width.
         if size != .regular {
@@ -649,7 +649,7 @@ struct MainView: View {
         if size == .regular {
             sessionsColumns = .all
             botColumns = .all
-            // Made again, the list in its place: a workbench opened again (`OpenWorkbenches`)
+            // Made again, the list in its place: a workbench opened again (`DuoPages`)
             // asks for its room anew.
             sessionsList.lent = false
             botList.lent = false
@@ -1133,10 +1133,10 @@ struct MainView: View {
         // iPhone Duo open keeps a column at its trailing edge for the bar buttons and the tab bar. The
         // system settles what goes there when the tab view is made: made folded, then opened, the
         // buttons of the conversation beside the list never show. Made again at each fold, it holds
-        // everything that counts outside it (the tab, each tab's path, the conversation, which
-        // workbenches are open).
+        // everything that counts outside it (the tab, each tab's path, the conversation,
+        // the reading position and which workbenches are open).
         .id(ThisDevice.isDuo ? layoutWidth : nil)
-        .environment(\.openWorkbenches, ThisDevice.isDuo ? openWorkbenches : nil)
+        .environment(\.duoPages, ThisDevice.isDuo ? duoPages : nil)
     }
 
     /// The layout before iOS 18, iPhone and iPad: the same tabs, on the tab bar of that time. Its `Tab`
@@ -1261,8 +1261,8 @@ struct MainView: View {
     /// A tab's icon, outlined whether or not it is the one in front: left alone the system fills
     /// every icon that has a filled form, so it is told not to. On a phone the bar shows the icon
     /// alone, the name only to VoiceOver; an iPad keeps the name, which its tab bar at the top and
-    /// its sidebar show as the tab itself. `custom` is one of our own symbols in the asset catalog
-    /// (Symbols, drawn by `scripts/draw-tab-symbols.swift`), which follows weight and size like a
+    /// its sidebar show as the tab itself. `custom` is one of our own symbols (`Shared/Symbols.xcassets`,
+    /// drawn by `scripts/draw-tab-symbols.swift`), which follows weight and size like a
     /// system one.
     @ViewBuilder
     private func tabLabel(_ title: Text, _ symbol: String, custom: Bool = false) -> some View {
@@ -1468,6 +1468,8 @@ struct MainView: View {
             if let shared { await receive(shared) }
         case .app(let id):
             MiniAppPresenter.open(id)
+        case .miniApps:
+            openMiniApps()
         case .web:
             webOpen = true
         case .bot(let id):
@@ -1482,6 +1484,8 @@ struct MainView: View {
                 app.botTeam.openRequest = BotOpenRequest(route: nil)
                 app.showToast(String(localized: "找不到这个 Bot 了"), tone: .warning)
             }
+        case .bots:
+            app.botTeam.openRequest = BotOpenRequest(route: nil)
         case .balance:
             sheet = await balancePage()
         case .call:

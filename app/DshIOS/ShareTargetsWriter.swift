@@ -1,5 +1,6 @@
 import Observation
 import SwiftUI
+import WidgetKit
 
 /// Keeps the share extension's Bots and group chats (`ShareTargets`) in step with the team:
 /// the Bot page's order, hidden ones left out, each with its avatar drawn as the app draws it.
@@ -95,6 +96,8 @@ final class ShareTargetsWriter {
         targets.write()
         // Siri's phrases that name a Bot (Shortcuts' 打开 Bot).
         DshShortcuts.updateAppShortcutParameters()
+        // The Bot controls show the new name, or Bot for a Bot that is gone.
+        if #available(iOS 18.0, *) { ControlCenter.shared.reloadControls(ofKind: ShareTargets.botControlKind) }
     }
 
     /// What a Bot's avatar is drawn from: when it changes, the picture is drawn again.

@@ -110,6 +110,29 @@ test('every session counts, background ones too, and only while the statistics a
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('a turn the user asked for that only thought counts as silent too', async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ios-telemetry-'));
+  const { emit, take } = plugin(dir);
+  const bot = { id: 'b1' };
+  await take(1);
+  const turn = (message, reply) => {
+    if (message) emit(bot, 'user/message', { source: message });
+    if (reply) emit(bot, 'assistant/message', { message: { content: reply } });
+    emit(bot, 'turn/end', { reason: { kind: 'completed' } });
+  };
+  turn({ kind: 'user', rpcId: 'fp:bot:typed::1' }, [{ type: 'reasoning', text: 'hmm' }]);
+  turn({ kind: 'user', rpcId: 'fp:bot:typed::2' }, [{ type: 'reasoning', text: 'hmm' }, { type: 'text', text: '  ' }]);
+  // Words, a tool, or nothing asked by the user (a Bot may stay quiet then): not silent.
+  turn({ kind: 'user', rpcId: 'fp:bot:typed::3' }, [{ type: 'reasoning', text: 'hmm' }, { type: 'text', text: 'hi' }]);
+  turn({ kind: 'user', rpcId: 'fp:bot:typed::4' }, [{ type: 'tool-call', name: 'read' }]);
+  turn({ kind: 'bot', role: 'kickoff' }, [{ type: 'reasoning', text: 'hmm' }]);
+  turn(undefined, [{ type: 'reasoning', text: 'hmm' }]);
+  const counts = await take(1);
+  assert.equal(counts['turn.silent'], 2);
+  assert.equal(counts['turn.completed'], 6);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('the totals and the switch survive in the file', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ios-telemetry-'));
   const file = path.join(dir, 'telemetry-counts.json');

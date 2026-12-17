@@ -22,7 +22,7 @@ struct ConversationView: View {
     /// (in a Bot's chat, which is pushed and has no drawer button of its own) the sidebar's button.
     @Environment(\.splitSidebar) private var splitSidebar
     @Environment(\.workbenchInSheet) private var workbenchInSheet
-    @Environment(\.openWorkbenches) private var openWorkbenches
+    @Environment(\.duoPages) private var duoPages
     @State private var model: SessionModel?
     /// `model` is held in `app.localSessions` while the page is on screen: taken as it appears, given back as it goes.
     @State private var held = false
@@ -50,6 +50,7 @@ struct ConversationView: View {
     /// The reader is at the end of the timeline, so it follows new output (C-12).
     @State private var atBottom = true
     @State private var showTurns = false
+    @State private var jumpTarget: String?
     @State private var timelineTop: CGFloat = 0
     /// What a timeline row opened. Up here, not on the row: a turn that closes folds its rows
     /// and would take the sheet along, and an approval arriving must be able to take over.
@@ -58,6 +59,7 @@ struct ConversationView: View {
     @State private var inlineSelection = InlineSelection()
     @State private var actionsBox = ConversationActions.Box()
     @State private var scrollBox = TimelineScroll.Box()
+    @State private var viewport = TimelineViewport()
     @State private var workbenchCommandsBox = WorkbenchCommands.Box()
     /// Approvals seen since none were waiting, for the 「1/3」 of the sheet.
     @State private var approvalBatch: Set<String> = []
@@ -94,6 +96,9 @@ struct ConversationView: View {
         // Known to the list, it is taken up before the page is first drawn: 新会话 over a
         // conversation shows the new one in the same page, and it was blank for a moment.
         .onAppear { if !held, app.sessions[sessionId] != nil { hold() } }
+        #if DEBUG
+        .onAppear { OpenTiming.start(botTimeline?.room == true ? "group" : bot != nil ? "bot chat" : "session") }
+        #endif
         .task {
             if !held {
                 // A child opens by its parent's address, which the list knows.
@@ -107,7 +112,11 @@ struct ConversationView: View {
         .onDisappear {
             guard held else { return }
             held = false
-            app.localSessions.release(sessionId)
+            if let duoPages {
+                duoPages.release(sessionId, from: app.localSessions)
+            } else {
+                app.localSessions.release(sessionId)
+            }
         }
         .trackKeyboard($keyboardUp)
         // A key saved, an account signed in or a provider's models changed change what the model
@@ -152,6 +161,11 @@ struct ConversationView: View {
                 // `-dshTurns 300 -dshPage 30 -dshSpeed 2500`: scrolls and streams by itself, timing the frames (`TimelinePerf`).
                 try? await Task.sleep(for: .seconds(2))
                 if let model { await LongTimelineRun.run(model) }
+            case "longfixture":
+                // The same long session, left to scroll and jump through by hand.
+                try? await Task.sleep(for: .seconds(2))
+                let turns = UserDefaults.standard.integer(forKey: "dshTurns"), page = UserDefaults.standard.integer(forKey: "dshPage")
+                model?.debugLoadLong(turns: turns > 0 ? turns : 300, page: page > 0 ? page : 30)
             default: break
             }
         }
@@ -162,6 +176,27 @@ struct ConversationView: View {
             if let model { QuestionSheet(model: model, question: question) }
         }
         #endif
+    }
+
+    /// The old page can already have rewrapped at an intermediate width by the time
+    /// the size class changes. Keep the position as the reader actually left it.
+    private struct ReadingStop: ViewModifier {
+        let viewport: TimelineViewport?
+        func body(content: Content) -> some View {
+            if #available(iOS 18, *), let viewport {
+                content.onScrollPhaseChange { _, phase in
+                    viewport.rested = phase == .idle ? viewport.readingPlace : nil
+                }
+                // Half-opening the Duo changes the inset at the fold without
+                // replacing this page. Re-align after its rows have rewrapped.
+                .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { old, new in
+                    guard old != new, viewport.rested != nil else { return }
+                    Task { @MainActor in viewport.restorePlace() }
+                }
+            } else {
+                content
+            }
+        }
     }
 
     private static let bottomId = "timeline-bottom"
@@ -175,12 +210,19 @@ struct ConversationView: View {
             return session
         }
         session.modelCatalog = context
+        if let place = duoPages?.takePlace(sessionId), session.loaded, !session.items.isEmpty {
+            viewport.window = place.window
+            viewport.restoring = place
+            atBottom = false
+        }
         model = session
         held = true
     }
 
     /// On the next pass, once the new rows have their heights.
     private func scrollToBottom(_ proxy: ScrollViewProxy, animated: Bool = true) {
+        guard viewport.restoring == nil else { return }
+        viewport.rested = nil
         Task { @MainActor in
             if animated {
                 withAnimation(.snappy(duration: 0.2)) { proxy.scrollTo(Self.bottomId, anchor: .bottom) }
@@ -203,12 +245,14 @@ struct ConversationView: View {
         ScrollViewReader { proxy in
             ScrollView {
                 TimelineRows {
-                    TimelineList(model: model)
+                    TimelineList(model: model, viewport: viewport)
                         .modifier(LinkOpening())
                         // Picking text from a message in place is an ordinary conversation's: in a
                         // Bot's chat or a group a message is answered whole, from its long press.
                         .environment(\.inlineSelection, bot == nil ? inlineSelection : nil)
-                    TimelineFoot(sessionId: sessionId, roomId: roomId, showsJobs: hasTools, jobs: jobs, browserShown: browserBeside, chips: !blank && (hasTools || roomId != nil), deskPet: blank ? nil : deskPetRoom).id(Self.bottomId)
+                    TimelineFoot(sessionId: sessionId, roomId: roomId, showsJobs: hasTools, jobs: jobs, browserShown: browserBeside, chips: !blank && (hasTools || roomId != nil), deskPet: blank ? nil : deskPetRoom)
+                        .modifier(LegacyBottomFollow(atBottom: $atBottom))
+                        .id(Self.bottomId)
                 }
             }
             // Until the first read answers; a conversation known to be blank shows its own start.
@@ -235,7 +279,19 @@ struct ConversationView: View {
             })
             .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minY } action: { timelineTop = $0 }
             .modifier(TimelineAnchor())
+            .modifier(ReadingStop(viewport: duoPages == nil ? nil : viewport))
             .modifier(BottomFollow(atBottom: $atBottom) { scrollToBottom(proxy, animated: $0) })
+            // A growth of the timeline as it opens (a group's replies coming in) can be reported
+            // with the place it had before, once, mid-layout, and not again when it is put back at
+            // the end: the reader is at the end, and 回到底部 stays on. A moment later the scroll
+            // view itself says where it is.
+            .onChange(of: atBottom) { _, now in
+                guard !now else { return }
+                Task { @MainActor in
+                    try? await Task.sleep(for: .milliseconds(250))
+                    if !atBottom, viewport.atEnd { atBottom = true }
+                }
+            }
             // Any drag on the timeline hides the keyboard (`.interactively` only does when the finger reaches it),
             // even when the timeline is too short to scroll; so does a tap outside the composer.
             .scrollDismissesKeyboard(.immediately)
@@ -302,14 +358,22 @@ struct ConversationView: View {
                     showTurns = false
                     Task {
                         if let anchor = await model.anchor(of: entry) {
-                            try? await Task.sleep(for: .milliseconds(120))
-                            proxy.scrollTo(anchor, anchor: .top)
+                            guard viewport.window.session == model.sessionId else { return }
+                            viewport.window.reveal(through: anchor, in: model.items.map(model.rowId), session: model.sessionId)
+                            jumpTarget = anchor
                         }
                     }
                 }
             }
+            // The pass that includes the newly revealed rows, even when drawing them took
+            // longer than a fixed delay. The scroll reader can now find the destination.
+            .onChange(of: jumpTarget) { _, target in
+                guard let target else { return }
+                viewport.rested = nil
+                jumpTarget = nil
+                proxy.scrollTo(target, anchor: .top)
+            }
         }
-        .background(Palette.background)
         .overlay { if blank { hero(model) } }
         // Above the composer: the transcript and the ✕ while the bar is held to talk.
         .overlay { VoiceHoldOverlay(voice: model.composer.voice) }
@@ -363,6 +427,7 @@ struct ConversationView: View {
             // in landscape. Cut at the sides only.
             .mask { Rectangle().padding(.vertical, -200) }
         }
+        .conversationBackground()
         .overlayPreferenceValue(DeskPetObstacles.self) { obstacles in
             if presentedInteractionId(model) == nil {
                 DeskPetLayer(model: model, obstacles: obstacles, covered: inputSheetUp, room: deskPetRoom)
@@ -495,18 +560,20 @@ struct ConversationView: View {
         // says again as it comes back.
         .onChange(of: workbenchOpen) { _, open in
             shareRoom()
-            if inFront { open ? openWorkbenches?.opened(sessionId) : openWorkbenches?.closed(sessionId) }
+            if inFront { open ? duoPages?.opened(sessionId) : duoPages?.closed(sessionId) }
         }
         .onChange(of: splitSidebar.roomCheck) { shareRoom() }
         .onAppear {
             inFront = true
-            // iPhone Duo: open again what the fold closed by making the page again (`OpenWorkbenches`).
-            if workbenchOpen { openWorkbenches?.opened(sessionId) } else if openWorkbenches?.takeBack(sessionId) == true { workbenchOpen = true }
+            duoPages?.reading[ObjectIdentifier(viewport)] = viewport
+            // iPhone Duo: open again what the fold closed by making the page again (`DuoPages`).
+            if workbenchOpen { duoPages?.opened(sessionId) } else if duoPages?.takeBack(sessionId) == true { workbenchOpen = true }
             shareRoom()
         }
         .onDisappear {
             inFront = false
-            if workbenchOpen { openWorkbenches?.closed(sessionId) }
+            duoPages?.reading[ObjectIdentifier(viewport)] = nil
+            if workbenchOpen { duoPages?.closed(sessionId) }
         }
         .onChange(of: splitSidebar.listBack) { if inFront, workbenchOpen, workbenchBeside { workbenchOpen = false } }
         .onChange(of: workbenchTab) { _, tab in WorkbenchTab.last = tab }
@@ -974,7 +1041,7 @@ struct BottomFollow: ViewModifier {
         }
     }
 
-    private static let threshold: CGFloat = 25
+    fileprivate static let threshold: CGFloat = 25
 
     private struct Metrics: Equatable {
         var contentHeight: CGFloat
@@ -1017,6 +1084,114 @@ struct TimelineScroll: Equatable {
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.box === rhs.box && lhs.top == rhs.top }
 }
 
+/// Before iOS 18 there is no onScrollGeometryChange. Track the foot instead: otherwise
+/// reading the replies of an older group round looks like a new reply at the bottom.
+private struct LegacyBottomFollow: ViewModifier {
+    @Binding var atBottom: Bool
+
+    func body(content: Content) -> some View {
+        if #available(iOS 18.0, *) {
+            content
+        } else {
+            content.onGeometryChange(for: Bool.self) { proxy in
+                guard let visible = proxy.bounds(of: .scrollView) else { return true }
+                return proxy.size.height - visible.maxY <= BottomFollow.threshold
+            } action: { atBottom = $0 }
+        }
+    }
+}
+
+/// A page opens with the latest part of its timeline (#385). Only the list observes the
+/// boundary. Kept here so a jump in the parent can reveal its destination before scrolling.
+@MainActor @Observable
+private final class TimelineViewport {
+    var window = TimelineWindow()
+    /// The rows drawn are shorter than the page: there is nothing to scroll, so no place to keep,
+    /// and the trigger at the top is in view without the reader going up to it.
+    @ObservationIgnored var short = false
+    /// When the conversation's rows were first drawn here.
+    @ObservationIgnored private var openedAt: CFTimeInterval = 0
+    /// The scroll view the timeline is in (`ScrollViewFinder`), to keep the reader's place.
+    @ObservationIgnored fileprivate weak var scrollView: UIScrollView?
+    @ObservationIgnored private var sizeWatch: NSKeyValueObservation?
+    /// Only on Duo. Frames are relative to the content, so scrolling does not rewrite them.
+    /// Take the row under the center when scrolling stops, or at the fold if still moving.
+    @ObservationIgnored var frames: [String: CGRect] = [:]
+    @ObservationIgnored var restoring: TimelineWindow.Place?
+    @ObservationIgnored var rested: TimelineWindow.Place?
+
+    var readingPlace: TimelineWindow.Place? {
+        guard let scroll = scrollView, !atEnd else { return nil }
+        let center = scroll.bounds.inset(by: scroll.adjustedContentInset).midY
+        return TimelineWindow.Place(window: window, frames: frames, center: center)
+    }
+
+    func restorePlace() {
+        guard let place = restoring ?? rested else { return }
+        defer { restoring = nil }
+        guard let scroll = scrollView, let frame = frames[place.row],
+              !scroll.isTracking, !scroll.isDecelerating else { return }
+        rested = place
+        if restoring != nil { openedAt = CACurrentMediaTime() }
+        let inset = scroll.adjustedContentInset
+        let delta = place.center(in: frame) - scroll.bounds.inset(by: inset).midY
+        let end = scroll.contentSize.height + inset.bottom - scroll.bounds.height
+        scroll.contentOffset.y = max(-inset.top, min(end, scroll.contentOffset.y + delta))
+    }
+
+    /// The scroll view is at the end of the timeline, as `BottomFollow` counts it.
+    var atEnd: Bool {
+        guard let scroll = scrollView else { return false }
+        let distance = scroll.contentSize.height + scroll.adjustedContentInset.bottom - (scroll.contentOffset.y + scroll.bounds.height)
+        return distance <= BottomFollow.threshold
+    }
+
+    /// Rows drawn above the reader leave what is on screen where it is: as they grow the timeline,
+    /// the scroll view moves on by as much. Done in UIKit as the new height is set, before the
+    /// frame is drawn, and whether a finger is on the timeline or not: scrolling to the row
+    /// afterwards (`TimelineScroll.keep`) came a frame late and did not hold while the reader was
+    /// dragging, and the page showed the new rows' top. Moved by the growth, not to a place: a
+    /// fling going on goes on. Once: the watch is ended at the first growth, not left to run on
+    /// and hold the place against the reader's own scrolling (it was, for a second, through
+    /// every layout, and a fling stopped dead at each part).
+    func addAbove(_ change: () -> Void) {
+        guard !short, let scroll = scrollView else { return change() }
+        endWatch()
+        let height = scroll.contentSize.height
+        let watch = scroll.observe(\.contentSize, options: [.new]) { [weak self] scroll, _ in
+            MainActor.assumeIsolated {
+                let grown = scroll.contentSize.height - height
+                guard grown > 0 else { return }
+                self?.endWatch()
+                scroll.contentOffset.y += grown
+            }
+        }
+        sizeWatch = watch
+        change()
+        Task { @MainActor [weak self, weak watch] in
+            // Nothing grew (the part was already drawn): no later change is taken for it.
+            try? await Task.sleep(for: .seconds(1))
+            if let self, let watch, self.sizeWatch === watch { self.endWatch() }
+        }
+    }
+
+    private func endWatch() {
+        sizeWatch?.invalidate()
+        sizeWatch = nil
+    }
+
+    /// The timeline has been on screen long enough for its first layout to have settled at the end.
+    var settled: Bool { restoring == nil && window.session != nil && CACurrentMediaTime() - openedAt > 0.6 }
+
+    func hold(_ index: Int, in ids: [String], session: String) {
+        if window.session != session {
+            endWatch()
+            openedAt = CACurrentMediaTime()
+        }
+        window.hold(index, in: ids, session: session)
+    }
+}
+
 extension EnvironmentValues {
     /// Set by the split view: what a conversation in its detail can do with the sidebar.
     @Entry var splitSidebar = SplitSidebar()
@@ -1026,20 +1201,43 @@ extension EnvironmentValues {
     /// push from showing at all (the path takes it, the list stays on screen, a link to it reports
     /// no destination); the workbench beside it, with stacks of its own, takes the page away too.
     @Entry var workbenchInSheet = false
-    /// iPhone Duo: the conversations with the workbench open, kept above the tab view a fold makes
-    /// again (`OpenWorkbenches`). Nil elsewhere.
-    @Entry var openWorkbenches: OpenWorkbenches?
+    /// iPhone Duo: what the conversations keep when a fold replaces the tab view.
+    @Entry var duoPages: DuoPages?
     @Entry var timelineScroll = TimelineScroll()
     /// The user's own messages in a Bot's chat, in the Bot's colour; nil keeps the plain bubble.
     @Entry var userBubbleTint: BubbleTint?
 }
 
-/// iPhone Duo folded or opened makes its tab view again (`MainView.tabLayout`), and every page in
-/// it: the workbench, open or not as a state of the conversation's page, was closed by the fold.
-/// What is open on screen is counted here, outside the tab view, and the page the fold makes again
-/// opens its workbench again: as a sheet folded, beside the conversation open, the way an iPad
-/// window narrowed and widened keeps it.
-@MainActor final class OpenWorkbenches {
+/// The Duo replaces its tab view at each fold (`MainView.tabLayout`). Keep the reading
+/// position and any open workbenches in this window, outside the pages being replaced.
+@MainActor final class DuoPages {
+    /// SwiftUI can briefly put up a second copy of the same conversation as it makes
+    /// the split view. Its departure must not unregister the page that stayed on screen.
+    fileprivate var reading: [ObjectIdentifier: TimelineViewport] = [:]
+    private var place: TimelineWindow.Place?
+    private var handoff: Task<Void, Never>?
+
+    /// The old page can leave before its replacement acquires the model. Parking it
+    /// in between would restart the follow stream with just the latest page, dropping
+    /// the older messages we are about to show. Always release, even if the page
+    /// never comes back (a navigation change during the fold).
+    func release(_ id: String, from sessions: SessionKeeper<SessionModel>) {
+        guard place?.window.session == id else { return sessions.release(id) }
+        handoff?.cancel()
+        handoff = Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .seconds(2))
+            sessions.release(id)
+            if !Task.isCancelled { self?.place = nil }
+        }
+    }
+
+    fileprivate func takePlace(_ sessionId: String) -> TimelineWindow.Place? {
+        guard place?.window.session == sessionId else { return nil }
+        handoff?.cancel()
+        defer { place = nil }
+        return place
+    }
+
     /// Pages on screen with the workbench open, by conversation. Counted: the page made again can
     /// open it before the one it takes the place of has gone.
     private var open: [String: Int] = [:]
@@ -1054,7 +1252,12 @@ extension EnvironmentValues {
     }
 
     /// The fold is about to make the pages again.
-    func carry() { carried = Set(open.keys) }
+    func carry(session: String?) {
+        handoff?.cancel()
+        carried = Set(open.keys)
+        let page = reading.values.first { $0.window.session == session }
+        place = page?.restoring ?? page?.rested ?? page?.readingPlace
+    }
 
     /// A page come on screen: whether its workbench was open as the fold came.
     func takeBack(_ sessionId: String) -> Bool { carried.remove(sessionId) != nil }
@@ -1330,16 +1533,24 @@ private struct TimelineFollow: View {
 /// redraw `ConversationView`, do not re-diff every row.
 private struct TimelineList: View {
     let model: SessionModel
+    let viewport: TimelineViewport
     @Environment(AppModel.self) private var app
     @Environment(\.botTimeline) private var bot
+    @Environment(\.duoPages) private var duoPages
     @Environment(\.botComposer) private var botChat
 
     var body: some View {
         // A Bot's chat leaves out the turns that answered another Bot (ds-bot draws none of them).
-        let items = bot.map { bot in model.items.filter { !bot.hides($0) } } ?? model.items
+        let items = bot.map { bot in model.items.filter { !bot.hides($0, turns: model.turnInfo) } } ?? model.items
         // A message just sent comes last, in the row its durable message takes over (`SessionModel.rowId`).
         let bubbles = model.composer.bubbles.map { TimelineItem.user(seq: .max, text: $0.text, attachments: $0.stored ?? [], requestId: $0.id) }
         let rows = (items + bubbles).enumerated().map { Row(id: model.rowId($0.element), index: $0.offset, item: $0.element) }
+        // Only the latest rows are drawn at first, more as the reader scrolls up (`TimelineWindow`).
+        let ids = rows.map(\.id)
+        let reading = duoPages == nil ? nil : viewport
+        let room = bot?.room == true
+        let weight = { (index: Int) in Self.weight(rows[index].item, room: room) }
+        let start = viewport.window.start(in: ids, session: model.sessionId, weight: weight)
         let lastAssistant = items.last { if case .assistant = $0 { true } else { false } }?.id
         // The turn being worked on: the streamed attempt joins it, under one step line (as the web does).
         // A turn that has ended is not it: right after a send the session already runs while the new
@@ -1350,36 +1561,53 @@ private struct TimelineList: View {
         // Not lazy: a lazy stack estimates the heights of rows it has not laid out, and when a long
         // timeline grows the estimate leaves the bottom-anchored viewport past the real end (a blank page
         // after sending). The snapshot holds only the recent history and rows skip unchanged redraws.
-        VStack(alignment: .leading, spacing: 20) {
-            if model.hasMoreHistory { LoadOlderTrigger(model: model) }
-            // A Bot's chat moves to a fresh part when it grows long; the earlier parts come from ds-bot.
-            if !model.hasMoreHistory, model.loaded, let from = bot?.earlierFrom { BotEarlierParts(sessionId: from) }
-            ForEach(rows) { row in
-                let item = row.item
-                if bot?.room == true, case .assistant(_, let blocks, _, _) = item, let relay = RoomRelay(blocks: blocks) {
-                    // A group round: its members' replies, under their names.
-                    if !relay.empty { RoomRelayView(relay: relay, running: item.id == activeTurn).id(item.id) }
-                } else if bot?.room == true, case .trigger(let trigger) = item, trigger.post {
-                    // A Bot's post into the group: a message of the group, unless its round shows it already.
-                    if !trigger.postShown { RoomPostView(trigger: trigger).id(item.id) }
-                } else if refusedInRoom.contains(item.id) {
-                    ModeratedNotice().id(row.id)
-                } else if item.id == activeTurn, case .assistant(let turn, let blocks, let started, _) = item {
-                    ActiveTurn(model: model, turn: turn, blocks: blocks, startedAt: started)
-                } else {
-                    let isLast = item.id == lastAssistant
-                    TimelineRow(
-                        item: item,
-                        model: model,
-                        isLast: isLast,
-                        inProgress: false,
-                        prompt: isLast ? Self.prompt(before: row.index, in: items) : nil,
-                        info: Self.turn(of: item).flatMap { model.turnInfo[$0] },
-                        arrives: arrives(item)
-                    )
-                    .equatable()
-                    .id(row.id)
+        VStack(alignment: .leading, spacing: TimelineWindow.rowSpacing) {
+            if start > 0 {
+                LoadOlderTrigger(model: model, viewport: viewport, drawn: ids[start]) {
+                    // Read group replies before inserting their rows so they do not grow later
+                    // above the reader. A jump or a change of session can supersede this read.
+                    let above = TimelineWindow.back(from: start, weight: weight)
+                    await prepare(rows[above..<start])
+                    guard !Task.isCancelled, viewport.window.session == model.sessionId,
+                          viewport.window.first == ids[start] else { return }
+                    viewport.addAbove { viewport.hold(above, in: ids, session: model.sessionId) }
                 }
+            } else if model.hasMoreHistory {
+                LoadOlderTrigger(model: model, viewport: viewport, drawn: ids.first) {
+                    await model.loadOlder()
+                }
+            }
+            // A Bot's chat moves to a fresh part when it grows long; the earlier parts come from ds-bot.
+            if start == 0, !model.hasMoreHistory, model.loaded, let from = bot?.earlierFrom { BotEarlierParts(sessionId: from) }
+            ForEach(rows[start...]) { row in
+                let item = row.item
+                Group {
+                    if bot?.room == true, case .assistant(_, let blocks, _, _) = item, let relay = RoomRelay(blocks: blocks) {
+                        // A group round: its members' replies, under their names.
+                        if !relay.empty { RoomRelayView(relay: relay, running: item.id == activeTurn).id(item.id) }
+                    } else if bot?.room == true, case .trigger(let trigger) = item, trigger.post {
+                        // A Bot's post into the group: a message of the group, unless its round shows it already.
+                        if !trigger.postShown { RoomPostView(trigger: trigger).id(item.id) }
+                    } else if refusedInRoom.contains(item.id) {
+                        ModeratedNotice().id(row.id)
+                    } else if item.id == activeTurn, case .assistant(let turn, let blocks, let started, _) = item {
+                        ActiveTurn(model: model, turn: turn, blocks: blocks, startedAt: started)
+                    } else {
+                        let isLast = item.id == lastAssistant
+                        TimelineRow(
+                            item: item,
+                            model: model,
+                            isLast: isLast,
+                            inProgress: false,
+                            prompt: isLast ? Self.prompt(before: row.index, in: items) : nil,
+                            info: Self.turn(of: item).flatMap { model.turnInfo[$0] },
+                            arrives: arrives(item)
+                        )
+                        .equatable()
+                        .id(row.id)
+                    }
+                }
+                .modifier(ReadingRow(id: row.id, viewport: reading))
             }
             // A message just sent comes first, then the lines saying the reply is on its way: until the
             // engine's copy of the message is in, they wait unseen. They hold their room from the send
@@ -1408,6 +1636,51 @@ private struct TimelineList: View {
         .padding(.top, 20)
         .padding(.bottom, 12)
         .readableWidth()
+        .coordinateSpace(name: ObjectIdentifier(viewport))
+        .background(ScrollViewFinder(viewport: viewport))
+        // Where it opened stays drawn as rows come in under it: drawn from the latest part on,
+        // the rows at the top would go as others came in at the foot.
+        .onChange(of: model.loaded && !rows.isEmpty ? [model.sessionId, ids[start]] : nil, initial: true) { _, drawn in
+            guard drawn != nil else { return }
+            viewport.hold(start, in: ids, session: model.sessionId)
+            // A wider layout can bring the trigger within reach. SwiftUI can reapply
+            // its initial bottom anchor when that part arrives, even after addAbove.
+            // Realign after layout only while the reader has left the page at rest.
+            if reading != nil, viewport.restoring != nil || viewport.rested != nil {
+                Task { @MainActor in viewport.restorePlace() }
+            }
+        }
+        // Rows too short to fill the page (short messages on an iPad) take the next part at once:
+        // nothing scrolls yet, so there is no place to keep, and a timeline that ends above the
+        // foot of the page would open at its top.
+        .onGeometryChange(for: TimelineFill.self) { proxy in
+            TimelineFill(height: proxy.size.height, room: proxy.bounds(of: .scrollView)?.height ?? 0)
+        } action: { fill in
+            viewport.short = fill.room > 0 && fill.height < fill.room
+            // Group rounds start short. Let the trigger above read their replies before adding rows.
+            guard viewport.short, start > 0, !room else { return }
+            viewport.hold(TimelineWindow.back(from: start, weight: weight), in: ids, session: model.sessionId)
+        }
+    }
+
+    /// How much of the timeline's first part a row is (`TimelineWindow.part`): a group's round
+    /// holds a reply from each member; read or not yet, it is counted as a usual round.
+    private static func weight(_ item: TimelineItem, room: Bool) -> Int {
+        if room, case .assistant(_, let blocks, _, _) = item, RoomRelay(blocks: blocks) != nil { return 4 }
+        return 1
+    }
+
+    /// Reads the replies of the group's rounds among `rows` that are not read yet.
+    private func prepare(_ rows: ArraySlice<Row>) async {
+        guard bot?.room == true, let roomId = bot?.sessionId, !roomId.isEmpty else { return }
+        let team = app.botTeam
+        await withTaskGroup(of: Void.self) { group in
+            for row in rows {
+                guard case .assistant(_, let blocks, _, _) = row.item, let relay = RoomRelay(blocks: blocks),
+                      relay.range != nil, team.relayRows[relay.call.id] == nil else { continue }
+                group.addTask { await team.loadRows(of: relay, roomId: roomId) }
+            }
+        }
     }
 
     /// The user's messages in a group whose round has a refused line.
@@ -1420,6 +1693,28 @@ private struct TimelineList: View {
             hidden.insert(item.id)
         }
         return hidden
+    }
+
+    private struct ReadingRow: ViewModifier {
+        let id: String
+        let viewport: TimelineViewport?
+
+        func body(content: Content) -> some View {
+            if let viewport {
+                content
+                    .onGeometryChange(for: CGRect.self) { proxy in
+                        proxy.frame(in: .named(ObjectIdentifier(viewport)))
+                    } action: { viewport.frames[id] = $0 }
+                    .onDisappear { viewport.frames[id] = nil }
+            } else {
+                content
+            }
+        }
+    }
+
+    private struct TimelineFill: Equatable {
+        var height: CGFloat
+        var room: CGFloat
     }
 
     private struct Row: Identifiable {
@@ -1609,34 +1904,79 @@ private struct TurnJumpSheet: View {
     }
 }
 
-/// Older messages arrive by themselves when the top of the timeline comes into view (C-11),
-/// a spinner meanwhile. Not `onAppear`: this stack is not lazy, so that fires on the first
-/// layout wherever the reader is, and every page loaded would load the next.
+/// Older messages arrive by themselves as the top of the timeline comes near (C-11), a spinner
+/// meanwhile: the rows loaded but not drawn yet (`TimelineWindow`), then the session's older
+/// pages. Within two screens above the visible part: drawn there, they are in place before the reader
+/// gets to them. Not `onAppear`: this stack is not lazy, so that fires on the first layout
+/// wherever the reader is, and every page loaded would load the next.
 private struct LoadOlderTrigger: View {
     let model: SessionModel
+    let viewport: TimelineViewport
+    /// The first row drawn, under this.
+    let drawn: String?
+    let load: () async -> Void
     @Environment(\.timelineScroll) private var scroll
-    @State private var inView = false
+    @State private var near = false
 
     var body: some View {
         ProgressView()
             .controlSize(.small)
             .frame(maxWidth: .infinity, minHeight: 36)
-            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).maxY } action: { inView = $0 > scroll.top }
-            // Again for each page: one that leaves the top in view needs the next.
-            .task(id: "\(inView)-\(model.items.first?.id ?? "")") {
-                guard inView else { return }
-                // The first layout has this in view until the bottom anchor takes hold.
-                try? await Task.sleep(for: .milliseconds(300))
-                guard !Task.isCancelled else { return }
-                let anchor = model.items.first.map(model.rowId)
-                // Its own task: scrolling on must not cancel the request halfway.
-                Task {
-                    await model.loadOlder()
-                    // Keep the row the reader was on in place instead of jumping to the new top.
-                    if let anchor { scroll.keep(anchor) }
-                }
+            // Two screens ahead: a fling covers one before the part above is drawn, and would stop at
+            // the top of the rows drawn.
+            .onGeometryChange(for: Bool.self) { proxy in
+                proxy.frame(in: .global).maxY > scroll.top - 2 * (proxy.bounds(of: .scrollView)?.height ?? 0)
+            } action: { near = $0 }
+            // Again for each part and page: one that leaves the top near needs the next.
+            .task(id: near ? [model.sessionId, drawn, model.items.first?.id] : nil) {
+                guard near else { return }
+                // A moment first, for where this is now: the part just drawn above has moved it up,
+                // and `near` is still what it was before (drawn at once, every part was drawn in
+                // turn as a group opened). Longer while the page opens: the first layout has this
+                // near until the bottom anchor takes hold. Not that long later: a fling would reach
+                // the top of the rows drawn before the next part.
+                try? await Task.sleep(for: .milliseconds(viewport.settled ? 80 : 300))
+                guard !Task.isCancelled, near else { return }
+                await load()
             }
             .accessibilityLabel("正在加载更早的消息")
+    }
+}
+
+/// Finds the scroll view a timeline is in, for `TimelineViewport.addAbove`.
+private struct ScrollViewFinder: UIViewRepresentable {
+    let viewport: TimelineViewport
+
+    func makeUIView(context: Context) -> Finder {
+        let view = Finder()
+        view.isUserInteractionEnabled = false
+        view.target = viewport
+        return view
+    }
+
+    func updateUIView(_ view: Finder, context: Context) {
+        view.target = viewport
+        view.find()
+    }
+
+    final class Finder: UIView {
+        weak var target: TimelineViewport?
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            find()
+        }
+
+        func find() {
+            var view = superview
+            while let current = view {
+                if let scroll = current as? UIScrollView {
+                    target?.scrollView = scroll
+                    return
+                }
+                view = current.superview
+            }
+        }
     }
 }
 

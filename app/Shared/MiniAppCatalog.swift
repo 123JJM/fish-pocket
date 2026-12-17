@@ -17,6 +17,8 @@ struct MiniAppSummary: Codable, Hashable, Identifiable {
 
 enum MiniAppCatalog {
     static let widgetKind = "DshMiniApps"
+    /// The Mini App control (iOS 18), reloaded with the widget when the list changes.
+    static let controlKind = "DshMiniAppControl"
 
     private static var fileURL: URL? {
         guard let groupId = WidgetSnapshotStore.groupId,

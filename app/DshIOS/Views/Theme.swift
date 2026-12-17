@@ -301,6 +301,15 @@ extension View {
         }
     }
 
+    /// The page colour of a page with a `conversationDock` (a conversation, Mini Apps), behind the
+    /// dock too. Past every edge, the keyboard's room included: with a hardware keyboard on iPad
+    /// the room kept for the keyboard under the dock is left empty, and the window's black showed
+    /// there (#448). A colour given as a ShapeStyle background fills the container's safe area
+    /// only, not the keyboard's.
+    func conversationBackground() -> some View {
+        background { Palette.background.ignoresSafeArea() }
+    }
+
     /// A floating control's surface: the system's glass from iOS 26, the outlined page colour before.
     @ViewBuilder
     func floatingGlass(in shape: some Shape) -> some View {
@@ -371,6 +380,18 @@ extension View {
     @ViewBuilder func steadyBar() -> some View {
         if #available(iOS 27.0, *) {
             toolbarMinimizationBehavior(.never, for: .navigationBar)
+        } else {
+            self
+        }
+    }
+
+    /// `.disabled` for a button in an `.alert` whose field opens empty. On iOS 17 a button that is
+    /// disabled when the alert appears and enabled later by typing only closes the alert when
+    /// tapped: its action never runs (#367). There the button stays enabled, so the action must
+    /// check the field itself; from iOS 18 it is greyed out as usual.
+    @ViewBuilder func alertActionDisabled(_ disabled: Bool) -> some View {
+        if #available(iOS 18.0, *) {
+            self.disabled(disabled)
         } else {
             self
         }

@@ -13,6 +13,12 @@
 #   - has pip write console scripts (bin/pip, bin/black…) as sh launchers,
 #     which the app's shell can run (it reads every script as bash);
 # and then runs the command line as the python executable does.
+#
+# The app's shared interpreter (python.c) runs program after program, for the
+# packages that load nowhere else (SHARED_MODULES). There this file is loaded
+# once: what it sets up stays, and around each program it puts back what the
+# one before changed in sys and forgets the modules that came from outside the
+# app, keeping the app's own (numpy loads once).
 import sys
 import os
 import io
@@ -22,6 +28,8 @@ import _dsh
 VERSION = sys.version.split()[0]
 _pending_exit = None
 _spec = None
+_baseline = None  # sys as set up for programs; put back before each one
+_current = {'pid': 0, 'ppid': 1, 'handlers': {}}  # the program running now
 
 
 class _Exit(BaseException):
@@ -33,19 +41,108 @@ class _Exit(BaseException):
 
 
 def main(spec):
-    global _spec
+    global _spec, _pending_exit
     _spec = spec
+    _pending_exit = None
     unbuffered = 'PYTHONUNBUFFERED' in (e.split('=', 1)[0] for e in spec['env'])
     _streams(spec['fds'], unbuffered)
     _environ(spec['env'])
+    _current.update(pid=spec['pid'], ppid=spec['ppid'] or 1, handlers={})
+    if _baseline is None:
+        _install(spec)
+    else:
+        _restore()
+    import threading
+    before = set(threading._active)
+    code = _run(spec['argv'][1:], spec['executable'])
+    if spec.get('shared'):
+        code = _finish_shared(code, before, spec)
+        _forget()
+        return code
+    return _finish(code)
+
+
+def _install(spec):
+    """What every program in this interpreter gets: done once per interpreter."""
+    global _baseline
     _frameworks(spec['bundle'])
-    _process(spec)
+    _process()
     _ssl_certificates(spec['cafile'])
     _after_import('sqlite3', _sqlite_paths)
     _after_import('pip._vendor.distlib.scripts', _launchers)
     _subprocess()
-    code = _run(spec['argv'][1:], spec['executable'])
-    return _finish(code)
+    import threading
+    import warnings
+    _baseline = {
+        'path': list(sys.path), 'meta_path': list(sys.meta_path), 'path_hooks': list(sys.path_hooks),
+        'flags': sys.flags, 'prefix': sys.prefix, 'exec_prefix': sys.exec_prefix,
+        'dont_write_bytecode': sys.dont_write_bytecode, 'xoptions': dict(sys._xoptions),
+        'warnoptions': list(sys.warnoptions), 'filters': list(warnings.filters),
+        'excepthook': sys.excepthook, 'displayhook': sys.displayhook, 'recursionlimit': sys.getrecursionlimit(),
+        'threading_excepthook': threading.excepthook, 'main': sys.modules['__main__'],
+    }
+
+
+def _restore():
+    """Put sys back as _install left it: the program before may have changed it."""
+    import importlib
+    import threading
+    import warnings
+    import types
+    b = _baseline
+    sys.path[:] = b['path']
+    sys.meta_path[:] = b['meta_path']
+    sys.path_hooks[:] = b['path_hooks']
+    sys.path_importer_cache.clear()
+    sys.flags = b['flags']
+    sys.prefix, sys.exec_prefix = b['prefix'], b['exec_prefix']
+    sys.dont_write_bytecode = b['dont_write_bytecode']
+    sys._xoptions.clear()
+    sys._xoptions.update(b['xoptions'])
+    sys.warnoptions[:] = b['warnoptions']
+    warnings.filters[:] = b['filters']
+    warnings._filters_mutated()
+    sys.excepthook, sys.displayhook = b['excepthook'], b['displayhook']
+    sys.setrecursionlimit(b['recursionlimit'])
+    sys.settrace(None)
+    sys.setprofile(None)
+    threading.excepthook = b['threading_excepthook']
+    main = types.ModuleType('__main__')
+    main.__builtins__ = b['main'].__builtins__
+    sys.modules['__main__'] = main
+    importlib.invalidate_caches()
+    # Files may have changed since the program before read them.
+
+
+def _forget():
+    """After a program in the shared interpreter: drop what only it needs."""
+    import atexit
+    atexit._clear()
+    if 'logging' in sys.modules:
+        # Its handlers write to this program's streams, which are gone.
+        logging = sys.modules['logging']
+        for logger in [logging.root, *logging.Logger.manager.loggerDict.values()]:
+            for handler in list(getattr(logger, 'handlers', ())):
+                logger.removeHandler(handler)
+        logging.root.setLevel(logging.WARNING)
+        logging.disable(logging.NOTSET)
+    # Modules from outside the app (the program's own, a venv's, pip's in
+    # ~/.local) are imported afresh next time, from wherever that program is.
+    # The app's own stay: the standard library, its packages, this file.
+    app = os.path.dirname(os.path.dirname(os.path.dirname(sys._stdlib_dir))) + '/'
+    for name, module in list(sys.modules.items()):
+        places = [getattr(module, '__file__', None) or '', *(getattr(module, '__path__', None) or ())]
+        if name != '_dsh_boot' and any(isinstance(p, str) and p and not p.startswith(app) for p in places):
+            del sys.modules[name]
+    sys.stdin = sys.stdout = sys.stderr = None
+    # The program's globals (a -c program's live in __main__) go now, not when
+    # the next program starts: a DataFrame left there would hold its memory.
+    import types
+    main = types.ModuleType('__main__')
+    main.__builtins__ = _baseline['main'].__builtins__
+    sys.modules['__main__'] = main
+    # No gc.collect(): with pandas loaded a full collection costs ~25 ms a
+    # program, and the collector reclaims the program's cycles on its own.
 
 
 # ---- the process ------------------------------------------------------------
@@ -90,7 +187,12 @@ def _frameworks(bundle):
         else:
             with _external._io.FileIO(self.path + '.origin', 'r') as file:
                 path = _external._path_join('/opt/dsh', file.read().decode().strip())
-        module = _external._bootstrap._call_with_frames_removed(_external._imp.create_dynamic, spec)
+        try:
+            module = _external._bootstrap._call_with_frames_removed(_external._imp.create_dynamic, spec)
+        except ImportError as error:
+            if 'subinterpreters' not in str(error) or _spec.get('shared'):
+                raise
+            raise ImportError(f'{error}. {SHARED_HINT}', name=error.name, path=error.path) from None
         try:
             module.__file__ = path
         except AttributeError:
@@ -99,12 +201,11 @@ def _frameworks(bundle):
     loader.create_module = create_module
 
 
-def _process(spec):
+def _process():
     import signal
 
-    pid, ppid = spec['pid'], spec['ppid'] or 1
-    os.getpid = lambda: pid
-    os.getppid = lambda: ppid
+    os.getpid = lambda: _current['pid']
+    os.getppid = lambda: _current['ppid']
 
     def _exit(code):
         global _pending_exit
@@ -117,9 +218,8 @@ def _process(spec):
     os._exit = _exit
     os.abort = lambda: _exit(134)
 
-    handlers = {}
-
     def kill(target, sig):
+        pid, handlers = _current['pid'], _current['handlers']
         if target in (pid, 0, -pid):
             if sig == 0:
                 return
@@ -139,12 +239,13 @@ def _process(spec):
     # Only the app's main interpreter may install handlers; a program's are kept
     # and reported back, and SIGINT's runs when this process is interrupted.
     def set_handler(sig, handler):
+        handlers = _current['handlers']
         previous = handlers.get(sig, signal.SIG_DFL if sig != signal.SIGINT else signal.default_int_handler)
         handlers[sig] = handler
         return previous
     signal.signal = set_handler
-    signal.getsignal = lambda sig: handlers.get(sig, signal.SIG_DFL if sig != signal.SIGINT else signal.default_int_handler)
-    signal.raise_signal = lambda sig: kill(pid, sig)
+    signal.getsignal = lambda sig: _current['handlers'].get(sig, signal.SIG_DFL if sig != signal.SIGINT else signal.default_int_handler)
+    signal.raise_signal = lambda sig: kill(_current['pid'], sig)
 
     def no_timer(*args, **kwargs):
         raise OSError(45, 'timer signals are not available in Fish Pocket')
@@ -279,6 +380,75 @@ def _after_import(name, patch):
     sys.meta_path.insert(0, Finder())
 
 
+# ---- the shared interpreter ---------------------------------------------------
+
+# Top-level modules that load only in the shared interpreter (or import ones
+# that do). Mirrors SHARED_MODULES in engine/runtime/python/index.mjs.
+SHARED_MODULES = frozenset(('numpy', 'pandas', 'lxml', 'PIL', 'docx', 'pptx'))
+SHARED_HINT = ('Fish Pocket runs programs that use numpy, pandas, lxml, PIL, docx or pptx in its shared Python: '
+               'one that imports them only indirectly runs there with DSH_PYTHON_SHARED=1 in its environment')
+_IMPORT = None
+
+
+def _imports_shared(source, directory, seen):
+    """Whether source imports a shared module, itself or through a module of its own directory."""
+    global _IMPORT
+    if _IMPORT is None:
+        import re
+        _IMPORT = re.compile(r'(?:^|;)[ \t]*(?:from[ \t]+([A-Za-z_][\w.]*)[ \t]+import\b|import[ \t]+([^\n#;]+))', re.M)
+    for match in _IMPORT.finditer(source):
+        names = [match.group(1)] if match.group(1) else [n.split()[0] for n in match.group(2).split(',') if n.split()]
+        for name in names:
+            top = name.split('.')[0]
+            if top in SHARED_MODULES:
+                return True
+            if top in seen or len(seen) >= 20 or directory is None:
+                continue
+            seen.add(top)
+            for candidate in (os.path.join(directory, top + '.py'), os.path.join(directory, top, '__init__.py')):
+                if _file_imports_shared(candidate, seen):
+                    return True
+    return False
+
+
+def _file_imports_shared(file, seen):
+    try:
+        with open(file, encoding='utf-8', errors='replace') as handle:
+            source = handle.read(512 * 1024)
+    except OSError:
+        return False
+    return _imports_shared(source, os.path.dirname(os.path.abspath(file)), seen)
+
+
+def wants_shared(args, cwd, env):
+    """Whether python's arguments start a program for the shared interpreter; mirrors wantsShared in index.mjs."""
+    if env.get('DSH_PYTHON_SHARED') == '1':
+        return True
+    i = 0
+    while i < len(args):
+        arg = args[i]
+        if arg == '--':
+            i += 1
+            break
+        if not arg.startswith('-') or arg == '-':
+            break
+        for j in range(1, len(arg)):
+            if arg[j] in 'cmWX':
+                value = arg[j + 1:] or (args[i + 1] if i + 1 < len(args) else '')
+                if arg[j] == 'c':
+                    return _imports_shared(value, cwd, set())
+                if arg[j] == 'm':
+                    top = value.split('.')[0]
+                    return top in SHARED_MODULES or _imports_shared(f'import {value}', cwd, set())
+                if not arg[j + 1:]:
+                    i += 1
+                break
+        i += 1
+    if i < len(args) and args[i] != '-':
+        return _file_imports_shared(os.path.join(cwd, args[i]), set())
+    return False
+
+
 # ---- Python children ----------------------------------------------------------
 
 PYTHON_NAMES = ('python', 'python3', 'python' + VERSION.rsplit('.', 1)[0])
@@ -375,9 +545,11 @@ def _subprocess():
         fds = [p2cread, c2pwrite, errwrite]
         own = _spec['fds']
         fds = [fd if fd != -1 else own[i] for i, fd in enumerate(fds)]
+        shared = wants_shared(rest, cwd, environment)
         try:
             # The child gets its own copies of the descriptors.
-            self.pid = _dsh.spawn([args[0], *rest], program, cwd, [f'{k}={v}' for k, v in environment.items()], *fds)
+            self.pid = _dsh.spawn([args[0], *rest], program, cwd, [f'{k}={v}' for k, v in environment.items()], *fds,
+                                  shared)
         finally:
             self._close_pipe_fds(p2cread, p2cwrite, c2pread, c2pwrite, errread, errwrite)
         self._child_created = True
@@ -505,9 +677,9 @@ def _run(args, executable):
         sys.path[0:0] = [p for p in env['PYTHONPATH'].split(':') if p]
     if 'S' not in flags:
         import site
-        if 's' in flags or (use_env and env.get('PYTHONNOUSERSITE')):
-            site.ENABLE_USER_SITE = False
+        site.ENABLE_USER_SITE = False if 's' in flags or (use_env and env.get('PYTHONNOUSERSITE')) else None
         site.main()
+        _bundled_packages(site)
 
     safe = 'P' in flags or (use_env and env.get('PYTHONSAFEPATH'))
     _flags(no_site=int('S' in flags), isolated=int('I' in flags), ignore_environment=int(not use_env),
@@ -589,6 +761,25 @@ def _ensure_pip():
     return True
 
 
+def _bundled_packages(site):
+    """The packages the app bundles (python/site-packages), after the ones pip installed, which win.
+
+    A venv sees them only when created with --system-site-packages, as it would a system Python's.
+    """
+    directory = os.path.join(os.path.dirname(os.path.dirname(sys._stdlib_dir)), 'site-packages')
+    if directory in sys.path or not os.path.isdir(directory):
+        return
+    if sys.prefix != _baseline['prefix']:
+        try:
+            with open(os.path.join(sys.prefix, 'pyvenv.cfg'), encoding='utf-8') as file:
+                settings = {k.strip(): v.strip() for k, v in (line.split('=', 1) for line in file if '=' in line)}
+        except OSError:
+            settings = {}
+        if settings.get('include-system-site-packages', '').lower() != 'true':
+            return
+    site.addsitedir(directory)
+
+
 def _venv_prefix(executable):
     """A venv's prefix, as CPython's getpath sets it from pyvenv.cfg before site runs."""
     exe_dir = os.path.dirname(os.path.abspath(executable))
@@ -640,6 +831,51 @@ def _call(run):
     except BaseException as error:
         _report(error)
         return 1
+
+
+def _finish_shared(code, before, spec):
+    """_finish in the shared interpreter, which outlives the program: its own threads only.
+
+    Python's threading._shutdown would end threading for the interpreter, so
+    this waits for the threads the program started that are not daemons, asks
+    its daemon threads to stop, and tells python.c (spec['abandoned']) if any
+    keep running: the program's descriptors then go to /dev/null.
+    """
+    import threading
+    import time
+    mine = lambda: [t for t in threading.enumerate() if t.ident not in before and t is not threading.current_thread()]
+    try:
+        for thread in mine():
+            if not thread.daemon:
+                thread.join()
+    except KeyboardInterrupt:
+        code = 130
+    except SystemExit as exit:
+        code = _code(_pending_exit if _pending_exit is not None else exit.code)
+    except BaseException:
+        pass
+    try:
+        import atexit
+        atexit._run_exitfuncs()
+    except BaseException:
+        pass
+    if _pending_exit is not None:
+        code = _code(_pending_exit)
+    for stream in (sys.stdout, sys.stderr):
+        try:
+            stream.flush()
+        except BaseException:
+            pass
+    left = mine()
+    if left:
+        import ctypes
+        for thread in left:
+            ctypes.pythonapi.PyThreadState_SetAsyncExc(ctypes.c_ulong(thread.ident), ctypes.py_object(SystemExit))
+        deadline = time.monotonic() + 0.5
+        while mine() and time.monotonic() < deadline:
+            time.sleep(0.05)
+    spec['abandoned'] = bool(mine())
+    return code
 
 
 def _finish(code):

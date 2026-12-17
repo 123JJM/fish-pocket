@@ -1,6 +1,6 @@
 {
-  "$comment": "The Mini App SDK (`window.fishpocket`): every method, the SDK version it came in, and the permission an app must declare to call it. The app reads this file (MiniAppSDK.swift), the checker reads it (scripts/check.mjs), the tests read it. Within a major version methods are only ever added, never changed or removed. `inBackground`: the method also works in the app's background script (app.json \"background\"). `inImported`: the method also works in an app imported from a file (~/apps-imported), which runs restricted to what a web page has until the user's own Agent makes it theirs; every other call there fails with code `restricted`.",
-  "version": "1.1",
+  "$comment": "The Mini App SDK (`window.fishpocket`): every method, the SDK version it came in, and the permission an app must declare to call it. The app reads this file (MiniAppSDK.swift), the checker reads it (scripts/check.mjs), the tests read it. Within a major version methods are only ever added, never changed or removed. `inBackground`: the method also works in the app's background script (app.json \"background\"). `inImported`: the method also works in an app imported from a file (~/apps-imported), which runs restricted to what a web page has until the user's own Agent makes it theirs; every other call there fails with code `restricted`. `kind`: `agent`, `native` and `background` work only in the app the user opened, not in the agent's browser; storage (no kind) and `network` work there too.",
+  "version": "1.2",
   "methods": {
     "storage.get": { "since": "1.0", "inBackground": true, "inImported": true },
     "storage.set": { "since": "1.0", "inBackground": true, "inImported": true },
@@ -38,7 +38,8 @@
     "weather.daily": { "since": "1.1", "kind": "native", "inBackground": true },
     "background.start": { "since": "1.1", "kind": "background", "permission": "background" },
     "background.stop": { "since": "1.1", "kind": "background", "inBackground": true },
-    "background.status": { "since": "1.1", "kind": "background", "inBackground": true }
+    "background.status": { "since": "1.1", "kind": "background", "inBackground": true },
+    "net.fetch": { "since": "1.2", "kind": "network" }
   },
   "options": {
     "$comment": "Options a method gained after it came. agent.start takes them too.",

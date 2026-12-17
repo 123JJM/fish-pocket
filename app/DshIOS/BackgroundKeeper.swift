@@ -24,9 +24,12 @@ final class BackgroundKeeper {
     static let shared = BackgroundKeeper()
     /// 静音音频: the setting the app has had from the start, so a switch turned off stays off.
     static let enabledKey = "backgroundKeepAlive"
-    /// 仅在有未完成任务或计划时: off unless the user turns it on.
+    /// Hide 仅在有未完成任务或计划时 until reconnect after suspension is verified on device.
+    static let onDemandAvailable = false
     static let onDemandKey = "backgroundKeepAliveOnDemand"
     static let onDemandDefault = false
+    static func usesOnDemand(_ preference: Bool) -> Bool { onDemandAvailable && preference }
+
     /// 任务续跑: off unless the user turns it on.
     static let continuedKey = "continuedProcessing"
     static let continuedDefault = false
@@ -39,7 +42,9 @@ final class BackgroundKeeper {
     /// Keep running with silent audio.
     var enabled: Bool { UserDefaults.standard.object(forKey: Self.enabledKey) as? Bool ?? true }
     /// Only while there is work.
-    var onDemand: Bool { UserDefaults.standard.object(forKey: Self.onDemandKey) as? Bool ?? Self.onDemandDefault }
+    var onDemand: Bool {
+        Self.usesOnDemand(UserDefaults.standard.object(forKey: Self.onDemandKey) as? Bool ?? Self.onDemandDefault)
+    }
     /// Continued-processing tasks.
     var continuedEnabled: Bool { UserDefaults.standard.object(forKey: Self.continuedKey) as? Bool ?? Self.continuedDefault }
 
@@ -92,6 +97,11 @@ final class BackgroundKeeper {
     private let audio = SilentAudio()
 
     private init() {
+        // An older opt-in must stay off even if the switch returns in a later release.
+        let defaults = UserDefaults.standard
+        if !Self.onDemandAvailable, defaults.bool(forKey: Self.onDemandKey) {
+            defaults.set(false, forKey: Self.onDemandKey)
+        }
         #if DEBUG
         // Which process each later line comes from, when the log spans several launches.
         KeepAliveDiagnostics.note("launched pid=\(ProcessInfo.processInfo.processIdentifier) probe=\(Self.probe.map { "\(Int($0.after)),\(Int($0.length))" } ?? "none")")
