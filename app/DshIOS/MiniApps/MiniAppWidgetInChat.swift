@@ -102,8 +102,9 @@ private struct MiniAppWidgetAtWork: View {
         MiniAppWidgetFitted(size: size) {
             if let picture = live.picture {
                 MiniAppWidgetPreview.card(picture, size: size)
-                    // What a widget opens by itself when it is tapped beside its buttons.
-                    .onTapGesture { if let link = DshLink(url: picture.home) { open(link) } }
+                    // One without anything to tap opens its page, as on the home screen. Beside a button it
+                    // does not: 打开 is right below, and on iOS 17 the button's tap would open it too.
+                    .modifier(Opens(link: picture.taps ? nil : DshLink(url: picture.home), open: open))
                     .environment(\.openURL, OpenURLAction { url in
                         guard let link = DshLink(url: url) else { return .systemAction }
                         open(link)
@@ -132,6 +133,14 @@ private struct MiniAppWidgetAtWork: View {
             }
         }
         .task(id: live.widget) { await live.watch() }
+    }
+
+    private struct Opens: ViewModifier {
+        let link: DshLink?
+        let open: (DshLink) -> Void
+        func body(content: Content) -> some View {
+            if let link { content.onTapGesture { open(link) }.accessibilityAddTraits(.isButton) } else { content }
+        }
     }
 }
 

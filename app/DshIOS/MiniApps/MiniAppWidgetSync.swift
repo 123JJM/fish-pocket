@@ -133,6 +133,15 @@ final class MiniAppWidgetSync {
         if dirty { reloadSoon() }
     }
 
+    /// A reply links to `app`, whose widgets are not here yet. Apps are published once no agent works,
+    /// which may be long after this one is done: a Bot or another conversation goes on. What was just
+    /// made is shown now.
+    func bring(_ app: MiniApp) async {
+        guard MiniAppNotice.shared.accepted, !app.imported, app.widgets.contains(where: { index.widget("\(app.id)/\($0.key)") == nil }) else { return }
+        await MiniAppPublisher.shared.publish(app)
+        await update(MiniAppStore.shared.apps.filter { $0.id != app.id } + [app])
+    }
+
     /// The app's copy of `.data` made to match; whether anything in it changed.
     private func copyData(_ app: String) -> Bool {
         guard let folder = MiniAppWidgetFiles.data(app) else { return false }

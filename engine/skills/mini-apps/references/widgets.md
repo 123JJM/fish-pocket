@@ -166,7 +166,9 @@ A photo of the user's: the page draws it small on a canvas (600 points at most) 
 ## Check it and look at it
 
 1. `mini-app check <id>` runs every widget on a copy of the user's data, at every size you list and at the later times it asks for, and taps every button. Fix what it reports.
-2. Then look: `browser open fishapp://<id>/__fishapp/widgets`, then `browser screenshot --full-page true --out /tmp/widgets.png`, and read that picture once. It shows every widget at every size, light and dark, drawn by the app itself, and lists what has too little room, there or on the smallest phone. A long name that ends in … is fine; a label or a number that does is not.
+2. Then look: `browser open fishapp://<id>/__fishapp/widgets`, then `browser screenshot --full-page true --out /tmp/widgets.png`, and read that picture once. It shows every widget at every size, light and dark, drawn by the app itself, and lists what has too little room, there or on the smallest phone. A long name that ends in … is fine; a label or a number that does is not. It draws the same copy of the data the app's page has in your browser, and has no `fishpocket` itself: to see the widget with something in it, open `fishapp://<id>/`, save some there (`browser evaluate 'return fishpocket.storage.set("cups", {"2026-12-18": 5})'`), and open the widgets again.
+
+Mend what is broken, cut or unreadable. What could only be a little prettier, leave: the user is waiting for it, sees it in the chat as soon as you answer, and will say what to change.
 
 When the user says a widget shows an error, read `~/apps/<id>/.widget.log`.
 

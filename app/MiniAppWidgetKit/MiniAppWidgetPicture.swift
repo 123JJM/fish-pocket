@@ -19,6 +19,12 @@ struct MiniAppWidgetPicture {
     let from: Date
     var until: Date
 
+    /// Whether anything in it can be tapped by itself.
+    var taps: Bool {
+        func taps(_ node: JSON) -> Bool { ["Button", "Link"].contains(node["e"].string) || node["c"].array.contains(where: taps) }
+        return taps(tree)
+    }
+
     /// The widget's own background: the outermost element's, apart from the rest since a tinted or
     /// clear home screen, StandBy and CarPlay take it away. On the usual one, for a colour that lets it through.
     var background: some View {

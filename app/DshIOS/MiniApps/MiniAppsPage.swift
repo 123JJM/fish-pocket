@@ -492,6 +492,7 @@ struct MiniAppCard: View {
         .task(id: widgets) {
             app = MiniAppStore.shared.app(id)
             looked = true
+            if let app { await MiniAppWidgetSync.shared.bring(app) }
         }
         .sheet(isPresented: $addingToHome) {
             if let app { AddToHomeScreenSheet(target: .miniApp(app)) }

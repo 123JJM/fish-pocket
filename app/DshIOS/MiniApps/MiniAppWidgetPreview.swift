@@ -63,8 +63,9 @@ enum MiniAppWidgetPreview {
                 let box = Self.size(size)
                 for (short, points) in picture.short(of: MiniAppWidgetPictureView.area(box)).sorted(by: { $0.key.path < $1.key.path }) { add("\(size): \(picture.words(short, points))") }
                 let least = smallest(size)
+                let room = MiniAppWidgetPictureView.area(least)
                 if let tight = await draw(app, widget, size: size, on: least, working: true).frames.first?.picture {
-                    for (short, points) in tight.short(of: MiniAppWidgetPictureView.area(least)).sorted(by: { $0.key.path < $1.key.path }) { add("\(size) on the smallest phone: \(tight.words(short, points))") }
+                    for (short, points) in tight.short(of: room).sorted(by: { $0.key.path < $1.key.path }) { add("\(size) on the smallest phone (\(Int(room.width)) × \(Int(room.height))): \(tight.words(short, points))") }
                 }
                 body += "<h3>\(size)</h3><div class=\"row\">"
                 for scheme in [ColorScheme.light, .dark] {
