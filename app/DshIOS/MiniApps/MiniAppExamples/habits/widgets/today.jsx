@@ -1,6 +1,6 @@
-import { VStack, HStack, ZStack, Spacer, Text, Icon, ProgressView, Button } from 'fishpocket/widget';
+import { VStack, HStack, ZStack, Spacer, Text, Icon, ProgressView, Rectangle, Button } from 'fishpocket/widget';
 import { locale, t } from '../i18n.js';
-import { KEY, countOn, dayShare, doneOn, isDue, parse, read, shift, streakOf, todayKey } from '../data.js';
+import { KEY, countOn, dayShare, doneOn, isDue, iso, parse, read, shift, streakOf, todayKey } from '../data.js';
 
 const GREEN = { light: '#1E9E60', dark: '#3CCF85' };
 const PAPER = { light: '#FFFFFF', dark: '#1A1C1B' };
@@ -71,6 +71,41 @@ function Week({ data, today }) {
   );
 }
 
+/// This month as a calendar, each day a ring of how much of it got done, as large as `height` allows.
+function Month({ data, today, width, height }) {
+  const [year, month] = today.split('-').map(Number);
+  // The week starts on Monday in Chinese and Spanish, on Sunday in the others.
+  const monday = /^(zh-Hans|zh-CN|zh-SG|es)/.test(locale);
+  const before = (new Date(year, month - 1, 1).getDay() + (monday ? 6 : 0)) % 7;
+  const days = Array.from({ length: new Date(year, month, 0).getDate() }, (_, index) => iso(new Date(year, month - 1, index + 1)));
+  const cells = [...Array(before).fill(null), ...days];
+  while (cells.length % 7) cells.push(null);
+  const weeks = cells.length / 7;
+  const ring = Math.max(22, Math.min(38, Math.floor(width / 7) - 6, Math.floor((height - 18) / weeks) - 5));
+  const letter = new Intl.DateTimeFormat(locale, { weekday: 'narrow' });
+  // 1 June 2026 is a Monday.
+  const letters = Array.from({ length: 7 }, (_, index) => letter.format(new Date(2026, 5, (monday ? 1 : 7) + index)));
+  return (
+    <VStack spacing={5}>
+      <HStack spacing={0}>
+        {letters.map((text, index) => <Text key={index} font={11} color="secondary" width="fill" alignment="center">{text}</Text>)}
+      </HStack>
+      {Array.from({ length: weeks }, (_, week) => (
+        <HStack key={week} spacing={0}>
+          {cells.slice(week * 7, week * 7 + 7).map((day, index) => (day
+            ? (
+              <ZStack key={day} width="fill" height={ring}>
+                {day <= today && <ProgressView style="circular" value={dayShare(data, day) ?? 0} color={GREEN} width={ring} lineWidth={ring / 9} />}
+                <Text font={Math.round(ring * 0.4)} weight={day === today ? 'bold' : 'regular'} color={day === today ? 'primary' : day < today ? 'secondary' : 'tertiary'}>{Number(day.slice(8))}</Text>
+              </ZStack>
+            )
+            : <Rectangle key={index} color="clear" height={ring} />))}
+        </HStack>
+      ))}
+    </VStack>
+  );
+}
+
 export default function Widget({ data, size }) {
   const day = todayKey();
   const due = data.habits.filter((habit) => isDue(habit, day));
@@ -84,7 +119,7 @@ export default function Widget({ data, size }) {
     return (
       <HStack spacing={18} background={PAPER}>
         <VStack spacing={6} width={92}>
-          <Ring done={done.length} all={due.length} width={84} />
+          <Ring done={done.length} all={due.length} width={Math.min(84, size.height - 22)} />
           <Text font="caption" weight="medium" color="secondary" minimumScaleFactor={0.7}>{title}</Text>
         </VStack>
         <VStack spacing={4} width="fill">
@@ -93,20 +128,39 @@ export default function Widget({ data, size }) {
       </HStack>
     );
   }
+  const head = (
+    <HStack spacing={14}>
+      <Ring done={done.length} all={due.length} width={58} />
+      <VStack alignment="leading" spacing={2} width="fill">
+        <Text font="headline">{title}</Text>
+        <Text font="footnote" color="secondary">{parse(day).toLocaleDateString(locale, { month: 'long', day: 'numeric', weekday: 'long' })}</Text>
+      </VStack>
+    </HStack>
+  );
+  const list = (count) => (
+    <VStack spacing={4}>
+      {rows.slice(0, count).map((habit) => <Row key={habit.id} habit={habit} log={data.log} day={day} wide />)}
+    </VStack>
+  );
   if (size.name === 'large') {
     return (
       <VStack alignment="topLeading" spacing={12} background={PAPER}>
-        <HStack spacing={14}>
-          <Ring done={done.length} all={due.length} width={58} />
-          <VStack alignment="leading" spacing={2} width="fill">
-            <Text font="headline">{title}</Text>
-            <Text font="footnote" color="secondary">{parse(day).toLocaleDateString(locale, { month: 'long', day: 'numeric', weekday: 'long' })}</Text>
-          </VStack>
-        </HStack>
+        {head}
         <Week data={data} today={day} />
-        <VStack spacing={4}>
-          {rows.slice(0, Math.floor((size.height - 58 - 38 - 24 + 4) / 34)).map((habit) => <Row key={habit.id} habit={habit} log={data.log} day={day} wide />)}
-        </VStack>
+        {list(Math.floor((size.height - 58 - 38 - 24 + 4) / 34))}
+      </VStack>
+    );
+  }
+  if (size.name === 'extraLarge') {
+    // The month takes what the habits leave, and six weeks of it always fit.
+    const count = Math.min(rows.length, 6, Math.floor((size.height - 58 - 48 - 175 + 4) / 34));
+    return (
+      <VStack alignment="topLeading" spacing={12} background={PAPER}>
+        {head}
+        <Spacer />
+        <Month data={data} today={day} width={size.width} height={size.height - 58 - 48 - count * 34 + 4} />
+        <Spacer />
+        {list(count)}
       </VStack>
     );
   }

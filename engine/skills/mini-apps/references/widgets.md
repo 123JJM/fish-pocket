@@ -18,7 +18,7 @@ Read this file whole before writing one. What a widget may be written with is fi
 
 - The key (`today`): lower-case letters, digits, hyphens. **Never change it, nor the app's id, once the user has it**: a widget on the home screen is found by them, and one whose key is gone only says so.
 - `api`: `1`. `name`: what the user picks it by, short, in their language (or `{"zh-Hans": …, "en": …}`). `file`: `.jsx`, `.tsx`, `.js` or `.ts` in the app's folder.
-- `sizes`: the ones you have a layout for, of `small`, `medium`, `large` and `extraLarge`. Make the first three unless the user wants just one. iOS offers every size: one you did not list is drawn with the next smaller layout you have, given its real width and height, so a list that counts its rows from `size.height` fills it. `extraLarge` is mostly fine left out.
+- `sizes`: the ones you have a layout for, of `small` (2 × 2 icons), `medium` (4 × 2), `large` (4 × 4) and `extraLarge` (4 wide × 6 high, upright, from iOS 27). All four are for iPhone, iPhone Duo and iPad alike; `extraLarge` is not the old wide one only an iPad had. Each is optional, and one is enough. Make those that suit what the widget shows and what the user asked for, and say in your answer which there are. iOS still lets the user place every size: one you did not list is drawn with the next smaller layout you have, given its real width and height. That keeps it working; it is not a design for that size.
 - `refresh`: minutes between looks for fresh data, 15 or more. Only for data from the network. Leave it out otherwise: the widget already follows the app's own data, its buttons, and the date.
 
 An app may have several widgets. An app imported from a file runs none until it is made the user's own.
@@ -140,7 +140,7 @@ The order is fixed, whatever order you write: padding, size, background, corners
 | `large` | 306 × 322 | 268 × 268 | 380 × 394 |
 | `extraLarge` | 306 × 518 | 268 × 432 | 380 × 630 |
 
-- Small: one number or one thing, and at most one button. Medium: two parts side by side, or three rows. Large: a list or a grid. Extra large (iOS 27 on): a longer list, or two parts one above the other.
+- What each is for. Small: one number or one thing, and at most one button. Medium: two parts side by side, or three rows. Large: a list or a grid. Extra large (iOS 27 on): what large has, and a second part worth the room, such as the month above today's list. Each size you make gets its own layout for its own amount of content: do not stretch one over another, and leave a size out when there is nothing more to put in it.
 - They go on the home screen of an iPhone, an iPhone Duo (folded and open) and an iPad, from iOS 17 on; the smallest above is an iPad's, the largest an open Duo's. An iPad also has a wide extra-large size, about 596 × 268, drawn with your `large`: let rows and columns `fill` the width.
 - Work out how many rows fit from `size.height`, never a fixed count: `data.items.slice(0, Math.floor((size.height - 16) / 32))`.
 - It is glanced at from arm's length. One thing large, the rest small and quiet. The label under it says only Fish Pocket, so a small title helps where it is not plain what it shows.

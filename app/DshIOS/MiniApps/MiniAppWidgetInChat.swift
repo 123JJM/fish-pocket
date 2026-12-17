@@ -10,12 +10,12 @@ struct MiniAppWidgetInChat: View {
 
     private var widget: MiniAppWidgetInfo { widgets.first { $0.key == key } ?? widgets[0] }
 
-    /// What this phone's home screen offers it in.
+    /// The ones it was made for. The home screen offers the others too, drawn with one of these
+    /// (`MiniAppWidgetInfo.layout`), but they are nothing to show off.
     private var sizes: [String] {
-        MiniAppWidgetInfo.allSizes.filter { size in
-            if size == "extraLarge" { guard #available(iOS 27.0, *) else { return false } }
-            return widget.layout(for: size) != nil
-        }
+        if #available(iOS 27.0, *) { return widget.sizes }
+        let placeable = widget.sizes.filter { $0 != "extraLarge" }
+        return placeable.isEmpty ? widget.sizes : placeable
     }
 
     /// The one picked, else the size that fills the chat's width without taking its height.
@@ -57,29 +57,33 @@ struct MiniAppWidgetInChat: View {
     }
 
     private func choices(_ all: [(id: String, name: String)], picked: String, _ pick: @escaping (String) -> Void) -> some View {
-        ScrollView(.horizontal) {
-            HStack(spacing: 6) {
-                ForEach(all, id: \.id) { choice in
-                    let on = choice.id == picked
-                    Button {
-                        Haptics.tap()
-                        pick(choice.id)
-                    } label: {
-                        Text(verbatim: choice.name)
-                            .font(.footnote.weight(.medium))
-                            .foregroundStyle(on ? Palette.onInk : Palette.secondary)
-                            .padding(.horizontal, 12)
-                            .padding(.vertical, 6)
-                            .background(on ? AnyShapeStyle(Palette.ink) : AnyShapeStyle(.clear), in: Capsule())
-                            .contentShape(Capsule())
+        ScrollViewReader { row in
+            ScrollView(.horizontal) {
+                HStack(spacing: 2) {
+                    ForEach(all, id: \.id) { choice in
+                        let on = choice.id == picked
+                        Button {
+                            Haptics.tap()
+                            pick(choice.id)
+                        } label: {
+                            Text(verbatim: choice.name)
+                                .font(.footnote.weight(.medium))
+                                .foregroundStyle(on ? Palette.onInk : Palette.secondary)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(on ? AnyShapeStyle(Palette.ink) : AnyShapeStyle(.clear), in: Capsule())
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(on ? .isSelected : [])
                     }
-                    .buttonStyle(.plain)
-                    .accessibilityAddTraits(on ? .isSelected : [])
                 }
             }
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            // Four sizes with long names are wider than a small phone leaves them.
+            .onChange(of: picked) { withAnimation(.snappy) { row.scrollTo(picked) } }
         }
-        .scrollIndicators(.hidden)
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
         .fixedSize(horizontal: false, vertical: true)
     }
 

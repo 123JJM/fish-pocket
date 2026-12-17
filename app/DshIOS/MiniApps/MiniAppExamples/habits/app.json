@@ -30,7 +30,7 @@
         "es": "Hábitos de hoy"
       },
       "file": "widgets/today.jsx",
-      "sizes": ["small", "medium", "large"]
+      "sizes": ["small", "medium", "large", "extraLarge"]
     }
   }
 }
