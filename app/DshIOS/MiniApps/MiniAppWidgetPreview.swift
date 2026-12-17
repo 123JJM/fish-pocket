@@ -122,6 +122,8 @@ struct MiniAppWidgetShowcase: View {
                                 RoundedRectangle(cornerRadius: MiniAppWidgetPreview.cornerRadius, style: .continuous).fill(Palette.field).frame(width: size.width, height: size.height)
                             }
                         }
+                        // White on white, most of them.
+                        .overlay { RoundedRectangle(cornerRadius: MiniAppWidgetPreview.cornerRadius, style: .continuous).strokeBorder(Palette.stroke) }
                         .scaleEffect(Self.scale)
                         .frame(width: size.width * Self.scale, height: size.height * Self.scale)
                         .allowsHitTesting(false)
