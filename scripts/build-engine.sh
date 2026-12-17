@@ -38,6 +38,56 @@ rm -rf "$nm"/node-liblzma
 jb_python="$nm/just-bash/vendor/cpython-emscripten"
 [ -d "$jb_python" ] || { echo "build-engine: just-bash no longer has $jb_python; update the prune" >&2; exit 1; }
 rm -rf "$jb_python"
+# Packages nothing loads on iOS, as name or name:the packages allowed to depend on it
+# (comma-separated; packages pruned here need not be listed).
+# - sql.js: just-bash's sqlite3, SQLite compiled to WebAssembly. The shell answers
+#   sqlite3 itself and points to node:sqlite (runtime/shell-core.mjs).
+# - run, typescript: just-bash's js-exec and its node stand-in (QuickJS, TypeScript to
+#   transpile), registered only with the `javascript` option, which runtime/shell-core.mjs
+#   leaves off; `node` is the app's own, and Node strips TypeScript itself.
+# - playwright-core: DS Bot's headless Chromium (browser fallback of web fetch, browser
+#   plugins). iOS has no Chromium to launch, and DS Bot imports it dynamically, the
+#   web fetch treating a failed import as no browser.
+# - libreoffice-kit and fontkit with what only fontkit uses: the stock Office service,
+#   which loads Kit dynamically and is off in ios.patch.yml (no iOS build of LibreOffice).
+# Any other package that comes to depend on one of these fails the build: decide whether
+# it runs on iOS before shipping it without the package.
+unused=(sql.js:just-bash run:just-bash typescript:just-bash playwright-core:ds-bot
+        @deepseek-ai/libreoffice-kit:@deepseek-ai/dsh-office-kit fontkit brotli pako @swc/helpers
+        clone dfa restructure tiny-inflate unicode-properties unicode-trie)
+node - "$out/package-lock.json" "${unused[@]}" <<'EOF'
+// Fails when a package outside the list depends on the copy at node_modules/<name>.
+const [lockFile, ...entries] = process.argv.slice(2);
+const packages = JSON.parse(require('node:fs').readFileSync(lockFile, 'utf8')).packages;
+const allowed = new Map(entries.map((entry) => {
+  const [name, dependents = ''] = entry.split(':');
+  return [name, new Set(dependents.split(',').filter(Boolean))];
+}));
+const nameOf = (key) => key.slice(key.lastIndexOf('node_modules/') + 'node_modules/'.length);
+// Where Node would resolve `name` from the package at `key`.
+const resolve = (key, name) => {
+  for (let base = key; ; base = base.slice(0, Math.max(0, base.lastIndexOf('/node_modules/')))) {
+    const candidate = base ? `${base}/node_modules/${name}` : `node_modules/${name}`;
+    if (candidate in packages) return candidate;
+    if (!base) return undefined;
+  }
+};
+const unexpected = [];
+for (const [key, entry] of Object.entries(packages)) {
+  if (allowed.has(nameOf(key)) && key === `node_modules/${nameOf(key)}`) continue;
+  for (const field of ['dependencies', 'optionalDependencies', 'peerDependencies']) {
+    for (const name of Object.keys(entry[field] ?? {})) {
+      if (!allowed.has(name) || resolve(key, name) !== `node_modules/${name}`) continue;
+      if (!allowed.get(name).has(nameOf(key))) unexpected.push(`${nameOf(key) || 'the engine'} -> ${name}`);
+    }
+  }
+}
+if (unexpected.length) {
+  console.error(`build-engine: these now depend on packages the prune removes; update the prune:\n  ${unexpected.join('\n  ')}`);
+  process.exit(1);
+}
+EOF
+for entry in "${unused[@]}"; do rm -rf "$nm/${entry%%:*}"; done
 # Development-only payload. Licence texts stay: their terms require shipping them
 # (a THIRD_PARTY_NOTICES.md too: it carries the notices of code bundled into a file).
 # DSH's own packages and ds-bot keep their Markdown and docs/: they read it at
