@@ -1558,8 +1558,9 @@ struct FishPocketNotices: View {
                     // subscription page is credited while that page is still up.
                     .task(id: app.fishPocket.toastHeld ? nil : toast) {
                         guard !app.fishPocket.toastHeld else { return }
-                        // Cancelled by a newer toast: leave that one up.
-                        do { try await Task.sleep(for: .seconds(3)) } catch { return }
+                        // Cancelled by a newer toast: leave that one up. A long one stays long
+                        // enough to be read through.
+                        do { try await Task.sleep(for: .seconds(toast.count > 24 ? 6 : 3)) } catch { return }
                         withAnimation { app.fishPocket.toast = nil }
                     }
             }

@@ -13,11 +13,12 @@ struct AgentPresetsPage: View {
     private static let builtIn: Set<String> = ["standard", "ptc", "minimal", "cordis"]
 
     private var codingTools: Bool { app.settings.namespace("ui-settings")?["value"]["enabled"].bool ?? true }
-    /// AP-03: with the coding view off only Standard, Creator and custom presets show.
+    /// AP-03: with the coding view off only Standard, Creator and custom presets show. The bot
+    /// preset is picked for Bots (their page, 团队设置), never as the default for new sessions.
     private var visible: [JSON] {
         (presets ?? []).filter {
             let id = $0["id"].string ?? ""
-            return codingTools || !["ptc", "minimal"].contains(id)
+            return id != BotModel.botPreset && (codingTools || !["ptc", "minimal"].contains(id))
         }
     }
 

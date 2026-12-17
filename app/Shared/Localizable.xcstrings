@@ -150101,6 +150101,40 @@
         }
       }
     },
+    "测试版里的购买不会扣款，也不会到账。请在 App Store 版本里购买。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Purchases in a test version aren’t charged and don’t add credits. Please buy in the App Store version."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Las compras en una versión de prueba no se cobran ni añaden créditos. Compra en la versión del App Store."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "テスト版での購入は請求されず、クレジットも追加されません。App Store 版で購入してください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "테스트 버전에서 한 구매는 결제되지 않고 크레딧도 추가되지 않습니다. App Store 버전에서 구매해 주세요."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "測試版裡的購買不會扣款，也不會入帳。請在 App Store 版本裡購買。"
+          }
+        }
+      }
+    },
     "TestFlight 版本不能购买额度" : {
       "localizations" : {
         "en" : {
@@ -167553,6 +167587,40 @@
         }
       }
     },
+    "助理模式" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Assistant mode"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Modo asistente"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "アシスタントモード"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "어시스턴트 모드"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "助理模式"
+          }
+        }
+      }
+    },
     "可在「探索 → 桌宠」里重新打开" : {
       "localizations" : {
         "en" : {
@@ -167685,6 +167753,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已併入下一則回覆"
+          }
+        }
+      }
+    },
+    "给 Bot 用。能力和标准模式一样，但不把它设定成编程 Agent，而是你的全能个人助理，聊天更自然。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "For Bots. It can do everything Standard mode can, but it is set up as your all-round personal assistant rather than a coding agent, so it chats more naturally."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Para Bots. Puede hacer lo mismo que el modo estándar, pero se configura como tu asistente personal para todo y no como un agente de programación, así que conversa de forma más natural."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bot 向け。標準モードと同じことができますが、コーディング Agent ではなく、あなたの万能パーソナルアシスタントとして設定されるので、会話がより自然になります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bot용입니다. 표준 모드와 같은 일을 할 수 있지만 코딩 Agent가 아니라 만능 개인 비서로 설정되어 대화가 더 자연스럽습니다."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "給 Bot 用。能力和標準模式一樣，但不把它設定成程式設計 Agent，而是你的全能個人助理，聊天更自然。"
           }
         }
       }
