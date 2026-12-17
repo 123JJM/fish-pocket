@@ -1,0 +1,10 @@
+{
+  "name": "会议",
+  "icon": "📅",
+  "color": "#0A84FF",
+  "description": "今天的会，一眼看到下一场",
+  "sdk": "1.3",
+  "widgets": {
+    "next": { "api": 1, "name": "下一场会议", "file": "widgets/next.jsx", "sizes": ["small", "medium"] }
+  }
+}

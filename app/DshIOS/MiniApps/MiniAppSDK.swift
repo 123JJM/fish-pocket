@@ -36,6 +36,8 @@ enum MiniAppSDK {
         let permission: String?
         /// It also works in the app's background script (MiniAppBackground.swift).
         let inBackground: Bool
+        /// It also works in the app's home-screen widgets (MiniAppWidgetRuntime.swift).
+        let inWidget: Bool
         /// It also works in an app imported from a file (`MiniApp.imported`): only what a web page
         /// has anyway, its own storage and the like.
         let inImported: Bool
@@ -59,6 +61,7 @@ enum MiniAppSDK {
             methods[name] = Method(name: name, since: entry["since"].string.flatMap(Version.init) ?? version,
                                    kind: entry["kind"].string.flatMap(Kind.init) ?? .data, permission: entry["permission"].string,
                                    inBackground: entry["inBackground"].bool ?? false,
+                                   inWidget: entry["inWidget"].bool ?? false,
                                    inImported: entry["inImported"].bool ?? false)
         }
         return Catalog(version: version, methods: methods, permissions: json["permissions"].array.compactMap(\.string))
@@ -66,11 +69,12 @@ enum MiniAppSDK {
 
     static var version: Version { catalog.version }
 
-    /// Whether this Fish Pocket runs an app that says it needs `required` (`app.json` `sdk`). A
-    /// version it cannot read is left to the checker, not held against the user.
+    /// Whether this Fish Pocket runs an app that says it needs `required` (`app.json` `sdk`): that
+    /// version or any before it, of an earlier major version too, since what an app was made with
+    /// has to go on working. A version it cannot read is left to the checker, not held against the user.
     static func supports(_ required: String?) -> Bool {
         guard let required, let wanted = Version(required) else { return true }
-        return wanted.major == version.major && wanted <= version
+        return wanted <= version
     }
 
     /// Whether this device has a scanner (`camera.scanCode`): read once on the main thread, where
@@ -82,9 +86,9 @@ enum MiniAppSDK {
         scannerAvailable = DataScannerViewController.isSupported
     }
 
-    /// Where the SDK runs: the page the user opened, the agent's browser, or the app's background
-    /// script.
-    enum Place { case page, preview, background }
+    /// Where the SDK runs: the page the user opened, the agent's browser, the app's background
+    /// script, or its widgets.
+    enum Place { case page, preview, background, widget }
 
     /// What the page learns before its own scripts run: the version, and which methods it can call
     /// here (`fishpocket.canUse`). The agent's browser has data only: the agent and the phone's
@@ -106,6 +110,7 @@ enum MiniAppSDK {
             }
             if let permission = method.permission, !declared.contains(permission) { available = false }
             if place == .background, !method.inBackground { available = false }
+            if place == .widget, !method.inWidget { available = false }
             if app?.imported == true, place != .preview, !method.inImported { available = false }
             methods[method.name] = ["available": .bool(available)]
         }
@@ -118,30 +123,7 @@ enum MiniAppSDK {
     }
 
     /// The script, read once from the bundle.
-    static let script: String = {
-        guard let url = Bundle.main.url(forResource: "miniapp-sdk", withExtension: "js"),
-              let text = try? String(contentsOf: url, encoding: .utf8) else {
-            assertionFailure("miniapp-sdk.js is missing from the bundle")
-            return ""
-        }
-        return text
-    }()
-}
-
-/// How a call fails, as the page sees it: `FishPocketError` with a stable `code`.
-struct MiniAppSDKError: Error {
-    let code: String
-    let message: String
-
-    init(_ code: String, _ message: String) {
-        self.code = code
-        self.message = message
-    }
-
-    /// A call an imported app may not make (`MiniApp.imported`).
-    static func restricted(_ method: String) -> MiniAppSDKError {
-        MiniAppSDKError("restricted", "This Mini App was imported from a file and runs restricted: fishpocket.\(method) works once the user has their own Agent make it theirs.")
-    }
+    static var script: String { MiniAppScriptHost.sdk }
 }
 
 /// The page's way to the app: `window.webkit.messageHandlers.fishpocket`, which answers. It takes
@@ -172,7 +154,10 @@ final class MiniAppBridge: NSObject, WKScriptMessageHandlerWithReply {
 
     @MainActor func startWatching() {
         guard case .user(let app) = context, watcher == nil else { return }
-        watcher = MiniAppDataWatcher(MiniAppData.of(app.id), changed: { [weak self] key, json in
+        MiniAppWidgetSync.shared.takeWrites(app.id)
+        watcher = MiniAppDataWatcher(app.id, changed: { [weak self] key, json in
+            // Written by someone else, the agent or a script: the widgets show it too.
+            MiniAppWidgetSync.shared.dataChanged(app.id)
             self?.emit("storage.change", "{\"key\":\(MiniAppServer.jsString(key)),\"value\":\(json ?? "null")}")
         }, invalid: { [weak self] key in
             self?.page?.report(String(localized: "数据文件 .data/\(key).json 不是有效的 JSON，页面仍用原来的数据。"))
@@ -296,7 +281,10 @@ final class MiniAppBridge: NSObject, WKScriptMessageHandlerWithReply {
     @MainActor private func storage(_ method: String, _ args: JSON, appId: String) throws -> Reply {
         let data: MiniAppData
         switch context {
-        case .user, .background: data = MiniAppData.of(appId)
+        case .user, .background:
+            data = MiniAppData.of(appId)
+            // What a widget's button wrote meanwhile comes first.
+            MiniAppWidgetSync.shared.takeWrites(appId)
         case .preview: data = MiniAppData.preview(appId)
         }
         if method == "storage.keys" { return .value(.array(data.keys().map(JSON.string))) }
@@ -312,14 +300,22 @@ final class MiniAppBridge: NSObject, WKScriptMessageHandlerWithReply {
             guard let json = args["json"].string else { throw MiniAppSDKError("invalid-argument", "storage.set needs a value.") }
             try data.write(key, json: json)
             watcher?.noteOwnWrite(key)
+            changed(appId)
             return .value(.null)
         case "storage.remove":
             try data.remove(key)
             watcher?.noteOwnWrite(key)
+            changed(appId)
             return .value(.null)
         default:
             throw MiniAppSDKError("unsupported", "fishpocket.\(method) is not in this version of Fish Pocket.")
         }
+    }
+
+    /// The app's widgets draw from the same data; what the agent's browser writes is a copy's.
+    @MainActor private func changed(_ appId: String) {
+        if case .preview = context { return }
+        MiniAppWidgetSync.shared.dataChanged(appId)
     }
 
     // MARK: background

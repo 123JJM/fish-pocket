@@ -10,16 +10,25 @@ enum MiniAppPresenter {
     /// The app's model, for the page presented over everything (`MainView` sets it).
     static weak var model: AppModel?
 
-    static func open(_ id: String) {
+    /// The app of the page that is up.
+    private static var currentApp: String?
+
+    /// - Parameters:
+    ///   - place: where in the app's own page, as a `location.hash` (`#/item/3`): what a widget's link names.
+    ///   - widget: the key of a widget of the app that could not be drawn: the page says why.
+    static func open(_ id: String, at place: String? = nil, widget: String? = nil) {
         guard let app = MiniAppStore.shared.app(id) else {
             Haptics.warning()
             return
         }
+        if place != nil || widget != nil { MiniAppVisit.shared.ask(id, place: place, widget: widget) }
         // Pinned to the tab bar: its tab comes forward (`MainView`), with the page as it was left.
         if MiniAppPin.shared.bringForward(id) {
             close()
             return
         }
+        // Up already: it goes to the place, and keeps what the user was doing if there is none.
+        if currentApp == id, current?.presentingViewController != nil { return }
         func present(tries: Int = 10) {
             // A cold launch from a widget: the window may not be up yet.
             guard let top = topController() else {
@@ -29,6 +38,7 @@ enum MiniAppPresenter {
             let controller = UIHostingController(rootView: MiniAppScreen(app: app, close: { close() }).environment(model))
             controller.modalPresentationStyle = .fullScreen
             current = controller
+            currentApp = id
             top.present(controller, animated: true)
         }
         if let current, let presenting = current.presentingViewController {
@@ -37,6 +47,19 @@ enum MiniAppPresenter {
             presenting.dismiss(animated: false) { present() }
         } else {
             present()
+        }
+    }
+
+    /// The web page a widget links to, over whatever is up, as a link on an app's own page opens.
+    static func openWebPage(_ url: URL) {
+        Task {
+            // Minor mode: a page outside the app waits for the guardian.
+            guard await GuardianPrompt.ask("未成年人模式下，打开网页链接要监护人输入密码。") else { return }
+            // A cold launch from the widget: the window may not be up yet.
+            for _ in 0..<10 {
+                if InAppSafari.open(url) != nil { return }
+                try? await Task.sleep(for: .milliseconds(200))
+            }
         }
     }
 
@@ -67,6 +90,10 @@ enum MiniAppPresenter {
         return String(localized: "修改 \(app.enginePath) 里的 Mini App「\(app.name)」：")
     }
 
+    static func widgetDraft(_ app: MiniApp) -> String {
+        String(localized: "给 \(app.enginePath) 里的 Mini App「\(app.name)」做一个主屏幕小组件，和它用同一份数据。想在上面看到的是：")
+    }
+
     static func fixDraft(_ app: MiniApp, error: String) -> String {
         // Fixed in place it would stay restricted: made the user's own first, then fixed.
         if app.imported {
@@ -88,6 +115,30 @@ enum MiniAppPresenter {
     /// From the note over an example: a copy of the user's own, to keep and change.
     static func copyDraft(_ app: MiniApp) -> String {
         String(localized: "把 App 自带的示例 Mini App「\(app.name)」（\(app.enginePath)）的整个文件夹复制到 ~/apps/ 下一个新的文件夹（.data 里存的数据也一起复制），名字和示例区分开，作为我自己的 Mini App。示例可能随版本更新或下架，以后要改就改我这一份，示例本身不动。")
+    }
+}
+
+/// Where in its page an app was asked to open, until that page takes it: it may be up already, in
+/// its tab, or not made yet.
+@MainActor @Observable
+final class MiniAppVisit {
+    static let shared = MiniAppVisit()
+
+    struct Ask: Equatable {
+        let app: String
+        let place: String?
+        let widget: String?
+        let id = UUID()
+    }
+
+    private(set) var asked: Ask?
+
+    func ask(_ app: String, place: String?, widget: String?) { asked = Ask(app: app, place: place, widget: widget) }
+
+    func take(_ app: String) -> Ask? {
+        guard let ask = asked, ask.app == app else { return nil }
+        asked = nil
+        return ask
     }
 }
 
@@ -155,6 +206,14 @@ struct MiniAppScreen: View {
                             }
                         }
                         .transition(.move(edge: .top).combined(with: .opacity))
+                    }
+                }
+                .onChange(of: MiniAppVisit.shared.asked, initial: true) { _, _ in
+                    guard let ask = MiniAppVisit.shared.take(app.id) else { return }
+                    if let place = ask.place { page.go(to: place) }
+                    if let key = ask.widget, let widget = app.widgets.first(where: { $0.key == key }),
+                       let error = MiniAppWidgetSync.shared.error(app.id, key) {
+                        page.report(String(localized: "小组件「\(widget.name)」（\(widget.file)）：\(error)"))
                     }
                 }
                 .onChange(of: page.restricted) { _, tried in
@@ -433,6 +492,15 @@ final class MiniAppPage {
         webView?.reload()
     }
 
+    /// The place the page opens at, when it was asked for before the page was there.
+    @ObservationIgnored private(set) var start: String?
+
+    /// To a place of the page's own (`location.hash`): a page that is up hears `hashchange`, as for a link in it.
+    func go(to place: String) {
+        guard loaded, let webView else { start = place; return }
+        webView.evaluateJavaScript("location.hash = \(MiniAppServer.jsString(place))", completionHandler: nil)
+    }
+
     /// `screen.keepOn`, until the page asks otherwise, reloads or closes.
     func keepScreenOn(_ on: Bool) {
         if on { ScreenAwake.hold(screenHolder) } else { ScreenAwake.release(screenHolder) }
@@ -578,7 +646,12 @@ private struct MiniAppWebView: UIViewRepresentable {
                 }
             }
         }
-        let url = URL(string: "\(MiniAppServer.scheme)://\(app.id)/")!
+        var address = URLComponents()
+        address.scheme = MiniAppServer.scheme
+        address.host = app.id
+        address.path = "/"
+        address.fragment = page.start.map { String($0.drop { $0 == "#" }) }
+        let url = address.url!
         Task {
             if let rules = await LocalNetworkRules.list { configuration.userContentController.add(rules) }
             view.load(URLRequest(url: url))

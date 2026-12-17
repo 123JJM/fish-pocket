@@ -1,0 +1,10 @@
+{
+  "name": "汇率",
+  "icon": "💱",
+  "color": "#34C759",
+  "description": "1 美元今天换多少人民币",
+  "sdk": "1.3",
+  "widgets": {
+    "rate": { "api": 1, "name": "美元汇率", "file": "widgets/rate.jsx", "sizes": ["small", "medium"], "refresh": 60 }
+  }
+}

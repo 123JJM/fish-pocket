@@ -66,7 +66,8 @@ struct AddToHomeScreenSheet: View {
     var body: some View {
         NavigationStack {
             List {
-                way("小组件", systemImage: "rectangle.3.group", text: widgetText)
+                if case .miniApp(let app) = target, !app.imported { ownWidgets(app) }
+                way(widgetTitle, systemImage: "rectangle.3.group", text: widgetText)
                 way(
                     "快捷指令",
                     systemImage: "square.2.layers.3d",
@@ -82,6 +83,41 @@ struct AddToHomeScreenSheet: View {
             .closeButton(dismiss)
         }
         .settingsStyle()
+    }
+
+    /// What the app itself puts on the home screen (docs/mini-app-widgets.md), or a way to have it made.
+    @ViewBuilder
+    private func ownWidgets(_ app: MiniApp) -> some View {
+        if !app.widgets.isEmpty {
+            Section {
+                VStack(alignment: .leading, spacing: 10) {
+                    Label("它自己的小组件", systemImage: "square.text.square").font(.headline)
+                    MiniAppWidgetShowcase(app: app)
+                    Text("直接在主屏幕上看内容、点按钮，和 Mini App 用同一份数据。长按主屏幕空白处，添加小组件，搜索 Fish Pocket，选「我的小组件」，再选上面的一个。")
+                        .font(.subheadline).foregroundStyle(.secondary)
+                }
+                .padding(.vertical, 4)
+            }
+        } else if !MiniAppExamples.ids.contains(app.id) {
+            Section {
+                VStack(alignment: .leading, spacing: 8) {
+                    Label("它自己的小组件", systemImage: "square.text.square").font(.headline)
+                    Text("让 Agent 给它做一个：直接在主屏幕上看内容、点按钮，和 Mini App 用同一份数据。").font(.subheadline).foregroundStyle(.secondary)
+                    Button("让 Agent 做一个") {
+                        dismiss()
+                        MiniAppPresenter.askAgent(MiniAppPresenter.widgetDraft(app))
+                    }
+                    .buttonStyle(.bordered)
+                    .padding(.top, 2)
+                }
+                .padding(.vertical, 4)
+            }
+        }
+    }
+
+    private var widgetTitle: LocalizedStringKey {
+        if case .miniApp = target { return "打开它的小组件" }
+        return "小组件"
     }
 
     private var shortcutText: String {

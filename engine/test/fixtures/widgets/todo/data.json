@@ -1,0 +1,13 @@
+{
+  "todos": [
+    { "id": "t1", "text": "给妈妈回电话", "done": false, "due": "18:00" },
+    { "id": "t2", "text": "交水电费", "done": true },
+    { "id": "t3", "text": "把周报发给小林，附上上周的数据", "done": false, "due": "17:00" },
+    { "id": "t4", "text": "预约体检", "done": false },
+    { "id": "t5", "text": "买猫砂和猫粮", "done": false },
+    { "id": "t6", "text": "还图书馆的书", "done": true },
+    { "id": "t7", "text": "整理桌面", "done": false },
+    { "id": "t8", "text": "订周六的餐厅", "done": false, "due": "20:30" },
+    { "id": "t9", "text": "给自行车打气", "done": false }
+  ]
+}

@@ -9,7 +9,7 @@
   },
   "icon": "📅",
   "color": "#4F6BFF",
-  "sdk": "1.0",
+  "sdk": "1.3",
   "description": {
     "zh-Hans": "离重要的日子还有几天，或者已经过去几天",
     "zh-Hant": "離重要的日子還有幾天，或已經過了幾天",
@@ -26,6 +26,21 @@
       "ja": "カレンダーから誕生日や記念日を選んでカウントダウンするため",
       "ko": "캘린더에서 생일이나 기념일을 골라 디데이로 만들려고 해요",
       "es": "Para elegir cumpleaños y aniversarios de tu calendario y contar los días"
+    }
+  },
+  "widgets": {
+    "next": {
+      "api": 1,
+      "name": {
+        "zh-Hans": "最近的日子",
+        "zh-Hant": "最近的日子",
+        "en": "Next Date",
+        "ja": "いちばん近い日",
+        "ko": "가장 가까운 날",
+        "es": "Próxima fecha"
+      },
+      "file": "widgets/next.jsx",
+      "sizes": ["small", "medium"]
     }
   }
 }

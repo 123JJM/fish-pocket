@@ -9,7 +9,7 @@
   },
   "icon": "✅",
   "color": "#23B26D",
-  "sdk": "1.1",
+  "sdk": "1.3",
   "description": {
     "zh-Hans": "每天打个卡，看连续了几天，一周有没有偷懒",
     "zh-Hant": "每天打個卡，看連續了幾天，一週有沒有偷懶",
@@ -17,5 +17,20 @@
     "ja": "毎日の習慣をチェックして、連続記録を伸ばそう",
     "ko": "매일 습관을 체크하고 연속 기록을 이어가요",
     "es": "Marca tus hábitos cada día y mantén la racha"
+  },
+  "widgets": {
+    "today": {
+      "api": 1,
+      "name": {
+        "zh-Hans": "今天的习惯",
+        "zh-Hant": "今天的習慣",
+        "en": "Today’s Habits",
+        "ja": "今日の習慣",
+        "ko": "오늘의 습관",
+        "es": "Hábitos de hoy"
+      },
+      "file": "widgets/today.jsx",
+      "sizes": ["small", "medium", "large"]
+    }
   }
 }

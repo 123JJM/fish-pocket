@@ -35,21 +35,32 @@ final class MiniAppServer: NSObject, WKURLSchemeHandler {
     @MainActor static let preview = MiniAppServer(anyApp: ())
     func webView(_ webView: WKWebView, start task: WKURLSchemeTask) {
         guard let url = task.request.url else { return }
-        let id = ObjectIdentifier(task)
+        // The agent's look at the widgets it wrote, drawn as the home screen draws them.
+        if appId == nil, url.path() == "/__fishapp/widgets" {
+            Task { @MainActor in
+                let app = url.host().flatMap { MiniAppStore.shared.app($0) }
+                answer(task, url, with: app == nil ? .notFound : .text(await MiniAppWidgetPreview.page(app!), type: "text/html"))
+            }
+            return
+        }
         queue.async { [self] in
             let response = respond(to: url)
-            DispatchQueue.main.async { [self] in
-                guard !stopped.contains(id) else { stopped.remove(id); return }
-                let http = HTTPURLResponse(url: url, statusCode: response.status, httpVersion: "HTTP/1.1", headerFields: [
-                    "Content-Type": response.type,
-                    "Content-Length": String(response.body.count),
-                    "Cache-Control": "no-store",
-                ])!
-                task.didReceive(http)
-                task.didReceive(response.body)
-                task.didFinish()
-            }
+            DispatchQueue.main.async { [self] in answer(task, url, with: response) }
         }
+    }
+
+    /// On the main thread, unless WebKit stopped asking.
+    private func answer(_ task: WKURLSchemeTask, _ url: URL, with response: Response) {
+        let id = ObjectIdentifier(task)
+        guard !stopped.contains(id) else { stopped.remove(id); return }
+        let http = HTTPURLResponse(url: url, statusCode: response.status, httpVersion: "HTTP/1.1", headerFields: [
+            "Content-Type": response.type,
+            "Content-Length": String(response.body.count),
+            "Cache-Control": "no-store",
+        ])!
+        task.didReceive(http)
+        task.didReceive(response.body)
+        task.didFinish()
     }
 
     func webView(_ webView: WKWebView, stop task: WKURLSchemeTask) {
@@ -286,10 +297,12 @@ final class MiniAppCompiler: @unchecked Sendable {
         return folder
     }()
 
-    func compile(_ source: String, file: String) -> Result<String, Failure> {
+    /// `widget`: for a widget's script, which no page loads (MiniAppWidgetBundler): modules as
+    /// CommonJS, JSX made by the widget runtime.
+    func compile(_ source: String, file: String, widget: Bool = false) -> Result<String, Failure> {
         lock.lock()
         defer { lock.unlock() }
-        let key = "\(file)\u{0}\(source)"
+        let key = "\(widget ? "widget\u{0}" : "")\(file)\u{0}\(source)"
         if let hit = cache[key] { return .success(hit) }
         let stored = Self.diskCache.appending(path: SHA256.hash(data: Data((Self.version + key).utf8)).map { String(format: "%02x", $0) }.joined() + ".js")
         if let data = try? Data(contentsOf: stored) {
@@ -299,17 +312,17 @@ final class MiniAppCompiler: @unchecked Sendable {
         }
         guard let context = context ?? load() else { return .failure(Failure(message: "compiler unavailable")) }
         let ext = (file as NSString).pathExtension.lowercased()
-        let transforms = ext == "ts" || ext == "tsx" ? ["jsx", "typescript"] : ["jsx"]
+        let transforms = (ext == "ts" || ext == "tsx" ? ["jsx", "typescript"] : ["jsx"]) + (widget ? ["imports"] : [])
+        var options: [String: Any] = ["transforms": transforms, "jsxRuntime": "automatic", "production": true, "filePath": file]
+        if widget { options["jsxImportSource"] = "fishpocket/widget" }
         context.exception = nil
-        let result = context.objectForKeyedSubscript("sucrase")?.objectForKeyedSubscript("transform")?.call(withArguments: [
-            source, ["transforms": transforms, "jsxRuntime": "automatic", "production": true, "filePath": file] as [String: Any],
-        ])
+        let result = context.objectForKeyedSubscript("sucrase")?.objectForKeyedSubscript("transform")?.call(withArguments: [source, options])
         if let exception = context.exception {
             context.exception = nil
             return .failure(Failure(message: exception.toString()))
         }
         guard let code = result?.objectForKeyedSubscript("code")?.toString() else { return .failure(Failure(message: "no output")) }
-        let marked = Self.markAssetImports(code)
+        let marked = widget ? code : Self.markAssetImports(code)
         if cache.count > 200 { cache.removeAll() }
         cache[key] = marked
         try? Data(marked.utf8).write(to: stored, options: .atomic)

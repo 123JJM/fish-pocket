@@ -17,8 +17,9 @@
 }
 ```
 
-- `sdk`: the version the app was written for: `"1.2"` for a new app. A Fish Pocket older than that shows an update screen instead of the app. 1.2 added `net.fetch`; an app that does not use it still works with `"1.1"`. 1.1 added `images`, `model` and `effort` to `agent.run` and `agent.start`, `agent.reply`, `agent.models`, music, weather and background scripts; an app that uses none of them still works with `"1.0"`.
+- `sdk`: the version the app was written for: `"1.2"` for a new app. A Fish Pocket older than that shows an update screen instead of the app. 1.3 added home-screen widgets (`references/widgets.md`): an app with one has `"sdk": "1.3"`. 1.2 added `net.fetch`; an app that does not use it still works with `"1.1"`. 1.1 added `images`, `model` and `effort` to `agent.run` and `agent.start`, `agent.reply`, `agent.models`, music, weather and background scripts; an app that uses none of them still works with `"1.0"`.
 - `background` (SDK 1.1): the app's background script, a `.js` file in its folder (see "background" below).
+- `widgets` (SDK 1.3): the app's home-screen widgets (`references/widgets.md`).
 - `permissions`: each capability the app uses, with one sentence the user reads on the card that asks them (in the user's language; or `{"zh-Hans": …, "en": …}` by language). `location` for `location.getCurrent` and `navigator.geolocation`; `calendar` for `calendar.getEvents`; `camera` for `getUserMedia` video; `microphone` for `getUserMedia` audio; `photos` for `photos.save`; `music` for every `music.*` method; `background` for `background.start` (and the `background` script). `calendar.addEvent` and `camera.scanCode` need none: the user sees the system's editor or the scanner and decides there. Vibration, keeping the screen on, the motion sensors, `weather.*` and `net.fetch` need none either.
 
 ## Calling

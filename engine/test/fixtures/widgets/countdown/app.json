@@ -1,0 +1,10 @@
+{
+  "name": "倒数日",
+  "icon": "🎂",
+  "color": "#FF2D55",
+  "description": "离重要的日子还有几天",
+  "sdk": "1.3",
+  "widgets": {
+    "nearest": { "api": 1, "name": "最近的日子", "file": "widgets/nearest.jsx", "sizes": ["small", "medium"] }
+  }
+}
