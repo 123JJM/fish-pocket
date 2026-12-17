@@ -188,7 +188,8 @@ struct CallScreen: View {
                 header
                 if let failure = call.failure {
                     Spacer(minLength: 0)
-                    CallFailure(message: failure, settings: { settingsOpen = true }, close: call.dismiss)
+                    CallFailure(message: failure, remedy: call.failureRemedy, cure: call.dismiss(remedying:),
+                                settings: { settingsOpen = true }, close: call.dismiss)
                     Spacer(minLength: 0)
                 } else {
                     // The face is the call: it carries both voices and the thinking. A little
@@ -610,6 +611,9 @@ private struct CallNoticeCapsule: View {
 /// The call could not start, or had to stop: why, and the way to fix it.
 private struct CallFailure: View {
     let message: String
+    /// What cures it on the Fish Pocket account, first when there is one: the settings come second.
+    let remedy: VoiceCall.Remedy?
+    let cure: (VoiceCall.Remedy) -> Void
     let settings: () -> Void
     let close: () -> Void
 
@@ -623,23 +627,38 @@ private struct CallFailure: View {
                 .foregroundStyle(Palette.secondary)
                 .multilineTextAlignment(.center)
             VStack(spacing: 10) {
-                Button(action: settings) {
-                    Text("语音通话设置")
+                if let remedy {
+                    Button { cure(remedy) } label: {
+                        switch remedy {
+                        case .topUp: Text("充值")
+                        case .bindPhone: Text("绑定手机号")
+                        }
+                    }
+                    .buttonStyle(.capsule(height: 50))
+                    secondary("语音通话设置", action: settings)
+                } else {
+                    Button(action: settings) {
+                        Text("语音通话设置")
+                    }
+                    .buttonStyle(.capsule(height: 50))
                 }
-                .buttonStyle(.capsule(height: 50))
-                Button(action: close) {
-                    Text("关闭")
-                        .font(.body.weight(.semibold))
-                        .foregroundStyle(Palette.ink)
-                        .frame(maxWidth: .infinity, minHeight: 50)
-                        .background(Palette.control, in: Capsule())
-                }
-                .buttonStyle(.plain)
+                secondary("关闭", action: close)
             }
             .padding(.top, 8)
         }
         .frame(maxWidth: 360)
         .padding(.horizontal, 32)
+    }
+
+    private func secondary(_ title: LocalizedStringKey, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.body.weight(.semibold))
+                .foregroundStyle(Palette.ink)
+                .frame(maxWidth: .infinity, minHeight: 50)
+                .background(Palette.control, in: Capsule())
+        }
+        .buttonStyle(.plain)
     }
 }
 

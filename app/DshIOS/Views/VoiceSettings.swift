@@ -461,6 +461,11 @@ struct VolcKeySection: View {
                 }
                 passed()
             } catch {
+                // A key Volcengine does not know is not kept: it can never work, and kept it would
+                // count as set up, so the call button would go straight to a call that cannot connect.
+                if case .invalidKey? = error as? VoiceError, case .ownKey = credential, credential == speech.credential {
+                    speech.removeKey()
+                }
                 status = .failed(error.localizedDescription)
                 Haptics.error()
             }
@@ -526,13 +531,13 @@ struct ReadAloudSettingsPage: View {
                 .listRowBackground(Color.clear)
                 .listRowInsets(EdgeInsets())
             case .volcengine:
-                // Without a way in, that comes first: nothing is read until it is set up.
-                if speech.configured {
-                    volcengineVoices
-                    VolcKeySection(purpose: .reading, choosesRoute: false)
-                } else {
-                    VolcKeySection(purpose: .reading, choosesRoute: false)
-                    volcengineVoices
+                // Without a way in, that comes first: nothing is read until it is set up. One
+                // view each as they swap places (`KeyFirst`).
+                ForEach(KeyFirst.order(speech.configured), id: \.self) { part in
+                    switch part {
+                    case .key: VolcKeySection(purpose: .reading, choosesRoute: false)
+                    case .voices: volcengineVoices
+                    }
                 }
             }
 

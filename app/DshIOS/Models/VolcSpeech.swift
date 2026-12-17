@@ -266,7 +266,10 @@ enum VolcCredential: Sendable, Equatable {
         guard let status = (response as? HTTPURLResponse)?.statusCode, status >= 400 else { return nil }
         switch self {
         case .ownKey:
-            guard [401, 403].contains(status) else { return nil }
+            // 401 is the key itself ("Invalid X-Api-Key"), whichever service was asked: a key
+            // without a service enabled still connects, and is refused once a session starts.
+            if status == 401 { return VoiceError.invalidKey }
+            guard status == 403 else { return nil }
             if service == .recognition { return VoiceError.rejected }
             return synthesis3 ? CallError.synthesis3Refused : CallError.synthesisRefused
         case .fishPocket:
@@ -297,7 +300,7 @@ enum VolcCredential: Sendable, Equatable {
         default: break
         }
         switch error as? VoiceError {
-        case .rejected?, .noQuota?, .fishPocketSignedOut?, .fishPocketBalance?, .fishPocketPhone?: return true
+        case .rejected?, .invalidKey?, .noQuota?, .fishPocketSignedOut?, .fishPocketBalance?, .fishPocketPhone?: return true
         default: return false
         }
     }
@@ -308,6 +311,9 @@ enum VoiceError: LocalizedError {
     case microphoneDenied
     case noMicrophone
     case rejected
+    /// Volcengine does not know the key at all (401): mistyped, deleted, or a key of another
+    /// product. Worded as `rejected`; unlike it, nothing on the console cures it.
+    case invalidKey
     case network(String)
     case busy
     /// The key has no quota for the chosen model: not enabled, or used up.
@@ -326,7 +332,7 @@ enum VoiceError: LocalizedError {
         switch self {
         case .microphoneDenied: String(localized: "没有麦克风权限，请在系统设置里打开")
         case .noMicrophone: String(localized: "没有可用的麦克风")
-        case .rejected: String(localized: "火山引擎没有接受这个 API Key，请检查 Key 和开通的计费方式")
+        case .rejected, .invalidKey: String(localized: "火山引擎没有接受这个 API Key，请检查 Key 和开通的计费方式")
         case .network(let detail): String(localized: "连不上火山引擎：\(detail)")
         case .busy: String(localized: "识别服务繁忙，请稍后再试")
         case .noQuota: String(localized: "所选计费方式没有可用额度：可能没有开通，或额度已用完。请到控制台确认，或换成你开通的计费方式")
