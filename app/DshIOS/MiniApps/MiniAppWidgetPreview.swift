@@ -112,36 +112,37 @@ struct MiniAppWidgetShowcase: View {
     private static let scale: CGFloat = 0.75
 
     var body: some View {
-        ScrollView(.horizontal) {
-            HStack(alignment: .top, spacing: 14) {
-                ForEach(app.widgets, id: \.key) { widget in
-                    let size = MiniAppWidgetPreview.size(shown(widget))
-                    VStack(spacing: 6) {
-                        Group {
-                            if let picture = pictures[widget.key] {
-                                MiniAppWidgetPreview.card(picture, size: size)
-                            } else {
-                                RoundedRectangle(cornerRadius: MiniAppWidgetPreview.cornerRadius, style: .continuous).fill(Palette.field).frame(width: size.width, height: size.height)
-                            }
-                        }
-                        // White on white, most of them.
-                        .overlay { RoundedRectangle(cornerRadius: MiniAppWidgetPreview.cornerRadius, style: .continuous).strokeBorder(Palette.stroke) }
-                        .scaleEffect(Self.scale)
-                        .frame(width: size.width * Self.scale, height: size.height * Self.scale)
-                        .allowsHitTesting(false)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel(widget.name)
-                        Text(verbatim: widget.name).font(.caption).foregroundStyle(Palette.secondary).lineLimit(1)
-                    }
-                }
-            }
+        Group {
+            if app.widgets.count == 1 { cards.frame(maxWidth: .infinity) } else { ScrollView(.horizontal) { cards }.scrollIndicators(.hidden) }
         }
-        .scrollIndicators(.hidden)
-        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-        .defaultScrollAnchor(app.widgets.count == 1 ? .center : .leading)
         .task {
             for widget in app.widgets {
                 pictures[widget.key] = await MiniAppWidgetPreview.draw(app, widget, size: shown(widget), working: false).frames.first?.picture
+            }
+        }
+    }
+
+    private var cards: some View {
+        HStack(alignment: .top, spacing: 14) {
+            ForEach(app.widgets, id: \.key) { widget in
+                let size = MiniAppWidgetPreview.size(shown(widget))
+                VStack(spacing: 6) {
+                    Group {
+                        if let picture = pictures[widget.key] {
+                            MiniAppWidgetPreview.card(picture, size: size)
+                        } else {
+                            RoundedRectangle(cornerRadius: MiniAppWidgetPreview.cornerRadius, style: .continuous).fill(Palette.field).frame(width: size.width, height: size.height)
+                        }
+                    }
+                    // White on white, most of them.
+                    .overlay { RoundedRectangle(cornerRadius: MiniAppWidgetPreview.cornerRadius, style: .continuous).strokeBorder(Palette.stroke) }
+                    .scaleEffect(Self.scale)
+                    .frame(width: size.width * Self.scale, height: size.height * Self.scale)
+                    .allowsHitTesting(false)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel(widget.name)
+                    Text(verbatim: widget.name).font(.caption).foregroundStyle(Palette.secondary).lineLimit(1)
+                }
             }
         }
     }
