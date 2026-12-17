@@ -33,6 +33,7 @@ function wrong(value, entry) {
     const each = entry.anyOf.map((e) => wrong(value, e));
     return each.includes(null) ? null : each.at(-1);
   }
+  if (entry.nullable && value === null) return null;
   if (!KINDS[entry.type]) return wrong(value, api.types[entry.type]);
   const shown = JSON.stringify(value)?.slice(0, 60);
   if (!KINDS[entry.type](value)) return `${shown} is not a ${entry.type}`;

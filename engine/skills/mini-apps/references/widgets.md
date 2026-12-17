@@ -107,6 +107,7 @@ All from `'fishpocket/widget'`. Text goes in `<Text>` only. `null`, `undefined` 
 | `Rectangle` | `color` (`primary`), `width` (`fill`), `height` (`fill`) |
 | `Circle` | `color` (`primary`), `width` (`fill`), `height` (`fill`) |
 | `ProgressView` | `value` (required), `total` (1), `style` (`linear`, or `circular`), `color` (`blue`), `trackColor` (`quaternary`), `lineWidth` (6), `width` (`fill`) |
+| `LineChart` | `values` (up to 400 numbers spaced evenly, first at the left, `null` for a gap, required), `min`, `max` (the box's bottom and top; default the lowest and highest value), `color` (`blue`), `fillColor` (none; the area under the line), `lineWidth` (2), `width` (`fill`), `height` (`fill`) |
 | `Button` | `action` (a name in `actions`, required), `args` (`{}`, small JSON). Holds one element |
 | `Link` | `to` (`#/place` in the app's page, or `https://…`, required). Holds one element |
 
@@ -116,9 +117,9 @@ All from `'fishpocket/widget'`. Text goes in `<Text>` only. `null`, `undefined` 
 - `width`, `height`: `fit` (the default), `fill`, or points, padding included.
 - `background`, `cornerRadius`, `border` (`{ color, width }`), `opacity`.
 
-`Image` and `Rectangle` take `cornerRadius`, `border` and `opacity`; `Circle` takes `border` and `opacity`; `ProgressView` takes `opacity`. `Button`, `Link`, `Spacer` and `Divider` take none: style the element inside.
+`Image` and `Rectangle` take `cornerRadius`, `border` and `opacity`; `Circle` takes `border` and `opacity`; `ProgressView` and `LineChart` take `opacity`. `Button`, `Link`, `Spacer` and `Divider` take none: style the element inside.
 
-The order is fixed, whatever order you write: padding, size, background, corners, border, opacity. There are no shadows, gradients, margins, percentages, grids, charts, animations or scrolling. A grid is rows of `HStack`; a bar chart is `Rectangle`s with a `height` you work out.
+The order is fixed, whatever order you write: padding, size, background, corners, border, opacity. There are no shadows, gradients, margins, percentages, grids, axes, animations or scrolling. A grid is rows of `HStack`; a curve is a `LineChart`, its labels `Text` beside it; a bar chart is `Rectangle`s with a `height` you work out.
 
 - `alignment` is one of `topLeading`, `top`, `topTrailing`, `leading`, `center`, `trailing`, `bottomLeading`, `bottom`, `bottomTrailing`: how a stack's children line up, and where the content sits when the box is larger. So a widget that starts at the top left is `<VStack alignment="topLeading">`.
 - Room in a row or column: points and `fit` first, the rest shared equally by `fill`, what is left to `Spacer`. A name of unknown length beside a value: `<Text width="fill">{name}</Text><Text>{value}</Text>`.
@@ -165,11 +166,11 @@ A photo of the user's: the page draws it small on a canvas (600 points at most) 
 ## Check it and look at it
 
 1. `mini-app check <id>` runs every widget on a copy of the user's data, at every size you list and at the later times it asks for, and taps every button. Fix what it reports.
-2. Then look: `browser open fishapp://<id>/__fishapp/widgets` and take a screenshot of the whole page. It shows every widget at every size, light and dark, drawn by the app itself, and lists what has too little room. A long name that ends in … is fine; a label or a number that does is not.
+2. Then look: `browser open fishapp://<id>/__fishapp/widgets`, then `browser screenshot --full-page true --out /tmp/widgets.png`, and read that picture once. It shows every widget at every size, light and dark, drawn by the app itself, and lists what has too little room, there or on the smallest phone. A long name that ends in … is fine; a label or a number that does is not.
 
 When the user says a widget shows an error, read `~/apps/<id>/.widget.log`.
 
-Tell the user how to put it on the home screen, once: touch and hold an empty spot on the home screen, add a widget, search for Fish Pocket, take 我的小组件 (My Widgets) in the size they want, then pick this one. The app's ··· menu, 添加到主屏幕, shows the same steps with a picture of it. You cannot place it for them.
+The app's card under your reply shows the widget at work, and its button 添加到主屏幕 (Add to Home Screen) the steps to place it, so do not write them out. If the user asks: touch and hold an empty spot on the home screen, add a widget, search for Fish Pocket, take 我的小组件 (My Widgets) in the size they want, then pick this one. You cannot place it for them.
 
 ## Changing one that is on the home screen
 

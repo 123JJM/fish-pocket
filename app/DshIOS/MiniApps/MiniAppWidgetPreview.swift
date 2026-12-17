@@ -14,11 +14,21 @@ enum MiniAppWidgetPreview {
         }
     }
 
+    /// On the smallest one, where what fits elsewhere may not (widget-api.json's `smallest`).
+    private static func smallest(_ name: String) -> CGSize {
+        let margins = 2 * MiniAppWidgetPictureView.margin
+        return switch name {
+        case "medium": CGSize(width: 273 + margins, height: 109 + margins)
+        case "large": CGSize(width: 273 + margins, height: 273 + margins)
+        default: CGSize(width: 109 + margins, height: 109 + margins)
+        }
+    }
+
     static let cornerRadius: CGFloat = 24
 
     /// - Parameter working: the agent's working copy, on a copy of the user's data; else the published
     ///   one on the data itself. Either way what the script writes while it is drawn is the user's to see.
-    static func draw(_ app: MiniApp, _ widget: MiniAppWidgetSpec, size: String, working: Bool, atMost: Int = 1, log: @escaping (String, String) -> Void = { _, _ in }) async -> MiniAppWidgetDrawing {
+    static func draw(_ app: MiniApp, _ widget: MiniAppWidgetSpec, size: String, on box: CGSize? = nil, working: Bool, atMost: Int = 1, log: @escaping (String, String) -> Void = { _, _ in }) async -> MiniAppWidgetDrawing {
         let code = await Task.detached(priority: .userInitiated) { () -> String? in
             if working { return MiniAppWidgetBundler.bundle(app.folder, entry: widget.file) }
             return MiniAppPublisher.served(app.folder).flatMap { try? String(contentsOf: $0.appending(path: MiniAppWidgetBundler.file(widget)), encoding: .utf8) }
@@ -30,7 +40,7 @@ enum MiniAppWidgetPreview {
         var state = MiniAppWidgetState()
         return await MiniAppWidgetDrawing.make(info, code: code, boot: MiniAppSDK.boot(for: nil, context: .widget),
                                                storage: working ? MiniAppData.preview(app.id) : MiniAppData.of(app.id), size: size,
-                                               area: MiniAppWidgetPictureView.area(Self.size(size)), atMost: atMost, state: &state, pictures: app.folder, log: log)
+                                               area: MiniAppWidgetPictureView.area(box ?? Self.size(size)), atMost: atMost, state: &state, pictures: app.folder, log: log)
     }
 
     /// The page the agent looks at: every widget at every size it declares, light and dark, with what
@@ -52,6 +62,10 @@ enum MiniAppWidgetPreview {
                 guard let picture = drawing.frames.first?.picture else { continue }
                 let box = Self.size(size)
                 for (short, points) in picture.short(of: MiniAppWidgetPictureView.area(box)).sorted(by: { $0.key.path < $1.key.path }) { add("\(size): \(picture.words(short, points))") }
+                let least = smallest(size)
+                if let tight = await draw(app, widget, size: size, on: least, working: true).frames.first?.picture {
+                    for (short, points) in tight.short(of: MiniAppWidgetPictureView.area(least)).sorted(by: { $0.key.path < $1.key.path }) { add("\(size) on the smallest phone: \(tight.words(short, points))") }
+                }
                 body += "<h3>\(size)</h3><div class=\"row\">"
                 for scheme in [ColorScheme.light, .dark] {
                     if let png = png(picture, size: box, scheme: scheme) {

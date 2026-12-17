@@ -169,6 +169,9 @@ private struct MiniAppWidgetNode: View {
             MiniAppWidgetProgress(fraction: fraction, ring: props["style"].string == "circular", line: number("lineWidth", 6),
                                   color: color("color"), track: color("trackColor"), width: root ? nil : props["width"].double.map { CGFloat($0) })
                 .opacity(number("opacity", 1))
+        case "LineChart":
+            MiniAppWidgetLine(values: props["values"].array.map(\.double), low: props["min"].double, high: props["max"].double,
+                              width: number("lineWidth", 2), color: color("color"), area: MiniAppWidgetColor(props["fillColor"])).modifier(box)
         case "Button":
             // Its box can be tapped all over, where nothing is drawn too.
             Button(intent: action) { inner.contentShape(Rectangle()) }.buttonStyle(.plain)
@@ -504,5 +507,63 @@ private struct MiniAppWidgetProgress: View {
                 }
                 .frame(width: width, height: line)
         }
+    }
+}
+
+/// A line through values spaced evenly. Straight from one to the next: what it shows between two of
+/// them is not made up.
+private struct MiniAppWidgetLine: View {
+    /// nil leaves a gap.
+    let values: [Double?]
+    let low: Double?
+    let high: Double?
+    let width: CGFloat
+    let color: MiniAppWidgetColor
+    let area: MiniAppWidgetColor?
+
+    var body: some View {
+        GeometryReader { space in
+            let runs = runs(in: space.size)
+            ZStack {
+                if let area {
+                    Path { path in
+                        for run in runs where run.count > 1 {
+                            path.addLines([CGPoint(x: run[0].x, y: space.size.height)] + run + [CGPoint(x: run[run.count - 1].x, y: space.size.height)])
+                            path.closeSubpath()
+                        }
+                    }
+                    .fill(area)
+                }
+                Path { path in for run in runs where run.count > 1 { path.addLines(run) } }
+                    .stroke(color, style: StrokeStyle(lineWidth: width, lineCap: .round, lineJoin: .round))
+                // One value with nothing beside it.
+                Path { path in
+                    for run in runs where run.count == 1 { path.addEllipse(in: CGRect(x: run[0].x - width, y: run[0].y - width, width: width * 2, height: width * 2)) }
+                }
+                .fill(color)
+            }
+        }
+        // Time runs to the right in every language: shapes are mirrored where one reads from the right.
+        .environment(\.layoutDirection, .leftToRight)
+    }
+
+    /// The points between the gaps, all of the line inside the box.
+    private func runs(in size: CGSize) -> [[CGPoint]] {
+        let known = values.compactMap { $0 }
+        guard let least = known.min(), let most = known.max() else { return [] }
+        var bottom = low ?? least, top = high ?? most
+        if bottom > top { (bottom, top) = (least, most) }
+        let inset = width, across = max(0, size.width - 2 * inset), down = max(0, size.height - 2 * inset)
+        var runs: [[CGPoint]] = [[]]
+        for (index, value) in values.enumerated() {
+            guard let value else {
+                if runs.last?.isEmpty == false { runs.append([]) }
+                continue
+            }
+            let x = values.count > 1 ? CGFloat(index) / CGFloat(values.count - 1) : 0.5
+            let y = top > bottom ? (min(max(value, bottom), top) - bottom) / (top - bottom) : 0.5
+            runs[runs.count - 1].append(CGPoint(x: inset + x * across, y: size.height - inset - y * down))
+        }
+        return runs.filter { !$0.isEmpty }
     }
 }

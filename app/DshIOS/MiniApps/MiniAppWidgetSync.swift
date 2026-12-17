@@ -7,19 +7,23 @@ import WidgetKit
 /// a copy of each app's data, and its pictures. The other way, what a widget's button wrote is taken
 /// into the app's `.data` before anything here reads it, so the page, the background script, the
 /// agent and the widgets all see one set of data.
-@MainActor
+@MainActor @Observable
 final class MiniAppWidgetSync {
     static let shared = MiniAppWidgetSync()
 
+    /// The widgets there are, as the home screen has them.
+    private(set) var index: MiniAppWidgetIndex
+
     /// The apps that have widgets, by id: the only ones whose data is copied.
-    private var widgets: [String: [MiniAppWidgetSpec]] = [:]
+    @ObservationIgnored private var widgets: [String: [MiniAppWidgetSpec]] = [:]
     /// The next drawing, whether it is the quick one of an app on screen, and when the last was.
-    private var reload: Task<Void, Never>?
-    private var hurried = false
-    private var reloaded: Date?
+    @ObservationIgnored private var reload: Task<Void, Never>?
+    @ObservationIgnored private var hurried = false
+    @ObservationIgnored private var reloaded: Date?
 
     private init() {
-        for widget in MiniAppWidgetIndex.read().widgets { widgets[widget.app, default: []] = [] }
+        index = MiniAppWidgetIndex.read()
+        for widget in index.widgets { widgets[widget.app, default: []] = [] }
     }
 
     /// At launch, before anything reads an app's data.
@@ -59,7 +63,10 @@ final class MiniAppWidgetSync {
             }
             NotificationCenter.default.post(name: .miniAppDataTaken, object: nil, userInfo: ["app": app])
             // The app's other widgets show what a button changed too.
-            if writes.contains(where: { !$0.write.quiet }) { reloadSoon() }
+            if writes.contains(where: { !$0.write.quiet }) {
+                MiniAppWidgetLive.redraw(app)
+                reloadSoon()
+            }
         }
     }
 
@@ -80,7 +87,9 @@ final class MiniAppWidgetSync {
     /// Someone here wrote to `app`'s data: its page, its background script, the agent.
     func dataChanged(_ app: String) {
         guard widgets[app] != nil else { return }
-        if copyData(app) { reloadSoon() }
+        guard copyData(app) else { return }
+        MiniAppWidgetLive.redraw(app)
+        reloadSoon()
     }
 
     /// After the apps were read and published: what the widgets draw from follows them. Before the
@@ -111,11 +120,15 @@ final class MiniAppWidgetSync {
             return (index, changed)
         }.value
         var dirty = changed
-        for app in apps where copyData(app.id) { dirty = true }
+        for app in apps where copyData(app.id) {
+            MiniAppWidgetLive.redraw(app.id)
+            dirty = true
+        }
         if index != before, let url = MiniAppWidgetFiles.index, let data = try? JSONEncoder().encode(index) {
             try? MiniAppWidgetFiles.write(data, to: url)
             dirty = true
             Self.tidy(index)
+            self.index = index
         }
         if dirty { reloadSoon() }
     }

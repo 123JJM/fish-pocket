@@ -50,7 +50,9 @@ For an app that must do something with its page closed (check a site every hour 
 
 ## A home-screen widget
 
-An app can bring widgets of its own to the home screen: a picture of its data that stays up to date, with buttons that work without opening the app (tick off a habit, add a glass of water), sharing `fishpocket.storage` with the page. Make one when the user asks for a widget, and offer one in a sentence when what the app keeps is worth a glance every day. A widget alone is still an app: give it a page too, if only to enter and change what the widget shows.
+An app can bring widgets of its own to the home screen: a picture of its data that stays up to date, with buttons that work without opening the app (tick off a habit, add a glass of water), sharing `fishpocket.storage` with the page. Make one when the user asks for a widget; when they asked for an app, offer it once the app is done ("Tell the user" below).
+
+When a widget is what they asked for, the widget is the work: write it first. It still belongs to an app, so give it a page, but only one plain screen on the same data, to enter it, see it and correct it. No sound, settings, history, celebrations or drawn icon (the emoji will do) unless they ask: they are waiting in the chat for a widget, and can ask for more once they have it.
 
 It is not a web page: no React, no CSS, only the few elements Fish Pocket draws. **Read `references/widgets.md` before writing or changing one.** What you must know without it: the widget is a file named under `"widgets"` in `app.json`, with `"sdk": "1.3"`; its key there and the app's id never change once the user has it on the home screen; and after `mini-app check <id>` you look at it at `fishapp://<id>/__fishapp/widgets`. It is drawn by iOS, which decides when: nothing in it animates or updates by the second but its own timer, and an app that must tell the user something at a given time needs a calendar event or a reminder, not a widget.
 
@@ -121,7 +123,11 @@ When the app is written, end your reply with a link to it **on a line of its own
 [记账本](fishapp://ledger)
 ```
 
+The card shows the app's widgets too, at work on the user's own data, with a button that explains how to put them on the home screen. With a widget, say that they can try it right there; do not write out the steps.
+
 Mention once that it is under Mini Apps at the top of the app's Explore tab and can go on the home screen from the app's ··· menu. Do not explain the folder layout unless asked.
+
+An app without a widget, whose data is worth a glance every day (what is left to do today, a running count, the next date, a total): end with one sentence offering to make it a widget for the home screen, saying what it would show. Make it when they say yes, not before, and offer it once.
 
 ## The icon
 

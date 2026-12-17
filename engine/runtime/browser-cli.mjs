@@ -5,6 +5,7 @@ import { describe } from '../plugins/ios-native/binding.mjs';
 import { invokeDeviceTool } from '../plugins/ios-native/cli.mjs';
 import { actionCaller, nativeCommand, resultText, withActionCaller } from './action-command.mjs';
 import { optionHelp, parseOptions } from './cli-arguments.mjs';
+import { encodePng } from './png.mjs';
 
 export function browserAvailable() {
   return describe('browser') !== null;
@@ -101,6 +102,21 @@ async function saveBrowserFile(shell, args, perform) {
   }
 }
 
+/**
+ * The picture as `file` is named. Screenshots come as JPEG, and DSH will not read one called `.png`:
+ * the agent lost three steps on finding out why.
+ */
+export async function pictureNamed(file, data, decode = decodeJpeg) {
+  if (!/\.png$/i.test(file) || data[0] !== 0xff || data[1] !== 0xd8) return data;
+  const { data: rgb, info } = await decode(data);
+  return encodePng(rgb, info.width, info.height);
+}
+
+async function decodeJpeg(data) {
+  const { default: sharp } = await import('sharp');
+  return sharp(data).raw().toBuffer({ resolveWithObject: true });
+}
+
 export function browserCommand(defineCommand, { catalog = () => describe('browser'), invoke = invokeDeviceTool } = {}) {
   return nativeCommand(defineCommand, 'browser', async (argv, shell) => {
     const parsed = parseBrowserCommand(argv, catalog());
@@ -125,7 +141,7 @@ export function browserCommand(defineCommand, { catalog = () => describe('browse
         const stored = await attachments.readImage(block.attachment, signal);
         signal.throwIfAborted();
         file = absolute(out);
-        await shell.fs.writeFile(file, stored.data);
+        await shell.fs.writeFile(file, await pictureNamed(file, stored.data));
       } else if (owner.images) {
         owner.images.push(block);
       } else if (!file) {

@@ -1,5 +1,5 @@
 {
-  "$comment": "What a Mini App's home-screen widget may be written with: the single source the app, the checker and the tests read. docs/mini-app-widgets.md is the contract in words. Within an `api`, entries are only ever added, never changed or taken out; what is added later carries the SDK version it came in as `since` (a value added to an enum later is listed in that enum's `valuesSince`: {value: version}), and counts as unknown in an app whose app.json asks for an older `sdk`. How to check a value against an entry: `type` is a JSON kind (string, number, integer, boolean, enum, object, array) or a name under `types`; `values` are an enum's values, `min` and `max` the least and most a number may be or an array may hold, `pattern` a regular expression for a string, `props` an object's fields (no others are allowed), `items` what each entry of an array, or each value of an object with free keys, must be; `anyOf` is a list of entries of which one must fit. A prop that is null, undefined or false counts as not given (false is a value for a boolean). An element's own `props` come before `common` ones of the same name. `defaultBy` gives the default that follows from another prop's value. `tentative` marks a limit not yet measured on a phone.",
+  "$comment": "What a Mini App's home-screen widget may be written with: the single source the app, the checker and the tests read. docs/mini-app-widgets.md is the contract in words. Within an `api`, entries are only ever added, never changed or taken out; what is added later carries the SDK version it came in as `since` (a value added to an enum later is listed in that enum's `valuesSince`: {value: version}), and counts as unknown in an app whose app.json asks for an older `sdk`. How to check a value against an entry: `type` is a JSON kind (string, number, integer, boolean, enum, object, array) or a name under `types`; `values` are an enum's values, `min` and `max` the least and most a number may be or an array may hold, `pattern` a regular expression for a string, `props` an object's fields (no others are allowed), `items` what each entry of an array, or each value of an object with free keys, must be (`nullable`: or null); `anyOf` is a list of entries of which one must fit. A prop that is null, undefined or false counts as not given (false is a value for a boolean). An element's own `props` come before `common` ones of the same name. `defaultBy` gives the default that follows from another prop's value. `tentative` marks a limit not yet measured on a phone.",
   "api": 1,
   "since": "1.3",
   "sizes": {
@@ -302,6 +302,22 @@
         "trackColor": { "since": "1.3", "type": "color", "default": "quaternary", "summary": "The rest." },
         "lineWidth": { "since": "1.3", "type": "number", "min": 1, "max": 100, "default": 6, "summary": "How thick: the bar's height." },
         "width": { "since": "1.3", "type": "extent", "default": "fill", "summary": "The bar's length, or the ring across. A ring that fills is the largest that fits." }
+      },
+      "common": ["opacity"]
+    },
+    "LineChart": {
+      "since": "1.3",
+      "summary": "A line through values spaced evenly from left to right: the curve of the last days, hours or prices.",
+      "children": "none",
+      "props": {
+        "values": { "since": "1.3", "type": "array", "max": 400, "items": { "type": "number", "nullable": true }, "required": true, "summary": "Up to 400 numbers, the first at the left. null leaves a gap; an empty list draws nothing." },
+        "min": { "since": "1.3", "type": "number", "default": null, "summary": "The value at the bottom; left out, the lowest one. Lower ones stay at the edge." },
+        "max": { "since": "1.3", "type": "number", "default": null, "summary": "The value at the top; left out, the highest one. Higher ones stay at the edge." },
+        "color": { "since": "1.3", "type": "color", "default": "blue", "summary": "The line." },
+        "fillColor": { "since": "1.3", "type": "color", "default": null, "summary": "The area from the line down to the bottom. Left out: none." },
+        "lineWidth": { "since": "1.3", "type": "number", "min": 0.5, "max": 20, "default": 2, "summary": "How thick the line is." },
+        "width": { "since": "1.3", "type": "extent", "default": "fill", "summary": "Its width." },
+        "height": { "since": "1.3", "type": "extent", "default": "fill", "summary": "Its height." }
       },
       "common": ["opacity"]
     },

@@ -15,7 +15,7 @@ const contract = fs.readFileSync(path.join(root, 'docs/mini-app-widgets.md'), 'u
 const api = JSON.parse(fs.readFileSync(path.join(root, 'engine/skills/mini-apps/widget-api.json'), 'utf8'));
 
 const page = 'export default function App() { return <p>x</p>; }\n';
-const use = "import { VStack, HStack, ZStack, Spacer, Divider, Text, Timer, Icon, Image, Rectangle, Circle, ProgressView, Button, Link } from 'fishpocket/widget';\n";
+const use = "import { VStack, HStack, ZStack, Spacer, Divider, Text, Timer, Icon, Image, Rectangle, Circle, ProgressView, LineChart, Button, Link } from 'fishpocket/widget';\n";
 
 function check(widget, { manifest = {}, spec = {}, files = {} } = {}) {
   const folder = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'widgets-')), 'sample');
@@ -191,4 +191,12 @@ test('in a picture the time is the moment it is for', async () => {
   assert.equal(picture.tree.t, 'true,true,true,5,0');
   const midnight = new Date(2026, 11, 19).getTime();
   assert.deepEqual((await widget.moments('null', now)).times, [now + 3000, now + 5000, midnight], 'in order, once each, none past, and midnight always');
+});
+
+test('a line chart takes numbers and gaps, and says which value is none', () => {
+  passes(draws('<LineChart values={[1, null, 2.5, undefined, -3]} min={0} fillColor="#0088FF33" />'));
+  passes(draws('<LineChart values={[]} />'));
+  fails(/<LineChart values=\{.*\}> \[1\] is "2" and should be a number/, draws('<LineChart values={[1, "2"]} />'));
+  fails(/<LineChart> needs "values"/, draws('<LineChart />'));
+  fails(/should be Up to 400 numbers/, draws('<LineChart values={Array.from({ length: 401 }, (_, i) => i)} />'));
 });

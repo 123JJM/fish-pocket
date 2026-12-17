@@ -183,7 +183,16 @@
     }
     if (!kinds[entry.type](value)) return BAD;
     if (entry.type === 'enum' && entry.values.indexOf(value) < 0) return BAD;
-    if ((entry.min !== undefined && value < entry.min) || (entry.max !== undefined && value > entry.max)) return BAD;
+    var measure = entry.type === 'array' ? value.length : value;
+    if ((entry.min !== undefined && measure < entry.min) || (entry.max !== undefined && measure > entry.max)) return BAD;
+    if (entry.type === 'array' && entry.items) {
+      var list = new Array(value.length);
+      for (i = 0; i < value.length; i++) {
+        if (value[i] === null || value[i] === undefined) { if (!entry.items.nullable) return BAD; list[i] = null; continue; }
+        if ((list[i] = fit(value[i], entry.items)) === BAD) return BAD;
+      }
+      return list;
+    }
     if (entry.pattern && !(patterns[entry.pattern] || (patterns[entry.pattern] = new RegExp(entry.pattern))).test(value)) return BAD;
     if (!entry.props) return value;
     for (name in value) if (Object.prototype.hasOwnProperty.call(value, name) && !entry.props[name]) return BAD;
@@ -219,6 +228,11 @@
         var given = value[field];
         if (given === undefined || given === null) { if (entry.props[field].required) return 'needs "' + field + '"'; }
         else if (fit(given, entry.props[field]) === BAD) return '"' + field + '" ' + why(given, entry.props[field]);
+      }
+    }
+    if (entry.items && Array.isArray(value) && (entry.max === undefined || value.length <= entry.max)) {
+      for (var i = 0; i < value.length; i++) {
+        if (value[i] === undefined || value[i] === null ? !entry.items.nullable : fit(value[i], entry.items) === BAD) return '[' + i + '] is ' + show(value[i]) + ' and ' + why(value[i], entry.items);
       }
     }
     if (entry.pattern && kinds[entry.type](value)) return 'should be ' + (entry.summary || 'of the form ' + entry.pattern);
