@@ -606,9 +606,13 @@ final class FishPocketAccount {
         guard let http else { throw FishPocketError(status: 0, code: "unavailable", message: "") }
         let session = FishPocketKeychain.read(Stored.session)
         do {
-            return try await http.send(method, path, query: query, body: body(), bearer: session, headers: headers)
+            return try await http.send(method, path, query: query, body: body(), bearer: session, headers: headers, renewsOn401: true)
         } catch let error as FishPocketError where error.status == 401 {
-            guard let renewed = await renewSession() else { throw error }
+            guard let renewed = await renewSession() else {
+                // The session could not be renewed: that 401 was a real one.
+                FishPocketHTTP.countFailure(path, "401")
+                throw error
+            }
             return try await http.send(method, path, query: query, body: body(), bearer: renewed, headers: headers)
         } catch let error as FishPocketError where error.code == "account_deleted" {
             // Deleted on another device: nothing here can work any more.
