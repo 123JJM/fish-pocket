@@ -262,7 +262,7 @@ Agent 通过 `bash` 里的 `browser` 命令操作工作台浏览器（用法在 
   - **死循环**：JavaScriptCore 停不下正在跑的脚本，所以脚本在自己的队列上跑，超过 2 秒就扔下那个线程正常返回，把这个组件记成停用，代码变了才再跑。不要退出进程：退出后桌面上的按钮会一直没反应，直到系统下次重画。
   - **发行签名**多了一个 bundle ID：`com.wsw.dsh-ios.MiniAppWidgets`（国际版 `com.wsw.fishpocket.global.MiniAppWidgets`），要有 App Group。
   - **没打开过页面也要有内容**：小组件在对话里、桌面上都比页面先露面，这时还没存过数据。`load` 和按钮从页面用的同一份起始数据开始（示例见 `habits`、`days`），不要显示「先打开应用」。只有用户自己知道的数据（体重）就画同样的版面，数字用横线、零。skill 里也是这么写的。示例页面读数据时，`localStorage` 里还有旧数据就以它为准，免得被小组件先存的起始数据挡住。
-  - **尺寸**：`small`、`medium`、`large`，iOS 27 起还有竖着的 `extraLarge`（`systemExtraLargePortrait`）。系统会让用户选每个尺寸，没做的用小一号的排版、按实际大小画（`MiniAppWidgetInfo.layout`），只有比做了的都小才显示提示卡。
+  - **尺寸**：`small`、`medium`、`large`，iOS 27 起还有竖着的 `extraLarge`（`systemExtraLargePortrait`），iPhone、iPhone Duo、iPad 都有；iPad 横着的特大号（`systemExtraLarge`）用 `large` 的排版画。系统会让用户选每个尺寸，没做的用小一号的排版、按实际大小画（`MiniAppWidgetInfo.layout`），只有比做了的都小才显示提示卡。
   - **对话里直接能用**（`MiniAppWidgetInChat.swift`）：回复里的 Mini App 卡片上方直接显示它的小组件，能点、能换尺寸，下面是「添加到主屏幕」。和桌面走同一条路（App Group 里的脚本和数据拷贝、同一个按钮意图），所以点了桌面和页面一起变；同一个应用在对话里出现多次也只跑一份（`MiniAppWidgetLive`）。卡片高度从 `MiniAppWidgetSync.shared.index` 同步得出，不要改成先读文件再显示，否则历史消息会往下跳。里面有按钮或链接的，点空白处不打开页面：iOS 17 上外层的点击手势会和里面的按钮一起触发。刚做好的小组件不等别的会话结束就发布（`MiniAppWidgetSync.bring`），否则有 Bot 在忙时卡片上看不到它。
   - **只要小组件时页面从简**：实测 DeepSeek Flash 写小组件基本一次就对，时间都花在打磨用户没要的全屏页面上（做一个喝水小组件用了十几分钟）。所以 skill 里写明先写小组件，页面只做一屏。做完普通 Mini App 后，数据值得每天看一眼的，Agent 用一句话提议再做成小组件，用户同意才做。
   - **出错**：桌面上是一张提示卡，点开应用，页面底部写着原因，带「让 Agent 修复」（`fishpocket://app/<id>?widget=<键>`）。

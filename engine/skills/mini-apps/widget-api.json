@@ -7,29 +7,30 @@
       "since": "1.3",
       "summary": "A square. One thing: a number, a name, one button.",
       "typical": { "width": 126, "height": 126 },
-      "smallest": { "width": 109, "height": 109 },
-      "largest": { "width": 156, "height": 156 }
+      "smallest": { "width": 104, "height": 104 },
+      "largest": { "width": 158, "height": 158 }
     },
     "medium": {
       "since": "1.3",
       "summary": "As tall as small, twice as wide. Two columns, or three rows.",
       "typical": { "width": 306, "height": 126 },
-      "smallest": { "width": 273, "height": 109 },
-      "largest": { "width": 380, "height": 156 }
+      "smallest": { "width": 268, "height": 104 },
+      "largest": { "width": 380, "height": 158 }
     },
     "large": {
       "since": "1.3",
-      "summary": "As wide as medium, about square. A list or a grid.",
+      "summary": "As wide as medium, about square. A list or a grid. Also what the wide extra-large size of an iPad is drawn with, about twice as wide (`wide`).",
       "typical": { "width": 306, "height": 322 },
-      "smallest": { "width": 273, "height": 273 },
-      "largest": { "width": 380, "height": 380 }
+      "smallest": { "width": 268, "height": 268 },
+      "largest": { "width": 380, "height": 394 },
+      "wide": { "width": 596, "height": 268 }
     },
     "extraLarge": {
       "since": "1.3",
-      "summary": "As wide as large and half as tall again, from iOS 27 on. A long list, or two parts one above the other.",
+      "summary": "As wide as large and half as tall again, from iOS 27 on (iPhone, iPhone Duo and iPad). A long list, or two parts one above the other.",
       "typical": { "width": 306, "height": 518 },
-      "smallest": { "width": 273, "height": 468 },
-      "largest": { "width": 380, "height": 604 }
+      "smallest": { "width": 268, "height": 432 },
+      "largest": { "width": 380, "height": 630 }
     }
   },
   "limits": {

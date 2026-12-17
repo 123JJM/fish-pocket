@@ -18,11 +18,11 @@ final class Memory: MiniAppWidgetStorage, @unchecked Sendable {
     func keys() -> [String] { lock.withLock { values.keys.sorted() } }
 }
 
-/// A widget on phones 375, 393 and 440 points wide.
+/// A widget on a phone 393 points wide, on the smallest screen (an 11-inch iPad) and on the largest (an open iPhone Duo).
 let phones: [(name: String, sizes: [String: CGSize])] = [
     ("", ["small": CGSize(width: 158, height: 158), "medium": CGSize(width: 338, height: 158), "large": CGSize(width: 338, height: 354), "extraLarge": CGSize(width: 338, height: 550)]),
-    ("-smallest", ["small": CGSize(width: 141, height: 141), "medium": CGSize(width: 305, height: 141), "large": CGSize(width: 305, height: 305), "extraLarge": CGSize(width: 305, height: 500)]),
-    ("-largest", ["small": CGSize(width: 188, height: 188), "medium": CGSize(width: 412, height: 188), "large": CGSize(width: 412, height: 412), "extraLarge": CGSize(width: 412, height: 636)]),
+    ("-smallest", ["small": CGSize(width: 136, height: 136), "medium": CGSize(width: 300, height: 136), "large": CGSize(width: 300, height: 300), "extraLarge": CGSize(width: 300, height: 464)]),
+    ("-largest", ["small": CGSize(width: 190, height: 190), "medium": CGSize(width: 412, height: 190), "large": CGSize(width: 412, height: 426), "extraLarge": CGSize(width: 412, height: 662)]),
 ]
 
 struct Card: View {

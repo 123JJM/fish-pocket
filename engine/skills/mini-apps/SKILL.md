@@ -1,6 +1,6 @@
 ---
 name: mini-apps
-description: Make or change a Mini App, a small tool or game the user keeps on this phone, or a home-screen widget (小组件) that shows live data and has buttons; you can make both. Load this skill whenever the user asks for a widget or whether you can make one, for a mini app, small tool, utility, calculator, tracker, timer or game they want to keep and use, asks to change or fix one under ~/apps, or asks about or wants to change what one of them has saved.
+description: Make or change a Mini App, a small tool or game the user keeps on this phone, or a home-screen widget (小组件) for iPhone, iPhone Duo and iPad with live data and buttons; you can make both. Load this skill whenever the user asks for a widget or whether you can make one, for a mini app, small tool, utility, calculator, tracker, timer or game they want to keep and use, asks to change or fix one under ~/apps, or asks about or wants to change what one of them has saved.
 ---
 
 # Mini apps

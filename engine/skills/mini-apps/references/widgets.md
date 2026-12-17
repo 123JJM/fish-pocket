@@ -133,14 +133,15 @@ The order is fixed, whatever order you write: padding, size, background, corners
 
 `size.width` × `size.height`, margins off:
 
-| | usual | smallest phone | largest |
+| | usual | smallest | largest |
 | --- | --- | --- | --- |
-| `small` | 126 × 126 | 109 × 109 | 156 × 156 |
-| `medium` | 306 × 126 | 273 × 109 | 380 × 156 |
-| `large` | 306 × 322 | 273 × 273 | 380 × 380 |
-| `extraLarge` | 306 × 518 | 273 × 468 | 380 × 604 |
+| `small` | 126 × 126 | 104 × 104 | 158 × 158 |
+| `medium` | 306 × 126 | 268 × 104 | 380 × 158 |
+| `large` | 306 × 322 | 268 × 268 | 380 × 394 |
+| `extraLarge` | 306 × 518 | 268 × 432 | 380 × 630 |
 
-- Small: one number or one thing, and at most one button. Medium: two parts side by side, or three rows. Large: a list or a grid. Extra large (iPhone, iOS 27 on): a longer list, or two parts one above the other.
+- Small: one number or one thing, and at most one button. Medium: two parts side by side, or three rows. Large: a list or a grid. Extra large (iOS 27 on): a longer list, or two parts one above the other.
+- They go on the home screen of an iPhone, an iPhone Duo (folded and open) and an iPad, from iOS 17 on; the smallest above is an iPad's, the largest an open Duo's. An iPad also has a wide extra-large size, about 596 × 268, drawn with your `large`: let rows and columns `fill` the width.
 - Work out how many rows fit from `size.height`, never a fixed count: `data.items.slice(0, Math.floor((size.height - 16) / 32))`.
 - It is glanced at from arm's length. One thing large, the rest small and quiet. The label under it says only Fish Pocket, so a small title helps where it is not plain what it shows.
 - Draw "everything done" and "none left" as well.
@@ -169,7 +170,7 @@ A photo of the user's: the page draws it small on a canvas (600 points at most) 
 ## Check it and look at it
 
 1. `mini-app check <id>` runs every widget on a copy of the user's data, at every size you list and at the later times it asks for, and taps every button. Fix what it reports.
-2. Then look: `browser open fishapp://<id>/__fishapp/widgets`, then `browser screenshot --full-page true --out /tmp/widgets.png`, and read that picture once. It shows every widget at every size, light and dark, drawn by the app itself, and lists what has too little room, there or on the smallest phone. A long name that ends in … is fine; a label or a number that does is not. It draws the same copy of the data the app's page has in your browser, and has no `fishpocket` itself: to see the widget with something in it, open `fishapp://<id>/`, save some there (`browser evaluate 'return fishpocket.storage.set("cups", {"2026-12-18": 5})'`), and open the widgets again.
+2. Then look: `browser open fishapp://<id>/__fishapp/widgets`, then `browser screenshot --full-page true --out /tmp/widgets.png`, and read that picture once. It shows every widget at every size, light and dark, drawn by the app itself, and lists what has too little room, there or on the smallest screen. A long name that ends in … is fine; a label or a number that does is not. It draws the same copy of the data the app's page has in your browser, and has no `fishpocket` itself: to see the widget with something in it, open `fishapp://<id>/`, save some there (`browser evaluate 'return fishpocket.storage.set("cups", {"2026-12-18": 5})'`), and open the widgets again.
 
 Mend what is broken, cut or unreadable. What could only be a little prettier, leave: the user is waiting for it, sees it in the chat as soon as you answer, and will say what to change.
 

@@ -260,7 +260,8 @@ export async function checkWidgets({ folder, json, data = {}, sucrase, report, w
           const name = sizes.slice(0, sizes.indexOf(placed) + 1).findLast((size) => spec.sizes.includes(size));
           if (!name) continue;
           const own = name === placed;
-          const areas = [['', contract.sizes[placed].typical], [' on the smallest phone', contract.sizes[placed].smallest], [' on the largest', contract.sizes[placed].largest]];
+          const areas = [['', contract.sizes[placed].typical], [' on the smallest screen', contract.sizes[placed].smallest], [' on the largest', contract.sizes[placed].largest],
+            ...contract.sizes[placed].wide ? [[' on an iPad, wide', contract.sizes[placed].wide]] : []];
           for (const [which, area] of own ? areas : areas.slice(0, 1)) {
             for (const moment of new Set([moments[0], moments[1] ?? now, moments.at(-1)])) {
               const picture = await widget.draw(loaded, { name, ...area }, moment);

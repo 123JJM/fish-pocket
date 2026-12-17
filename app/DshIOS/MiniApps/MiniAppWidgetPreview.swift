@@ -19,10 +19,10 @@ enum MiniAppWidgetPreview {
     private static func smallest(_ name: String) -> CGSize {
         let margins = 2 * MiniAppWidgetPictureView.margin
         return switch name {
-        case "medium": CGSize(width: 273 + margins, height: 109 + margins)
-        case "large": CGSize(width: 273 + margins, height: 273 + margins)
-        case "extraLarge": CGSize(width: 273 + margins, height: 468 + margins)
-        default: CGSize(width: 109 + margins, height: 109 + margins)
+        case "medium": CGSize(width: 268 + margins, height: 104 + margins)
+        case "large": CGSize(width: 268 + margins, height: 268 + margins)
+        case "extraLarge": CGSize(width: 268 + margins, height: 432 + margins)
+        default: CGSize(width: 104 + margins, height: 104 + margins)
         }
     }
 
@@ -67,7 +67,7 @@ enum MiniAppWidgetPreview {
                 let least = smallest(size)
                 let room = MiniAppWidgetPictureView.area(least)
                 if let tight = await draw(app, widget, size: size, on: least, working: true).frames.first?.picture {
-                    for (short, points) in tight.short(of: room).sorted(by: { $0.key.path < $1.key.path }) { add("\(size) on the smallest phone (\(Int(room.width)) × \(Int(room.height))): \(tight.words(short, points))") }
+                    for (short, points) in tight.short(of: room).sorted(by: { $0.key.path < $1.key.path }) { add("\(size) on the smallest screen (\(Int(room.width)) × \(Int(room.height))): \(tight.words(short, points))") }
                 }
                 body += "<h3>\(size)</h3><div class=\"row\">"
                 for scheme in [ColorScheme.light, .dark] {

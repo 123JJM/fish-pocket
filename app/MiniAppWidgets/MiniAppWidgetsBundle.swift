@@ -26,7 +26,8 @@ struct MiniAppWidget: Widget {
     }
 
     private static var families: [WidgetFamily] {
-        var families: [WidgetFamily] = [.systemSmall, .systemMedium, .systemLarge]
+        // The wide extra-large one is the iPad's only.
+        var families: [WidgetFamily] = [.systemSmall, .systemMedium, .systemLarge, .systemExtraLarge]
         if #available(iOS 27.0, *) { families.append(.systemExtraLargePortrait) }
         return families
     }
@@ -118,7 +119,8 @@ struct MiniAppWidgetProvider: AppIntentTimelineProvider {
         switch family {
         case .systemSmall: "small"
         case .systemMedium: "medium"
-        case .systemLarge: "large"
+        // As tall as large and twice as wide: the same layout, with the room it has.
+        case .systemLarge, .systemExtraLarge: "large"
         default: "extraLarge"
         }
     }
