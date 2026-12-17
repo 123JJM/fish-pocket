@@ -1,11 +1,10 @@
-import { VStack, HStack, Spacer, Text, Icon, Link } from 'fishpocket/widget';
+import { VStack, HStack, Spacer, Text, Icon, Link, Rectangle } from 'fishpocket/widget';
 import { t, unit } from '../i18n.js';
 import { KEY, inOrder, offset, parse, read } from '../data.js';
 
-/// Nothing saved yet: the page has not been opened, and may still have an earlier version's data to move over.
+/// Nothing saved yet, the page never opened: the dates it starts with.
 export async function load() {
-  const saved = await fishpocket.storage.get(KEY);
-  return saved == null ? null : read(saved);
+  return read(await fishpocket.storage.get(KEY));
 }
 
 const SOFT = '#FFFFFFCC';
@@ -34,12 +33,12 @@ function Next({ event, now }) {
 }
 
 export default function Widget({ data, now, size }) {
-  const [next, ...others] = data ? inOrder(data) : [];
+  const [next, ...others] = inOrder(data);
   if (!next) {
     return (
       <VStack spacing={6}>
         <Icon name="calendar" font="title" color="indigo" />
-        <Text font="footnote" color="secondary" lineLimit={3} alignment="center">{data ? t.empty : t.openFirst}</Text>
+        <Text font="footnote" color="secondary" lineLimit={3} alignment="center">{t.empty}</Text>
       </VStack>
     );
   }
@@ -52,22 +51,36 @@ export default function Widget({ data, now, size }) {
   }
   // The ones on the same side of today: so many days is enough to say.
   const same = others.filter((event) => (offset(event) >= 0) === (offset(next) >= 0));
+  const list = (height) => (
+    <VStack spacing={4} width="fill">
+      {same.slice(0, Math.floor((height + 4) / 34)).map((event) => {
+        const days = offset(event);
+        return (
+          <Link key={event.id} to={`#/${encodeURIComponent(event.id)}`}>
+            <HStack spacing={8} height={30}>
+              <Text font="footnote" color="white" width="fill">{event.title}</Text>
+              <Text font="footnote" weight="semibold" color="white">{days === 0 ? t.todayShort : `${Math.abs(days)} ${unit(Math.abs(days))}`}</Text>
+            </HStack>
+          </Link>
+        );
+      })}
+    </VStack>
+  );
+  const first = <Link to={`#/${encodeURIComponent(next.id)}`}><Next event={next} now={now} /></Link>;
+  if (size.name === 'large') {
+    const rows = list(size.height - 150);
+    return (
+      <VStack spacing={14} background={next.color}>
+        {first}
+        {same.length > 0 && <Rectangle color="#FFFFFF40" height={1} />}
+        {rows}
+      </VStack>
+    );
+  }
   return (
     <HStack spacing={16} background={next.color}>
-      <Link to={`#/${encodeURIComponent(next.id)}`}><Next event={next} now={now} /></Link>
-      <VStack spacing={4} width="fill">
-        {same.slice(0, Math.floor((size.height + 4) / 34)).map((event) => {
-          const days = offset(event);
-          return (
-            <Link key={event.id} to={`#/${encodeURIComponent(event.id)}`}>
-              <HStack spacing={8} height={30}>
-                <Text font="footnote" color="white" width="fill">{event.title}</Text>
-                <Text font="footnote" weight="semibold" color="white">{days === 0 ? t.todayShort : `${Math.abs(days)} ${unit(Math.abs(days))}`}</Text>
-              </HStack>
-            </Link>
-          );
-        })}
-      </VStack>
+      {first}
+      {list(size.height)}
     </HStack>
   );
 }

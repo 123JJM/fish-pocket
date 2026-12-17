@@ -25,6 +25,17 @@ struct MiniAppWidgetInfo: Codable, Hashable, Identifiable {
 
     /// What the home screen remembers of a placed widget, for good: `<app>/<key>`.
     var id: String { "\(app)/\(key)" }
+
+    /// The sizes of a home screen, smallest first.
+    static let allSizes = ["small", "medium", "large", "extraLarge"]
+
+    /// The layout a widget placed at `size` is drawn with: its own, else the next smaller one it has,
+    /// given all the room there is. The system offers every size of every widget, whatever it was
+    /// drawn for. nil when all it has are larger.
+    func layout(for size: String) -> String? {
+        guard let placed = Self.allSizes.firstIndex(of: size) else { return nil }
+        return Self.allSizes[...placed].last(where: sizes.contains)
+    }
 }
 
 /// What a widget may take, to stay well inside the 30 MB its process has: the numbers of

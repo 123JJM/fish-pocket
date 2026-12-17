@@ -5,19 +5,15 @@ import { KEY, countOn, dayShare, doneOn, isDue, parse, read, shift, streakOf, to
 const GREEN = { light: '#1E9E60', dark: '#3CCF85' };
 const PAPER = { light: '#FFFFFF', dark: '#1A1C1B' };
 
-/// Nothing saved yet: the page has not been opened, and may still have an earlier version's data to
-/// move over. Until then the widget changes nothing.
+/// Nothing saved yet, the page never opened: the habits it starts with, which can be ticked off here too.
 export async function load() {
-  const saved = await fishpocket.storage.get(KEY);
-  return saved == null ? null : read(saved);
+  return read(await fishpocket.storage.get(KEY));
 }
 
 export const actions = {
   /// What the count should be, not "one more": the picture tapped may be an old one.
   async count({ args }) {
-    const saved = await fishpocket.storage.get(KEY);
-    if (saved == null) return;
-    const data = read(saved);
+    const data = read(await fishpocket.storage.get(KEY));
     const day = { ...data.log[args.day], [args.id]: args.count };
     if (!args.count) delete day[args.id];
     await fishpocket.storage.set(KEY, { ...data, log: { ...data.log, [args.day]: day } });
@@ -76,14 +72,6 @@ function Week({ data, today }) {
 }
 
 export default function Widget({ data, size }) {
-  if (!data) {
-    return (
-      <VStack spacing={6} background={PAPER}>
-        <Icon name="checkmark.circle" font="title" color={GREEN} />
-        <Text font="footnote" color="secondary" lineLimit={3} alignment="center">{t.openFirst}</Text>
-      </VStack>
-    );
-  }
   const day = todayKey();
   const due = data.habits.filter((habit) => isDue(habit, day));
   const done = due.filter((habit) => doneOn(habit, data.log, day));

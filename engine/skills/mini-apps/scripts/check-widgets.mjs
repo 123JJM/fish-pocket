@@ -254,11 +254,17 @@ export async function checkWidgets({ folder, json, data = {}, sucrase, report, w
         const later = await widget.moments(loaded, now);
         if (later.problem) tell('', later.problem);
         const moments = [now, ...later.times];
-        for (const name of spec.sizes) {
-          for (const [which, area] of [['', contract.sizes[name].typical], [' on the smallest phone', contract.sizes[name].smallest], [' on the largest', contract.sizes[name].largest]]) {
+        const sizes = Object.keys(contract.sizes);
+        for (const placed of sizes) {
+          // Placed in a size it has no layout for, it is drawn with the next smaller one.
+          const name = sizes.slice(0, sizes.indexOf(placed) + 1).findLast((size) => spec.sizes.includes(size));
+          if (!name) continue;
+          const own = name === placed;
+          const areas = [['', contract.sizes[placed].typical], [' on the smallest phone', contract.sizes[placed].smallest], [' on the largest', contract.sizes[placed].largest]];
+          for (const [which, area] of own ? areas : areas.slice(0, 1)) {
             for (const moment of new Set([moments[0], moments[1] ?? now, moments.at(-1)])) {
               const picture = await widget.draw(loaded, { name, ...area }, moment);
-              for (const problem of [...picture.problems, ...symbols(picture.tree), ...pictures(picture.tree, folder)]) tell(`${name}${which}${where}`, problem);
+              for (const problem of [...picture.problems, ...symbols(picture.tree), ...pictures(picture.tree, folder)]) tell(`${own ? name : `${name}, placed as ${placed}`}${which}${where}`, problem);
               for (const button of buttons(picture.tree)) taps.set(`${button.action} ${button.args}`, button);
             }
           }

@@ -1,6 +1,6 @@
 ---
 name: mini-apps
-description: Make or change an app for Mini Apps - a small tool or game the user keeps on this phone and opens full screen, from the app or a home-screen widget. Load this skill whenever the user asks for a mini app, a small tool, utility, calculator, tracker, timer or game they want to keep and use, asks to change or fix one under ~/apps, or asks about or wants to change what one of them has saved.
+description: Make or change a Mini App, a small tool or game the user keeps on this phone, or a home-screen widget (小组件) that shows live data and has buttons; you can make both. Load this skill whenever the user asks for a widget or whether you can make one, for a mini app, small tool, utility, calculator, tracker, timer or game they want to keep and use, asks to change or fix one under ~/apps, or asks about or wants to change what one of them has saved.
 ---
 
 # Mini apps
@@ -125,7 +125,7 @@ When the app is written, end your reply with a link to it **on a line of its own
 
 The card shows the app's widgets too, at work on the user's own data, with a button that explains how to put them on the home screen. With a widget, say that they can try it right there; do not write out the steps.
 
-Mention once that it is under Mini Apps at the top of the app's Explore tab and can go on the home screen from the app's ··· menu. Do not explain the folder layout unless asked.
+Mention once that it is under Mini Apps at the top of the app's Explore tab (探索 in Chinese) and can go on the home screen from the app's ··· menu. Do not explain the folder layout unless asked.
 
 An app without a widget, whose data is worth a glance every day (what is left to do today, a running count, the next date, a total): end with one sentence offering to make it a widget for the home screen, saying what it would show. Make it when they say yes, not before, and offer it once.
 

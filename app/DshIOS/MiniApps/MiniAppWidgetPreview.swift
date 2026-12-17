@@ -10,6 +10,7 @@ enum MiniAppWidgetPreview {
         switch name {
         case "medium": CGSize(width: 338, height: 158)
         case "large": CGSize(width: 338, height: 354)
+        case "extraLarge": CGSize(width: 338, height: 550)
         default: CGSize(width: 158, height: 158)
         }
     }
@@ -20,6 +21,7 @@ enum MiniAppWidgetPreview {
         return switch name {
         case "medium": CGSize(width: 273 + margins, height: 109 + margins)
         case "large": CGSize(width: 273 + margins, height: 273 + margins)
+        case "extraLarge": CGSize(width: 273 + margins, height: 468 + margins)
         default: CGSize(width: 109 + margins, height: 109 + margins)
         }
     }
@@ -107,7 +109,7 @@ struct MiniAppWidgetShowcase: View {
     let app: MiniApp
     @State private var pictures: [String: MiniAppWidgetPicture] = [:]
 
-    private static let scale: CGFloat = 0.6
+    private static let scale: CGFloat = 0.75
 
     var body: some View {
         ScrollView(.horizontal) {
@@ -135,6 +137,8 @@ struct MiniAppWidgetShowcase: View {
             }
         }
         .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+        .defaultScrollAnchor(app.widgets.count == 1 ? .center : .leading)
         .task {
             for widget in app.widgets {
                 pictures[widget.key] = await MiniAppWidgetPreview.draw(app, widget, size: shown(widget), working: false).frames.first?.picture

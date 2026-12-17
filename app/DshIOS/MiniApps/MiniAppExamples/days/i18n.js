@@ -7,7 +7,6 @@ const language = (() => {
 
 const strings = {
   'zh-Hans': {
-    openFirst: '打开「倒数日」，这里就会显示最近的日子',
     fromCalendar: '从日历里挑一个', addToCalendar: '加到日历', filed: '已经加到日历', calendarEmpty: '接下来一年的日历里没有日程', calendarDenied: '没有日历的权限，可以在「···」→「权限」里打开', calendarFailed: '没能打开日历',
     future: '还有', past: '已经', today: '就是今天', unit: '天',
     rel: (n, future) => (future ? '天后' : '天前'), todayShort: '今天',
@@ -19,7 +18,6 @@ const strings = {
     soundOn: '打开音效', soundOff: '关闭音效',
   },
   'zh-Hant': {
-    openFirst: '打開「倒數日」，這裡就會顯示最近的日子',
     fromCalendar: '從行事曆裡挑一個', addToCalendar: '加到行事曆', filed: '已經加到行事曆', calendarEmpty: '接下來一年的行事曆裡沒有行程', calendarDenied: '沒有行事曆的權限，可以在「···」→「權限」裡打開', calendarFailed: '沒能打開行事曆',
     future: '還有', past: '已經', today: '就是今天', unit: '天',
     rel: (n, future) => (future ? '天後' : '天前'), todayShort: '今天',
@@ -31,7 +29,6 @@ const strings = {
     soundOn: '開啟音效', soundOff: '關閉音效',
   },
   en: {
-    openFirst: 'Open Days once, and the nearest date shows here',
     fromCalendar: 'Pick from Calendar', addToCalendar: 'Add to Calendar', filed: 'Added to your calendar', calendarEmpty: 'Nothing on your calendar for the year ahead', calendarDenied: 'No access to your calendar. You can allow it under ··· > Permissions.', calendarFailed: 'Couldn’t open the calendar',
     future: 'In', past: 'It’s been', today: 'It’s today', unit: 'days', unitOne: 'day',
     rel: (n, future) => `${n === 1 ? 'day' : 'days'} ${future ? 'to go' : 'ago'}`, todayShort: 'Today',
@@ -43,7 +40,6 @@ const strings = {
     soundOn: 'Turn Sound On', soundOff: 'Turn Sound Off',
   },
   ja: {
-    openFirst: '「カウントダウン」を一度開くと、いちばん近い日がここに表示されます',
     fromCalendar: 'カレンダーから選ぶ', addToCalendar: 'カレンダーに追加', filed: 'カレンダーに追加しました', calendarEmpty: 'これから 1 年間、カレンダーに予定はありません', calendarDenied: 'カレンダーへのアクセスがありません。「···」→「権限」で許可できます', calendarFailed: 'カレンダーを開けませんでした',
     future: 'あと', past: 'これまで', today: '今日です', unit: '日',
     rel: (n, future) => (future ? '日後' : '日前'), todayShort: '今日',
@@ -55,7 +51,6 @@ const strings = {
     soundOn: '効果音をオン', soundOff: '効果音をオフ',
   },
   ko: {
-    openFirst: '‘디데이’를 한 번 열면 가장 가까운 날이 여기에 나타나요',
     fromCalendar: '캘린더에서 고르기', addToCalendar: '캘린더에 추가', filed: '캘린더에 추가했어요', calendarEmpty: '앞으로 1년 동안 캘린더에 일정이 없어요', calendarDenied: '캘린더 접근 권한이 없어요. ‘···’ → ‘권한’에서 허용할 수 있어요', calendarFailed: '캘린더를 열지 못했어요',
     future: '앞으로', past: '벌써', today: '바로 오늘', unit: '일',
     rel: (n, future) => (future ? '일 후' : '일 전'), todayShort: '오늘',
@@ -67,7 +62,6 @@ const strings = {
     soundOn: '효과음 켜기', soundOff: '효과음 끄기',
   },
   es: {
-    openFirst: 'Abre Días una vez y aquí verás la fecha más cercana',
     fromCalendar: 'Elegir del calendario', addToCalendar: 'Añadir al calendario', filed: 'Añadido al calendario', calendarEmpty: 'No hay nada en tu calendario para el próximo año', calendarDenied: 'Sin acceso al calendario. Puedes permitirlo en ··· > Permisos.', calendarFailed: 'No se pudo abrir el calendario',
     future: 'Faltan', past: 'Han pasado', today: 'Es hoy', unit: 'días', unitOne: 'día',
     rel: (n, future) => `${n === 1 ? 'día' : 'días'}${future ? '' : ' atrás'}`, todayShort: 'Hoy',

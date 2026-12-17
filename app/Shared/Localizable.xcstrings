@@ -69,6 +69,40 @@
         }
       }
     },
+    "只放一个打开它的图标" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Just an icon that opens it"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Solo un icono que la abra"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "開くためのアイコンだけを置く"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "여는 아이콘만 두기"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "只放一個打開它的圖示"
+          }
+        }
+      }
+    },
     "换成「%@」？" : {
       "localizations" : {
         "en" : {
@@ -201,6 +235,380 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "健康教練"
+          }
+        }
+      }
+    },
+    "地方太小了，长按换成%@" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Too little room here. Touch and hold to make it %@"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Aquí no cabe. Mantén pulsado para cambiarlo a %@"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ここには小さすぎます。長押しして「%@」にしてください"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "자리가 너무 작아요. 길게 눌러 %@(으)로 바꾸세요"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "地方太小了，長按換成%@"
+          }
+        }
+      }
+    },
+    "搜「Fish Pocket」，加「DeepSeek 官方网页」" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search for Fish Pocket and add DeepSeek Official Web UI"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Busca Fish Pocket y añade «Web oficial de DeepSeek»"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「Fish Pocket」を検索し、「DeepSeek 公式 Web」を追加"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "‘Fish Pocket’을 검색해 ‘DeepSeek 공식 웹’ 추가하기"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜尋「Fish Pocket」，加入「DeepSeek 官方網頁」"
+          }
+        }
+      }
+    },
+    "搜「Fish Pocket」，加「我的小组件」" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search for Fish Pocket and add My Widgets"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Busca Fish Pocket y añade «Mis widgets»"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「Fish Pocket」を検索し、「マイウィジェット」を追加"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "‘Fish Pocket’을 검색해 ‘내 위젯’ 추가하기"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜尋「Fish Pocket」，加入「我的小工具」"
+          }
+        }
+      }
+    },
+    "搜「Fish Pocket」，加小号的「Mini Apps」" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search for Fish Pocket and add the small Mini Apps widget"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Busca Fish Pocket y añade «Miniapps» en tamaño pequeño"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「Fish Pocket」を検索し、小サイズの「ミニアプリ」を追加"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "‘Fish Pocket’을 검색해 작은 크기의 ‘미니 앱’ 추가하기"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜尋「Fish Pocket」，加入小尺寸的「Mini Apps」"
+          }
+        }
+      }
+    },
+    "添加「打开 DeepSeek 官方网页」" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Open DeepSeek Official Web UI"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Añade «Abrir la web oficial de DeepSeek»"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「DeepSeek 公式 Web を開く」を追加"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "‘DeepSeek 공식 웹 열기’ 추가하기"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加入「開啟 DeepSeek 官方網頁」"
+          }
+        }
+      }
+    },
+    "添加「打开 Mini App」，选「%@」" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Add Open Mini App and choose “%@”"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Añade «Abrir miniapp» y elige «%@»"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「ミニアプリを開く」を追加し、「%@」を選ぶ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "‘미니 앱 열기’를 추가하고 ‘%@’ 고르기"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "加入「打開 Mini App」，選「%@」"
+          }
+        }
+      }
+    },
+    "点左上角，添加小组件" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tap the top left corner and add a widget"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toca la esquina superior izquierda y añade un widget"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "左上をタップしてウィジェットを追加"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "왼쪽 위를 눌러 위젯 추가하기"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "點左上角，加入小工具"
+          }
+        }
+      }
+    },
+    "点顶部的名称，选「添加到主屏幕」" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tap the name at the top and choose Add to Home Screen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Toca el nombre de arriba y elige «Añadir a pantalla de inicio»"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上の名前をタップして「ホーム画面に追加」を選ぶ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "맨 위의 이름을 눌러 ‘홈 화면에 추가’ 고르기"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "點頂部的名稱，選「加入主畫面」"
+          }
+        }
+      }
+    },
+    "用小组件" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "With a widget"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con un widget"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ウィジェットで"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "위젯으로"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用小工具"
+          }
+        }
+      }
+    },
+    "用快捷指令" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "With Shortcuts"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Con Atajos"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ショートカットで"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "단축어로"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用捷徑"
+          }
+        }
+      }
+    },
+    "让 Agent 给它做个小组件" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Have the agent make it a widget"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pedir al agente que le haga un widget"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "エージェントにウィジェットを作ってもらう"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "에이전트에게 위젯 만들어 달라고 하기"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讓 Agent 幫它做個小工具"
           }
         }
       }
@@ -3406,6 +3814,40 @@
         }
       }
     },
+    "超大号" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Extra Large"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Extragrande"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "特大"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "아주 큰 크기"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "特大尺寸"
+          }
+        }
+      }
+    },
     "还没有可用的模型。登录 DeepSeek 或 Fish Pocket 账号，或者添加 DeepSeek API Key。" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -3540,6 +3982,74 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這條線路的對話從這台裝置直接傳給你選擇的服務商，不經過 Fish Pocket 的伺服器。"
+          }
+        }
+      }
+    },
+    "选「%@」" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose “%@”"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elige «%@»"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "「%@」を選ぶ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "‘%@’ 고르기"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選「%@」"
+          }
+        }
+      }
+    },
+    "选要放的那个" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Choose the one you want"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Elige el que quieras"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "置きたいものを選ぶ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "원하는 위젯 고르기"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "選要放的那個"
           }
         }
       }
@@ -6878,6 +7388,74 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "帳號和積分通用"
+          }
+        }
+      }
+    },
+    "长按主屏幕空白处" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Touch and hold an empty spot on the Home Screen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mantén pulsado un espacio vacío de la pantalla de inicio"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ホーム画面の何もないところを長押し"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "홈 화면의 빈 곳을 길게 누르기"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "長按主畫面空白處"
+          }
+        }
+      }
+    },
+    "长按它，编辑小组件，选「%@」" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Touch and hold it, edit the widget, and choose “%@”"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mantenlo pulsado, edita el widget y elige «%@»"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "それを長押しして「ウィジェットを編集」で「%@」を選ぶ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "위젯을 길게 눌러 편집에서 ‘%@’ 고르기"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "長按它，編輯小工具，選「%@」"
           }
         }
       }
@@ -25727,40 +26305,6 @@
         }
       }
     },
-    "打开它的小组件" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A widget that opens it"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Un widget que la abre"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "開くためのウィジェット"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "여는 위젯"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "打開它的小工具"
-          }
-        }
-      }
-    },
     "打开淘宝，看看我的快递到哪了" : {
       "localizations" : {
         "en" : {
@@ -31236,74 +31780,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "點一下左上角返回，就存好了"
-          }
-        }
-      }
-    },
-    "点开直接进入，不经过网页。新建一个快捷指令，添加 Fish Pocket 的「打开 Mini App」动作并选上这个 Mini App，再点顶部的名称，选「添加到主屏幕」。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Opens straight into the app, with no web page in between. Create a new shortcut, add Fish Pocket’s Open Mini App action and pick this Mini App, then tap the name at the top and choose Add to Home Screen."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Abre la app directamente, sin pasar por una página web. Crea un atajo nuevo, añade la acción Abrir miniapp de Fish Pocket y elige esta miniapp; después toca el nombre de arriba y elige Añadir a pantalla de inicio."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Web ページを経由せず、直接開きます。新しいショートカットを作成し、Fish Pocket の「ミニアプリを開く」アクションを追加してこのミニアプリを選んだら、上部の名前をタップして「ホーム画面に追加」を選びます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "웹 페이지를 거치지 않고 바로 열려요. 새로운 단축어를 만들고 Fish Pocket의 ‘미니 앱 열기’ 동작을 추가해 이 미니 앱을 고른 다음, 위쪽의 이름을 눌러 ‘홈 화면에 추가’를 고르세요."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "點開直接進入，不經過網頁。新增一個捷徑，加入 Fish Pocket 的「打開 Mini App」動作並選好這個 Mini App，再點一下頂部的名稱，選「加入主畫面」。"
-          }
-        }
-      }
-    },
-    "点开直接进入，不经过网页。新建一个快捷指令，添加 Fish Pocket 的「打开 DeepSeek 官方网页」动作，再点顶部的名称，选「添加到主屏幕」。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Opens straight into the app, with no web page in between. Create a new shortcut, add Fish Pocket’s Open DeepSeek Official Web UI action, then tap the name at the top and choose Add to Home Screen."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Abre la app directamente, sin pasar por una página web. Crea un atajo nuevo y añade la acción Abrir la web oficial de DeepSeek de Fish Pocket; después toca el nombre de arriba y elige Añadir a pantalla de inicio."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Web ページを経由せず、直接開きます。新しいショートカットを作成し、Fish Pocket の「DeepSeek 公式 Web を開く」アクションを追加したら、上部の名前をタップして「ホーム画面に追加」を選びます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "웹 페이지를 거치지 않고 바로 열려요. 새로운 단축어를 만들고 Fish Pocket의 ‘DeepSeek 공식 웹 열기’ 동작을 추가한 다음, 위쪽의 이름을 눌러 ‘홈 화면에 추가’를 고르세요."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "點開直接進入，不經過網頁。新增一個捷徑，加入 Fish Pocket 的「開啟 DeepSeek 官方網頁」動作，再點一下頂部的名稱，選「加入主畫面」。"
           }
         }
       }
@@ -118801,40 +119277,6 @@
         }
       }
     },
-    "让 Agent 给它做一个：直接在主屏幕上看内容、点按钮，和 Mini App 用同一份数据。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ask your agent to make one: see what’s in it and tap its buttons right on the Home Screen, with the same data as the mini app."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pídele al agente que haga uno: verás su contenido y podrás tocar sus botones en la pantalla de inicio, con los mismos datos que la miniapp."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "エージェントに作ってもらえます。ホーム画面でそのまま内容を見たり、ボタンをタップしたりでき、データはミニアプリと同じものです。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "에이전트에게 만들어 달라고 하세요. 홈 화면에서 바로 내용을 보고 버튼을 누를 수 있고, 데이터는 미니 앱과 같아요."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "請 Agent 幫它做一個：直接在主畫面上看內容、點按鈕，和 Mini App 用同一份資料。"
-          }
-        }
-      }
-    },
     "让 Bot 停下" : {
       "localizations" : {
         "en" : {
@@ -143089,40 +143531,6 @@
         }
       }
     },
-    "直接在主屏幕上看内容、点按钮，和 Mini App 用同一份数据。长按主屏幕空白处，添加小组件，搜索 Fish Pocket，选「我的小组件」，再选上面的一个。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "See what’s in it and tap its buttons right on the Home Screen, with the same data as the mini app. Touch and hold an empty spot on the Home Screen, add a widget, search for Fish Pocket, choose My Widgets, then pick one of those above."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Mira su contenido y toca sus botones en la propia pantalla de inicio, con los mismos datos que la miniapp. Mantén pulsado un espacio vacío de la pantalla de inicio, añade un widget, busca Fish Pocket, elige Mis widgets y escoge uno de los de arriba."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "ホーム画面でそのまま内容を見たり、ボタンをタップしたりできます。データはミニアプリと同じものです。ホーム画面の何もないところを長押ししてウィジェットを追加し、Fish Pocket を検索して「マイウィジェット」を選び、上のどれかを選んでください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "홈 화면에서 바로 내용을 보고 버튼을 누를 수 있어요. 데이터는 미니 앱과 같아요. 홈 화면의 빈 곳을 길게 눌러 위젯을 추가하고, Fish Pocket을 검색해 ‘내 위젯’을 고른 다음 위의 것 중 하나를 선택하세요."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "直接在主畫面上看內容、點按鈕，和 Mini App 用同一份資料。長按主畫面空白處，加入小工具，搜尋 Fish Pocket，選「我的小工具」，再選上面的一個。"
-          }
-        }
-      }
-    },
     "离线" : {
       "localizations" : {
         "en" : {
@@ -151393,74 +151801,6 @@
         }
       }
     },
-    "点开直接进入，不经过网页。长按主屏幕空白处，添加小组件，搜索 Fish Pocket，选「Mini Apps」。小号的放一个，加好后长按它，选「编辑小组件」挑这个 Mini App。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Opens straight into the app, with no web page in between. Touch and hold an empty spot on the Home Screen, add a widget, search for Fish Pocket and choose Mini Apps. The small size holds one: once it’s added, touch and hold it, choose Edit Widget and pick this Mini App."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Abre la app directamente, sin pasar por una página web. Mantén pulsado un espacio vacío de la pantalla de inicio, añade un widget, busca Fish Pocket y elige Miniapps. El tamaño pequeño muestra una: cuando lo hayas añadido, mantenlo pulsado, elige Editar widget y escoge esta miniapp."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Web ページを経由せず、直接開きます。ホーム画面の何もないところを長押ししてウィジェットを追加し、Fish Pocket を検索して「ミニアプリ」を選びます。小サイズには 1 つ入ります。追加したら長押しして「ウィジェットを編集」を選び、このミニアプリを選んでください。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "웹 페이지를 거치지 않고 바로 열려요. 홈 화면의 빈 곳을 길게 눌러 위젯을 추가하고, Fish Pocket을 검색해 ‘미니 앱’을 고르세요. 작은 크기에는 하나가 들어가요. 추가한 뒤 길게 눌러 ‘위젯 편집’을 고르고 이 미니 앱을 선택하세요."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "點開直接進入，不經過網頁。長按主畫面空白處，加入小工具，搜尋 Fish Pocket，選「Mini Apps」。小尺寸放一個，加好後長按它，選「編輯小工具」挑這個 Mini App。"
-          }
-        }
-      }
-    },
-    "点开直接进入，不经过网页。长按主屏幕空白处，添加小组件，搜索 Fish Pocket，选「DeepSeek 官方网页」。" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Opens straight into the app, with no web page in between. Touch and hold an empty spot on the Home Screen, add a widget, search for Fish Pocket and choose DeepSeek Official Web UI."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Abre la app directamente, sin pasar por una página web. Mantén pulsado un espacio vacío de la pantalla de inicio, añade un widget, busca Fish Pocket y elige Web oficial de DeepSeek."
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Web ページを経由せず、直接開きます。ホーム画面の何もないところを長押ししてウィジェットを追加し、Fish Pocket を検索して「DeepSeek 公式 Web」を選びます。"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "웹 페이지를 거치지 않고 바로 열려요. 홈 화면의 빈 곳을 길게 눌러 위젯을 추가하고, Fish Pocket을 검색해 ‘DeepSeek 공식 웹’을 고르세요."
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "點開直接進入，不經過網頁。長按主畫面空白處，加入小工具，搜尋 Fish Pocket，選「DeepSeek 官方網頁」。"
-          }
-        }
-      }
-    },
     "点顶部的快捷指令名称，选「添加到主屏幕」，可以改名字和图标。" : {
       "localizations" : {
         "en" : {
@@ -151560,40 +151900,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "請 Agent修改"
-          }
-        }
-      }
-    },
-    "让 Agent 做一个" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ask Agent to Make One"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pedir uno al agente"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "エージェントに作ってもらう"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "에이전트에게 만들어 달라고 하기"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "請 Agent 做一個"
           }
         }
       }
@@ -156447,40 +156753,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "讀不到已儲存的 API 網址，請儲存後再試。"
-          }
-        }
-      }
-    },
-    "没有这个尺寸，做了的有：%@" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Not made in this size. Available: %@"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "No está en este tamaño. Disponible: %@"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このサイズはありません。使えるサイズ：%@"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이 크기는 없어요. 있는 크기: %@"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "沒有這個尺寸，做好的有：%@"
           }
         }
       }
@@ -165467,40 +165739,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "它的私訊記錄會永久刪除，記憶和排程任務也會移除，無法復原。它會退出所有群組，以前在群組裡說過的話還留在群組裡。"
-          }
-        }
-      }
-    },
-    "它自己的小组件" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Its own widget"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Su propio widget"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "このミニアプリのウィジェット"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "이 앱만의 위젯"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "它自己的小工具"
           }
         }
       }

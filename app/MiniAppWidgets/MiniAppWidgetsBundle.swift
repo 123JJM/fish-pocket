@@ -17,12 +17,18 @@ struct MiniAppWidget: Widget {
         }
         .configurationDisplayName("我的小组件")
         .description("你的 Mini App 自带的小组件。")
-        .supportedFamilies([.systemSmall, .systemMedium, .systemLarge])
+        .supportedFamilies(Self.families)
         // The margins are the picture's own (`MiniAppWidgetPictureView.margin`), the same everywhere.
         .contentMarginsDisabled()
         // Asks which one as soon as it is placed; before iOS 18 the empty widget says how to choose.
         if #available(iOS 18.0, *) { return widget.promptsForUserConfiguration() }
         return widget
+    }
+
+    private static var families: [WidgetFamily] {
+        var families: [WidgetFamily] = [.systemSmall, .systemMedium, .systemLarge]
+        if #available(iOS 27.0, *) { families.append(.systemExtraLargePortrait) }
+        return families
     }
 }
 
@@ -35,7 +41,7 @@ struct MiniAppWidgetEntry: TimelineEntry {
         case gone
         /// Written for a later Fish Pocket.
         case tooNew(MiniAppWidgetInfo)
-        /// Placed in a size it was not drawn for: the system offers every size to every widget.
+        /// Placed smaller than any size it was drawn for: the system offers every size to every widget.
         case size(MiniAppWidgetInfo)
         /// Its script is not here yet.
         case waiting(MiniAppWidgetInfo)
@@ -63,7 +69,7 @@ struct MiniAppWidgetProvider: AppIntentTimelineProvider {
         // In the gallery there is no choice yet: the first one that has this size stands for them.
         let index = MiniAppWidgetIndex.read()
         let size = Self.size(context.family)
-        let info = configuration.widget.flatMap { index.widget($0.id) } ?? (context.isPreview ? index.widgets.first { $0.sizes.contains(size) } : nil)
+        let info = configuration.widget.flatMap { index.widget($0.id) } ?? (context.isPreview ? index.widgets.first { $0.layout(for: size) != nil } : nil)
         guard let info else { return MiniAppWidgetEntry(date: .now, content: .choose(any: !index.widgets.isEmpty)) }
         return await entries(info, index, context, atMost: 1).entries.first ?? MiniAppWidgetEntry(date: .now, content: .waiting(info))
     }
@@ -85,12 +91,12 @@ struct MiniAppWidgetProvider: AppIntentTimelineProvider {
         }
         guard !info.tooNew else { return only(.tooNew(info)) }
         let size = Self.size(context.family)
-        guard info.sizes.contains(size) else { return only(.size(info)) }
+        guard let layout = info.layout(for: size) else { return only(.size(info)) }
         var state = MiniAppWidgetState.read(info)
         // Or it would hold up every widget here, each time.
         guard !state.halted else { return only(.halted(info)) }
         guard let code = MiniAppWidgetFiles.code.flatMap({ try? String(contentsOf: $0.appending(path: info.code + ".js"), encoding: .utf8) }) else { return only(.waiting(info)) }
-        let drawing = await MiniAppWidgetDrawing.make(info, code: code, boot: index.boot, storage: MiniAppWidgetSharedData(app: info.app, quiet: true), size: size,
+        let drawing = await MiniAppWidgetDrawing.make(info, code: code, boot: index.boot, storage: MiniAppWidgetSharedData(app: info.app, quiet: true), size: layout,
                                                       area: MiniAppWidgetPictureView.area(context.displaySize), atMost: atMost, state: &state,
                                                       pictures: MiniAppWidgetFiles.pictures(info.app), log: MiniAppWidgetLog.writer(info))
         state.save(info)
@@ -113,7 +119,7 @@ struct MiniAppWidgetProvider: AppIntentTimelineProvider {
         case .systemSmall: "small"
         case .systemMedium: "medium"
         case .systemLarge: "large"
-        default: "other"
+        default: "extraLarge"
         }
     }
 }

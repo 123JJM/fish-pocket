@@ -10,10 +10,18 @@ struct MiniAppWidgetInChat: View {
 
     private var widget: MiniAppWidgetInfo { widgets.first { $0.key == key } ?? widgets[0] }
 
+    /// What this phone's home screen offers it in.
+    private var sizes: [String] {
+        MiniAppWidgetInfo.allSizes.filter { size in
+            if size == "extraLarge" { guard #available(iOS 27.0, *) else { return false } }
+            return widget.layout(for: size) != nil
+        }
+    }
+
     /// The one picked, else the size that fills the chat's width without taking its height.
     private var shown: String {
-        if let size, widget.sizes.contains(size) { return size }
-        return widget.sizes.contains("medium") ? "medium" : widget.sizes.first ?? "small"
+        if let size, sizes.contains(size) { return size }
+        return sizes.contains("medium") ? "medium" : sizes.first ?? "small"
     }
 
     var body: some View {
@@ -24,8 +32,8 @@ struct MiniAppWidgetInChat: View {
             MiniAppWidgetAtWork(live: MiniAppWidgetLive.of(widget, size: shown))
                 .id("\(widget.id) \(shown)")
             HStack(spacing: 8) {
-                if widget.sizes.count > 1 {
-                    choices(widget.sizes.map { ($0, Self.name($0)) }, picked: shown) { size = $0 }
+                if sizes.count > 1 {
+                    choices(sizes.map { ($0, Self.name($0)) }, picked: shown) { size = $0 }
                 } else {
                     Spacer(minLength: 0)
                 }
@@ -79,7 +87,8 @@ struct MiniAppWidgetInChat: View {
         switch size {
         case "small": String(localized: "小号")
         case "medium": String(localized: "中号")
-        default: String(localized: "大号")
+        case "large": String(localized: "大号")
+        default: String(localized: "超大号")
         }
     }
 }
@@ -234,7 +243,7 @@ final class MiniAppWidgetLive {
             failed = true
             return nil
         }
-        let drawing = await MiniAppWidgetDrawing.make(widget, code: code, boot: index.boot, storage: MiniAppWidgetSharedData(app: widget.app, quiet: true), size: size,
+        let drawing = await MiniAppWidgetDrawing.make(widget, code: code, boot: index.boot, storage: MiniAppWidgetSharedData(app: widget.app, quiet: true), size: widget.layout(for: size) ?? size,
                                                       area: MiniAppWidgetPictureView.area(MiniAppWidgetPreview.size(size)), atMost: MiniAppWidgetLimits.momentsAtOnce,
                                                       state: &state, pictures: MiniAppWidgetFiles.pictures(widget.app), log: { _, _ in })
         guard !Task.isCancelled else { return nil }

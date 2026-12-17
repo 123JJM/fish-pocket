@@ -152,7 +152,7 @@ struct MiniAppWidgetSpec: Hashable {
     /// Minutes between looks for fresh data; nil: only when the app's data changes.
     let refresh: Int?
 
-    static let sizes = ["small", "medium", "large"]
+    static let sizes = MiniAppWidgetInfo.allSizes
 }
 
 /// The apps in `~/apps`, newest first by when each was made. Opening or changing one doesn't move

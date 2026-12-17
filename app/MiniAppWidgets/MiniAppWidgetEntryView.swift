@@ -22,7 +22,7 @@ struct MiniAppWidgetEntryView: View {
         case .tooNew(let widget):
             MiniAppWidgetNote(widget: widget, text: "更新 Fish Pocket 后才能显示")
         case .size(let widget):
-            MiniAppWidgetNote(widget: widget, text: "没有这个尺寸，做了的有：\(widget.sizes.map(Self.name).formatted(.list(type: .and)))")
+            MiniAppWidgetNote(widget: widget, text: "地方太小了，长按换成\(widget.sizes.first.map(Self.name) ?? "")")
         case .waiting(let widget):
             MiniAppWidgetNote(widget: widget, text: "正在取数据")
         case .empty(let widget):
@@ -39,7 +39,8 @@ struct MiniAppWidgetEntryView: View {
         switch size {
         case "small": String(localized: "小号")
         case "medium": String(localized: "中号")
-        default: String(localized: "大号")
+        case "large": String(localized: "大号")
+        default: String(localized: "超大号")
         }
     }
 }

@@ -59,23 +59,50 @@ struct AddToHomeScreenSheet: View {
         }
     }
 
+    /// The two ways to have just an icon, folded away under what most people came for.
+    private enum Way: Hashable { case widget, shortcut }
+
     let target: Target
+    @State private var open: Way?
     @Environment(\.dismiss) private var dismiss
     @Environment(\.openURL) private var openURL
+
+    init(target: Target) {
+        self.target = target
+        // With nothing of its own to place, the icon is what there is.
+        if case .miniApp(let app) = target, !app.widgets.isEmpty, !app.imported { return }
+        _open = State(initialValue: .widget)
+    }
 
     var body: some View {
         NavigationStack {
             List {
                 if case .miniApp(let app) = target, !app.imported { ownWidgets(app) }
-                way(widgetTitle, systemImage: "rectangle.3.group", text: widgetText)
-                way(
-                    "快捷指令",
-                    systemImage: "square.2.layers.3d",
-                    text: shortcutText,
-                    button: "新建快捷指令"
-                ) {
-                    // Straight into a new shortcut's editor.
-                    if let url = URL(string: "shortcuts://create-shortcut") { openURL(url) }
+                Section("只放一个打开它的图标") {
+                    way(.widget, "用小组件") {
+                        step(1, "长按主屏幕空白处")
+                        step(2, "点左上角，添加小组件")
+                        switch target {
+                        case .miniApp(let app):
+                            step(3, "搜「Fish Pocket」，加小号的「Mini Apps」")
+                            step(4, "长按它，编辑小组件，选「\(app.name)」")
+                        case .web:
+                            step(3, "搜「Fish Pocket」，加「DeepSeek 官方网页」")
+                        }
+                    }
+                    way(.shortcut, "用快捷指令") {
+                        HStack(spacing: 12) {
+                            number(1)
+                            // Straight into a new shortcut's editor.
+                            Button("新建快捷指令") { if let url = URL(string: "shortcuts://create-shortcut") { openURL(url) } }
+                                .buttonStyle(.bordered)
+                        }
+                        switch target {
+                        case .miniApp(let app): step(2, "添加「打开 Mini App」，选「\(app.name)」")
+                        case .web: step(2, "添加「打开 DeepSeek 官方网页」")
+                        }
+                        step(3, "点顶部的名称，选「添加到主屏幕」")
+                    }
                 }
             }
             .navigationTitle("添加到主屏幕")
@@ -90,63 +117,59 @@ struct AddToHomeScreenSheet: View {
     private func ownWidgets(_ app: MiniApp) -> some View {
         if !app.widgets.isEmpty {
             Section {
-                VStack(alignment: .leading, spacing: 10) {
-                    Label("它自己的小组件", systemImage: "square.text.square").font(.headline)
-                    MiniAppWidgetShowcase(app: app)
-                    Text("直接在主屏幕上看内容、点按钮，和 Mini App 用同一份数据。长按主屏幕空白处，添加小组件，搜索 Fish Pocket，选「我的小组件」，再选上面的一个。")
-                        .font(.subheadline).foregroundStyle(.secondary)
+                MiniAppWidgetShowcase(app: app)
+                steps {
+                    step(1, "长按主屏幕空白处")
+                    step(2, "点左上角，添加小组件")
+                    step(3, "搜「Fish Pocket」，加「我的小组件」")
+                    // From iOS 18 on the system asks which one as soon as it is placed.
+                    if #available(iOS 18.0, *) {
+                        if app.widgets.count == 1 { step(4, "选「\(app.widgets[0].name)」") } else { step(4, "选要放的那个") }
+                    } else {
+                        step(4, "长按它，编辑小组件，选「\(app.widgets[0].name)」")
+                    }
                 }
-                .padding(.vertical, 4)
             }
+            .listRowSeparator(.hidden)
         } else if !MiniAppExamples.ids.contains(app.id) {
             Section {
-                VStack(alignment: .leading, spacing: 8) {
-                    Label("它自己的小组件", systemImage: "square.text.square").font(.headline)
-                    Text("让 Agent 给它做一个：直接在主屏幕上看内容、点按钮，和 Mini App 用同一份数据。").font(.subheadline).foregroundStyle(.secondary)
-                    Button("让 Agent 做一个") {
-                        dismiss()
-                        MiniAppPresenter.askAgent(MiniAppPresenter.widgetDraft(app))
-                    }
-                    .buttonStyle(.bordered)
-                    .padding(.top, 2)
-                }
-                .padding(.vertical, 4)
-            }
-        }
-    }
-
-    private var widgetTitle: LocalizedStringKey {
-        if case .miniApp = target { return "打开它的小组件" }
-        return "小组件"
-    }
-
-    private var shortcutText: String {
-        switch target {
-        case .miniApp: String(localized: "点开直接进入，不经过网页。新建一个快捷指令，添加 Fish Pocket 的「打开 Mini App」动作并选上这个 Mini App，再点顶部的名称，选「添加到主屏幕」。")
-        case .web: String(localized: "点开直接进入，不经过网页。新建一个快捷指令，添加 Fish Pocket 的「打开 DeepSeek 官方网页」动作，再点顶部的名称，选「添加到主屏幕」。")
-        }
-    }
-
-    private var widgetText: String {
-        switch target {
-        case .miniApp: String(localized: "点开直接进入，不经过网页。长按主屏幕空白处，添加小组件，搜索 Fish Pocket，选「Mini Apps」。小号的放一个，加好后长按它，选「编辑小组件」挑这个 Mini App。")
-        case .web: String(localized: "点开直接进入，不经过网页。长按主屏幕空白处，添加小组件，搜索 Fish Pocket，选「DeepSeek 官方网页」。")
-        }
-    }
-
-    private func way(_ title: LocalizedStringKey, systemImage: String, text: String, button: LocalizedStringKey? = nil, action: @escaping () -> Void = {}) -> some View {
-        Section {
-            VStack(alignment: .leading, spacing: 8) {
-                Label(title, systemImage: systemImage).font(.headline)
-                Text(text).font(.subheadline).foregroundStyle(.secondary)
-                if let button {
-                    Button(button, action: action)
-                        .buttonStyle(.bordered)
-                        .padding(.top, 2)
+                Button {
+                    dismiss()
+                    MiniAppPresenter.askAgent(MiniAppPresenter.widgetDraft(app))
+                } label: {
+                    Label("让 Agent 给它做个小组件", systemImage: "square.text.square").foregroundStyle(Palette.ink)
                 }
             }
-            .padding(.vertical, 4)
         }
+    }
+
+    private func way(_ way: Way, _ title: LocalizedStringKey, @ViewBuilder content: () -> some View) -> some View {
+        let content = content()
+        return DisclosureGroup(isExpanded: Binding(get: { open == way }, set: { open = $0 ? way : nil })) {
+            steps { content }.listRowSeparator(.hidden)
+        } label: {
+            Text(title)
+        }
+    }
+
+    private func steps(@ViewBuilder _ content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 12, content: content).padding(.vertical, 4)
+    }
+
+    private func step(_ index: Int, _ text: LocalizedStringKey) -> some View {
+        HStack(spacing: 12) {
+            number(index)
+            Text(text).font(.subheadline)
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    private func number(_ index: Int) -> some View {
+        Text(verbatim: "\(index)")
+            .font(.footnote.weight(.semibold)).monospacedDigit()
+            .foregroundStyle(Palette.secondary)
+            .frame(width: 24, height: 24)
+            .background(Palette.field, in: Circle())
     }
 }
 

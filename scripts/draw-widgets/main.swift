@@ -20,9 +20,9 @@ final class Memory: MiniAppWidgetStorage, @unchecked Sendable {
 
 /// A widget on phones 375, 393 and 440 points wide.
 let phones: [(name: String, sizes: [String: CGSize])] = [
-    ("", ["small": CGSize(width: 158, height: 158), "medium": CGSize(width: 338, height: 158), "large": CGSize(width: 338, height: 354)]),
-    ("-smallest", ["small": CGSize(width: 141, height: 141), "medium": CGSize(width: 305, height: 141), "large": CGSize(width: 305, height: 305)]),
-    ("-largest", ["small": CGSize(width: 188, height: 188), "medium": CGSize(width: 412, height: 188), "large": CGSize(width: 412, height: 412)]),
+    ("", ["small": CGSize(width: 158, height: 158), "medium": CGSize(width: 338, height: 158), "large": CGSize(width: 338, height: 354), "extraLarge": CGSize(width: 338, height: 550)]),
+    ("-smallest", ["small": CGSize(width: 141, height: 141), "medium": CGSize(width: 305, height: 141), "large": CGSize(width: 305, height: 305), "extraLarge": CGSize(width: 305, height: 500)]),
+    ("-largest", ["small": CGSize(width: 188, height: 188), "medium": CGSize(width: 412, height: 188), "large": CGSize(width: 412, height: 412), "extraLarge": CGSize(width: 412, height: 636)]),
 ]
 
 struct Card: View {

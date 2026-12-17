@@ -18,7 +18,7 @@ Read this file whole before writing one. What a widget may be written with is fi
 
 - The key (`today`): lower-case letters, digits, hyphens. **Never change it, nor the app's id, once the user has it**: a widget on the home screen is found by them, and one whose key is gone only says so.
 - `api`: `1`. `name`: what the user picks it by, short, in their language (or `{"zh-Hans": …, "en": …}`). `file`: `.jsx`, `.tsx`, `.js` or `.ts` in the app's folder.
-- `sizes`: the ones you draw, of `small`, `medium`, `large`. Only list a size you have laid out: iOS offers all of them, and the app shows a note in one you did not list.
+- `sizes`: the ones you have a layout for, of `small`, `medium`, `large` and `extraLarge`. Make the first three unless the user wants just one. iOS offers every size: one you did not list is drawn with the next smaller layout you have, given its real width and height, so a list that counts its rows from `size.height` fills it. `extraLarge` is mostly fine left out.
 - `refresh`: minutes between looks for fresh data, 15 or more. Only for data from the network. Leave it out otherwise: the widget already follows the app's own data, its buttons, and the date.
 
 An app may have several widgets. An app imported from a file runs none until it is made the user's own.
@@ -138,11 +138,14 @@ The order is fixed, whatever order you write: padding, size, background, corners
 | `small` | 126 × 126 | 109 × 109 | 156 × 156 |
 | `medium` | 306 × 126 | 273 × 109 | 380 × 156 |
 | `large` | 306 × 322 | 273 × 273 | 380 × 380 |
+| `extraLarge` | 306 × 518 | 273 × 468 | 380 × 604 |
 
-- Small: one number or one thing, and at most one button. Medium: two parts side by side, or three rows. Large: a list or a grid.
+- Small: one number or one thing, and at most one button. Medium: two parts side by side, or three rows. Large: a list or a grid. Extra large (iPhone, iOS 27 on): a longer list, or two parts one above the other.
 - Work out how many rows fit from `size.height`, never a fixed count: `data.items.slice(0, Math.floor((size.height - 16) / 32))`.
 - It is glanced at from arm's length. One thing large, the rest small and quiet. The label under it says only Fish Pocket, so a small title helps where it is not plain what it shows.
-- Draw the empty state (nothing saved yet, everything done) as well.
+- Draw "everything done" and "none left" as well.
+
+**Nothing is saved the first time it is seen, and it must look like itself already.** The user meets it in the chat and on the home screen before ever opening the page. Keep the data the page starts with in the file both share (`read(null)` returns it), and let `load` and the actions begin from it too: the rows are there and can be tapped at once. When only the user can know the data (a weight, a name), draw the same layout with a dash, zeros and empty tracks, and link it to where it is entered. Never a line telling them to open the app first.
 
 ## Taps
 
@@ -176,4 +179,4 @@ The app's card under your reply shows the widget at work, and its button 添加�
 
 ## Changing one that is on the home screen
 
-It follows your new code when your turn ends. Keep its key, and keep reading data saved in the old shape. Change `name`, the look and the sizes freely; a size you take out shows a note where the user has it.
+It follows your new code when your turn ends. Keep its key, and keep reading data saved in the old shape. Change `name`, the look and the sizes freely.

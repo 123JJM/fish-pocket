@@ -40,7 +40,7 @@
         "es": "Próxima fecha"
       },
       "file": "widgets/next.jsx",
-      "sizes": ["small", "medium"]
+      "sizes": ["small", "medium", "large"]
     }
   }
 }

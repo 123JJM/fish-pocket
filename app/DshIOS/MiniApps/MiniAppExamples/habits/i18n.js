@@ -7,7 +7,6 @@ const language = (() => {
 
 const strings = {
   'zh-Hans': {
-    openFirst: '打开「习惯打卡」，这里就会显示今天的习惯',
     today: '今天', yesterday: '昨天',
     left: (n) => `还差 ${n} 个`, allDone: '全部完成', nothingDue: '今天休息', nothingDuePast: '这天没有安排',
     cheerStart: '从最简单的那个开始', cheerGoing: '开了个好头', cheerHalf: '已经过半，继续', cheerAlmost: '只剩最后一个了', cheerDone: '今天的你很棒', cheerDonePast: '这天的都补上了',
@@ -31,7 +30,6 @@ const strings = {
     preset: { water: '喝水', read: '读书', move: '运动', sleep: '早睡', breathe: '冥想', veggies: '吃蔬菜', walk: '散步', floss: '用牙线' },
   },
   'zh-Hant': {
-    openFirst: '打開「習慣打卡」，這裡就會顯示今天的習慣',
     today: '今天', yesterday: '昨天',
     left: (n) => `還差 ${n} 個`, allDone: '全部完成', nothingDue: '今天休息', nothingDuePast: '這天沒有安排',
     cheerStart: '從最簡單的那個開始', cheerGoing: '開了個好頭', cheerHalf: '已經過半，繼續', cheerAlmost: '只剩最後一個了', cheerDone: '今天的你很棒', cheerDonePast: '這天的都補上了',
@@ -55,7 +53,6 @@ const strings = {
     preset: { water: '喝水', read: '讀書', move: '運動', sleep: '早睡', breathe: '冥想', veggies: '吃蔬菜', walk: '散步', floss: '用牙線' },
   },
   en: {
-    openFirst: 'Open Habits once, and today’s habits show here',
     today: 'Today', yesterday: 'Yesterday',
     left: (n) => `${n} to go`, allDone: 'All done', nothingDue: 'A day off', nothingDuePast: 'Nothing planned',
     cheerStart: 'Start with the easiest one', cheerGoing: 'Off to a good start', cheerHalf: 'Past halfway, keep going', cheerAlmost: 'Just one more', cheerDone: 'You showed up today', cheerDonePast: 'That day is all caught up',
@@ -79,7 +76,6 @@ const strings = {
     preset: { water: 'Drink water', read: 'Read', move: 'Exercise', sleep: 'Sleep early', breathe: 'Meditate', veggies: 'Eat veggies', walk: 'Go for a walk', floss: 'Floss' },
   },
   ja: {
-    openFirst: '「習慣チェック」を一度開くと、今日の習慣がここに表示されます',
     today: '今日', yesterday: '昨日',
     left: (n) => `あと ${n} つ`, allDone: 'ぜんぶ完了', nothingDue: '今日はお休み', nothingDuePast: 'この日は予定なし',
     cheerStart: 'いちばん簡単なものから', cheerGoing: 'いいスタートです', cheerHalf: '半分を過ぎました', cheerAlmost: 'あとひとつ', cheerDone: '今日もよくできました', cheerDonePast: 'この日の分はそろいました',
@@ -103,7 +99,6 @@ const strings = {
     preset: { water: '水を飲む', read: '読書', move: '運動', sleep: '早く寝る', breathe: '瞑想', veggies: '野菜を食べる', walk: '散歩', floss: 'フロス' },
   },
   ko: {
-    openFirst: '‘습관 체크’를 한 번 열면 오늘의 습관이 여기에 나타나요',
     today: '오늘', yesterday: '어제',
     left: (n) => `${n}개 남음`, allDone: '모두 완료', nothingDue: '오늘은 쉬는 날', nothingDuePast: '이날은 일정 없음',
     cheerStart: '가장 쉬운 것부터 시작해요', cheerGoing: '좋은 출발이에요', cheerHalf: '절반을 넘었어요', cheerAlmost: '이제 하나 남았어요', cheerDone: '오늘도 해냈어요', cheerDonePast: '이날 것은 모두 채웠어요',
@@ -127,7 +122,6 @@ const strings = {
     preset: { water: '물 마시기', read: '책 읽기', move: '운동', sleep: '일찍 자기', breathe: '명상', veggies: '채소 먹기', walk: '산책', floss: '치실 쓰기' },
   },
   es: {
-    openFirst: 'Abre Hábitos una vez y aquí verás los de hoy',
     today: 'Hoy', yesterday: 'Ayer',
     left: (n) => (n === 1 ? 'Falta 1' : `Faltan ${n}`), allDone: 'Todo hecho', nothingDue: 'Día libre', nothingDuePast: 'Nada previsto',
     cheerStart: 'Empieza por el más fácil', cheerGoing: 'Buen comienzo', cheerHalf: 'Más de la mitad, sigue así', cheerAlmost: 'Solo queda uno', cheerDone: 'Hoy lo has conseguido', cheerDonePast: 'Ese día está al día',
