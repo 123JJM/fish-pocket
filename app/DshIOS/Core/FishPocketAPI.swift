@@ -73,7 +73,8 @@ struct FishPocketHTTP: Sendable {
         body: JSON? = nil,
         bearer: String? = nil,
         headers: [String: String] = [:],
-        timeout: TimeInterval = 30
+        timeout: TimeInterval = 30,
+        renewsOn401: Bool = false
     ) async throws -> JSON {
         var url = base.appending(path: path)
         if !query.isEmpty { url.append(queryItems: query) }
@@ -95,13 +96,15 @@ struct FishPocketHTTP: Sendable {
         do {
             (data, response) = try await URLSession.shared.data(for: request)
         } catch {
-            Self.countFailure(path, "offline")
+            // A request given up on (its page left the screen) is no failure of the service.
+            if let kind = Self.networkFailure(error) { Self.countFailure(path, kind) }
             throw FishPocketError.transport(error)
         }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         let reply = (try? JSONDecoder().decode(JSON.self, from: data)) ?? .null
         guard (200..<300).contains(status) else {
-            Self.countFailure(path, String(status))
+            // An expired session the caller renews and tries again is counted only if that fails.
+            if !(renewsOn401 && status == 401) { Self.countFailure(path, String(status)) }
             let error = reply["error"]
             let code = error["code"].string ?? "HTTP_\(status)"
             throw FishPocketError(
@@ -117,9 +120,30 @@ struct FishPocketHTTP: Sendable {
         return reply
     }
 
+    /// What kind of network failure `error` is, for usage statistics (`offline`, `timeout`, `lost`,
+    /// `dns`, `refused`, `tls`, else `net<code>`); nil for a request that was cancelled.
+    static func networkFailure(_ error: Error) -> String? {
+        if error is CancellationError || Task.isCancelled { return nil }
+        guard let code = (error as? URLError)?.code else { return "other" }
+        switch code {
+        case .cancelled: return nil
+        case .notConnectedToInternet, .dataNotAllowed, .internationalRoamingOff, .callIsActive: return "offline"
+        case .timedOut: return "timeout"
+        case .networkConnectionLost: return "lost"
+        case .cannotFindHost, .dnsLookupFailed: return "dns"
+        case .cannotConnectToHost: return "refused"
+        case .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate,
+             .serverCertificateNotYetValid, .serverCertificateHasUnknownRoot, .clientCertificateRejected,
+             .clientCertificateRequired:
+            return "tls"
+        default: return "net\(abs(code.rawValue))"
+        }
+    }
+
     /// A request the service did not answer, or answered with an error: counted in usage statistics
-    /// by the part of the service (`v1/me/phone` → `me`) and the status (`fp.fail.me.401`).
-    private static func countFailure(_ path: String, _ status: String) {
+    /// by the part of the service (`v1/me/phone` → `me`) and the status or kind of network failure
+    /// (`fp.fail.me.401`, `fp.fail.app.timeout`).
+    static func countFailure(_ path: String, _ status: String) {
         let parts = path.split(separator: "/").map(String.init)
         let area = (parts.first == "v1" ? parts.dropFirst().first : parts.first) ?? "root"
         let name = area.lowercased().filter { $0.isLetter || $0.isNumber || $0 == "-" || $0 == "_" }
