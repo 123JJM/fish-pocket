@@ -307,8 +307,13 @@ struct DeepSeekKeyRow: View {
                 // Saving nothing would wipe the key; 清除 is the way to remove it.
                 guard !key.isEmpty else { return }
                 Task {
-                    await app.perform { try await app.client.call("credentials/set", ["ref": "DEEPSEEK_API_KEY", "value": .string(key)]) }
+                    let saved = await app.perform { try await app.client.call("credentials/set", ["ref": "DEEPSEEK_API_KEY", "value": .string(key)]) }
                     await load()
+                    // Whether DeepSeek answers with it, said now rather than on the first message.
+                    guard saved else { return }
+                    if case .empty(let choice?) = await KeyBalanceNotice.check(key, baseURL: await app.officialBaseURL(), from: .settings, app: app) {
+                        KeyBalanceNotice.follow(choice, app: app)
+                    }
                 }
             }
             .alertActionDisabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
