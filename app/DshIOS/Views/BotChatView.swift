@@ -573,6 +573,8 @@ struct BotChatMenu: View {
     @State private var choosingModel = false
     /// The earlier parts of a chat whose current part was started clean, in a sheet.
     @State private var earlierOf: String?
+    /// A group's own search (ds-bot's `group-search`), in a sheet.
+    @State private var searchingRoom = false
     let target: BotComposer
     let model: SessionModel
     /// The conversation's tools, for a chat that has them.
@@ -640,6 +642,7 @@ struct BotChatMenu: View {
             case .room(let id):
                 if let room = team.room(id) {
                     let title = team.name(of: room)
+                    Button { searchingRoom = true } label: { Label("搜索群消息", systemImage: "magnifyingglass") }
                     if room.followsCleanPart {
                         Button { earlierOf = room.sessionId } label: { Label("更早的消息", systemImage: "clock.arrow.circlepath") }
                     }
@@ -660,6 +663,9 @@ struct BotChatMenu: View {
         }
         .sheet(item: Binding(get: { earlierOf.map(EarlierSheet.init) }, set: { earlierOf = $0?.id })) { sheet in
             BotEarlierPartsSheet(sessionId: sheet.id)
+        }
+        .sheet(isPresented: $searchingRoom) {
+            if case .room(let id) = target { RoomSearchSheet(roomId: id) }
         }
     }
 }
