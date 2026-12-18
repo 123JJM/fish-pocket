@@ -394,6 +394,7 @@ struct ConversationShareCard: View {
     static func draw(title: String, rounds: [ShareRound], locale: Locale) -> UIImage? {
         let card = ConversationShareCard(title: title, rounds: rounds)
             .frame(width: width)
+            .environment(\.fishSkin, SkinSelection())
             .environment(\.colorScheme, .light)
             .environment(\.dynamicTypeSize, .large)
             .environment(\.locale, locale)

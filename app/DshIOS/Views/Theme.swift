@@ -1,14 +1,17 @@
 import LinkPresentation
 import SwiftUI
 
-/// Design tokens (docs/design/README.md §3). Each is a Color Set in
-/// Assets.xcassets with a light and a dark value; views use only these names.
+/// Semantic colors. Original Ink uses the asset catalog. Skin overrides resolve
+/// against the local environment so previews do not change other windows.
 ///
 /// The colours are the asset catalogue's, read through UIKit: in an `ImageRenderer` on iOS 18,
 /// SwiftUI's own `Color("Ink")` finds nothing ("No color named 'Ink' found in asset catalog")
 /// and draws clear, so a shared picture of a conversation came out without its text.
 enum Palette {
-    static let background = named("Background")
+    static let background = ResolvedSkin.dynamic("Background", fallback: "Background")
+    static let action = ResolvedSkin.dynamic("Action", fallback: "Ink")
+    static let onAction = ResolvedSkin.dynamic("OnAction", fallback: "OnInk")
+    static let userBubble = ResolvedSkin.dynamic("UserBubble", fallback: "Bubble")
     static let ink = named("Ink")
     /// Links in replies: the system's link blue, in both appearances.
     static let link = Color(uiColor: .link)
@@ -31,18 +34,18 @@ enum Palette {
     static let swipeDestructive = Color(uiColor: .systemRed)
     static let faint = named("TextFaint")
     /// Composer and command blocks.
-    static let field = named("Field")
+    static let field = ResolvedSkin.dynamic("Field", fallback: "Field")
     /// Grouped lists and the terminal.
-    static let grouped = named("Grouped")
-    /// User bubbles, the search field, the selected row.
-    static let bubble = named("Bubble")
+    static let grouped = ResolvedSkin.dynamic("Grouped", fallback: "Grouped")
+    /// Search fields, labels and selected rows. User messages have a separate role.
+    static let bubble = ResolvedSkin.dynamic("Bubble", fallback: "Bubble")
     /// Secondary buttons (reject, restart).
-    static let control = named("Control")
-    static let stroke = named("Stroke")
+    static let control = ResolvedSkin.dynamic("Control", fallback: "Control")
+    static let stroke = ResolvedSkin.dynamic("Stroke", fallback: "Stroke")
     static let running = named("StatusRunning")
     static let waiting = named("StatusWaiting")
     /// The one color of the drawn icons on 探索: the piece of each that says what it does.
-    static let spot = named("Spot")
+    static let spot = ResolvedSkin.dynamic("Spot", fallback: "Spot")
     static let addedBackground = named("DiffAddBackground")
     static let added = named("DiffAddText")
     static let removedBackground = named("DiffDeleteBackground")
@@ -113,12 +116,12 @@ struct CapsuleButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label
             .font(height >= 44 ? .callout.weight(.semibold) : .subheadline.weight(.semibold))
-            .foregroundStyle(kind == .primary ? Palette.onInk : kind == .destructive ? Color.white : Palette.ink)
+            .foregroundStyle(kind == .primary ? Palette.onAction : kind == .destructive ? Color.white : Palette.ink)
             .padding(.horizontal, 16)
             .frame(maxWidth: fill ? .infinity : nil, minHeight: height)
             .background {
                 switch kind {
-                case .primary: Capsule().fill(Palette.ink)
+                case .primary: Capsule().fill(Palette.action)
                 case .secondary: Capsule().fill(Palette.control)
                 case .outline: Capsule().strokeBorder(Palette.stroke)
                 case .destructive: Capsule().fill(Palette.swipeDestructive)
@@ -162,7 +165,7 @@ extension ToggleStyle where Self == AppSwitchStyle {
 
 extension View {
     /// The app's ink for what can be tapped, keeping the switches green (`AppSwitchStyle`).
-    func inkTint() -> some View { tint(Palette.ink).toggleStyle(.appSwitch) }
+    func inkTint() -> some View { tint(Palette.action).toggleStyle(.appSwitch) }
 }
 
 /// The switch alone, for rows that lay out their own label (plugins).

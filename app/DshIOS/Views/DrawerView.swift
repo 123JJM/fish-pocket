@@ -369,11 +369,11 @@ struct DrawerView: View {
             Text("新会话").lineLimit(1).fixedSize()
         }
         .font(.callout.weight(.semibold))
-        .foregroundStyle(Palette.onInk)
-        .tint(Palette.onInk)
+        .foregroundStyle(Palette.onAction)
+        .tint(Palette.onAction)
         .padding(.horizontal, 18)
         .frame(minHeight: 46)
-        .background(Palette.ink, in: Capsule())
+        .background(Palette.action, in: Capsule())
         .contentShape(Capsule())
         .shadow(color: .black.opacity(0.14), radius: 8, y: 3)
     }

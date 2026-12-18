@@ -107,6 +107,7 @@ libgit2 的完整许可证见其仓库的 [COPYING](https://github.com/libgit2/l
 
 这个协议覆盖下面的文件：
 
+- `app/DshIOS/Assets.xcassets/SkinSheet{0,1,2}.imageset/` 中的十二款皮肤插画（基于下列图标用 AI 重绘角色、服装、场景和造型）
 - `docs/design/brand/mascot-icon.png`
 - `app/DshIOS/Assets.xcassets/AppIcon.appiconset/`、`AppIcon-Pink.appiconset/`、`AppIcon-Mint.appiconset/`、`AppIcon-Violet.appiconset/`、`AppIcon-Sticker.appiconset/`、`LaunchMark.imageset/` 和 `ShareMascot.imageset/` 里的 PNG，以及 `AppIconPreview/` 里的 `Default`、`Pink`、`Mint`、`Violet`、`Sticker` 五张
 - `docs/design/brand/generated/sticker.png`

@@ -54,7 +54,7 @@ struct ConversationLoading: View {
         .modifier(Sweep(enabled: !reduceMotion))
     }
 
-    private var fill: Color { (tint?.fill ?? Palette.bubble).opacity(tint == nil ? 1 : 0.28) }
+    private var fill: Color { (tint?.fill ?? Palette.userBubble).opacity(tint == nil ? 1 : 0.28) }
 
     private func bubble(width: CGFloat) -> some View {
         GeometryReader { geometry in

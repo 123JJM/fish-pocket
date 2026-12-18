@@ -515,9 +515,9 @@ struct ComposerView: View {
         Button(action: startCall) {
             Image(systemName: "waveform")
                 .font(.system(size: 17, weight: .semibold))
-                .foregroundStyle(Palette.onInk)
+                .foregroundStyle(Palette.onAction)
                 .frame(width: 38, height: 38)
-                .background(Palette.ink, in: Circle())
+                .background(Palette.action, in: Circle())
                 .hitTarget()
         }
         .accessibilityLabel("语音通话")
@@ -658,8 +658,8 @@ struct ComposerView: View {
 
     private func stopButton(prominent: Bool) -> some View {
         Button { Haptics.firm(); Task { await model.cancel() } } label: {
-            Image(systemName: "stop.fill").font(.system(size: 13)).foregroundStyle(prominent ? Palette.onInk : Palette.ink)
-                .frame(width: 38, height: 38).background(prominent ? Palette.ink : Palette.control, in: Circle())
+            Image(systemName: "stop.fill").font(.system(size: 13)).foregroundStyle(prominent ? Palette.onAction : Palette.ink)
+                .frame(width: 38, height: 38).background(prominent ? Palette.action : Palette.control, in: Circle())
                 .hitTarget()
         }
         .keyboardShortcut(".", modifiers: .command)
@@ -671,12 +671,12 @@ struct ComposerView: View {
         let ready = !empty && !working && !composer.uploadsPending
         return Button { send(.preferred) } label: {
             Group {
-                if working { ProgressView().controlSize(.small).tint(Palette.onInk) }
+                if working { ProgressView().controlSize(.small).tint(Palette.onAction) }
                 else { Image(systemName: sendIcon).font(.system(size: 17, weight: .semibold)) }
             }
-            .foregroundStyle(ready || working ? Palette.onInk : Palette.faint)
+            .foregroundStyle(ready || working ? Palette.onAction : Palette.faint)
             .frame(width: 38, height: 38)
-            .background(ready || working ? Palette.ink : Palette.control, in: Circle())
+            .background(ready || working ? Palette.action : Palette.control, in: Circle())
             .hitTarget()
         }
         // Pending uploads still answer a tap, with the reason (C-87).

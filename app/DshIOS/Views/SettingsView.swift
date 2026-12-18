@@ -40,6 +40,7 @@ private struct SettingsList: View {
     @State private var telemetryOn = Telemetry.enabled
 
     private var mirror: SettingsMirror { app.settings }
+    @Environment(\.fishSkin) private var skin
 
     private var engineRunning: Bool {
         if case .running = engine.phase { return true }
@@ -73,17 +74,13 @@ private struct SettingsList: View {
             .onChange(of: widgetTitles) { WidgetSnapshotWriter.shared.refresh() }
 
             Section {
-                if let theme = mirror.namespace("ui-theme") {
-                    Picker(selection: Binding(get: { theme["value"]["preference"].string ?? "system" }, set: { value in
-                        Task { await write("ui-theme", ["preference"], .string(value)) }
-                    })) {
-                        Text("跟随系统").tag("system")
-                        Text("浅色").tag("light")
-                        Text("深色").tag("dark")
-                    } label: {
-                        Label("外观", systemImage: "circle.lefthalf.filled")
-                    }
-                    .pickerValueTint()
+                NavigationLink {
+                    SkinPage(preference: themePreference)
+                } label: {
+                    row("外观与皮肤", "paintpalette", BuiltinSkin.find(SkinStore.shared.current.id).name)
+                }
+                if SkinStore.shared.previous != nil {
+                    Button("撤销皮肤更改") { SkinStore.shared.undo() }
                 }
                 if AppIconChoice.available {
                     NavigationLink { AppIconPage() } label: { AppIconRow() }
@@ -145,6 +142,8 @@ private struct SettingsList: View {
 
 
         }
+        .scrollContentBackground(skin.id == BuiltinSkin.original.id ? .automatic : .hidden)
+        .background(skin.id == BuiltinSkin.original.id ? Color.clear : Palette.grouped)
         .navigationTitle("设置")
         .navigationBarTitleDisplayMode(.inline)
         .alert("重启 App 后生效", isPresented: $languageChanged) {
@@ -154,6 +153,12 @@ private struct SettingsList: View {
         }
         .followSettings()
         .task { await load() }
+    }
+
+    private var themePreference: Binding<String>? {
+        guard mirror.serves("ui-theme") else { return nil }
+        return Binding(get: { mirror.namespace("ui-theme")?["value"]["preference"].string ?? "system" },
+                       set: { value in Task { await write("ui-theme", ["preference"], .string(value)) } })
     }
 
     private var aboutValue: String {

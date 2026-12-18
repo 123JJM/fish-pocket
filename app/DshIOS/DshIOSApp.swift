@@ -35,7 +35,7 @@ struct DshIOSApp: App {
         WindowGroup(id: Self.window, for: SessionWindow.self) { $window in
             RootView(session: window?.session)
                 .environmentObject(engine)
-                .toggleStyle(.appSwitch)
+                .modifier(SkinWindow())
                 // The mainland edition starts nothing that goes online before the user agrees to
                 // its agreements (`PrivacyConsent`); `RootView` starts the engine then.
                 .onAppear { if !PrivacyConsent.shared.needed { engine.start() } }

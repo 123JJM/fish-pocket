@@ -5,6 +5,7 @@ import SwiftUI
 /// new-conversation state (model picker on top, headline, workspace chip,
 /// suggestions, the large composer).
 struct ConversationView: View {
+    @Environment(\.fishSkin) private var skin
     let sessionId: String
     @Binding var selection: String?
     /// Opens the drawer; nil where the sidebar is always shown (iPad).
@@ -757,7 +758,13 @@ struct ConversationView: View {
         let showsHeadline = !keyboardUp && min(heroHeight, heroFold ?? .infinity) >= 220
         let chat = inChat(model)
         return VStack(spacing: 14) {
-            if showsHeadline {
+            if showsHeadline, !skin.colorsOnly, let art = BuiltinSkin.find(skin.id).artwork {
+                let available = min(heroHeight, heroFold ?? .infinity)
+                SkinPortrait(number: art)
+                    .frame(width: min(162, available * 0.35), height: min(162, available * 0.35))
+                    .clipShape(Circle())
+                    .accessibilityLabel("探索未至之境")
+            } else if showsHeadline {
                 // The web's headline (`conversation.hero.headline`), so both shells greet the same way.
                 Text("探索未至之境").font(.system(size: 34, weight: .bold)).foregroundStyle(Palette.ink)
                     .lineLimit(1).minimumScaleFactor(0.8)
@@ -1279,7 +1286,7 @@ private struct UserBubbleStyle: ViewModifier {
         content
             // `.primary` is the inherited style: a plain bubble stays as it was.
             .foregroundStyle(tint.map { AnyShapeStyle($0.text) } ?? AnyShapeStyle(.primary))
-            .background(tint?.fill ?? Palette.bubble, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
+            .background(tint?.fill ?? Palette.userBubble, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 }
 
@@ -2396,7 +2403,8 @@ private struct RunningIndicator: View {
 
     var body: some View {
         TimelineView(.periodic(from: .now, by: 1)) { context in
-            Group {
+            HStack(spacing: 6) {
+                SkinActivityMark()
                 if let since {
                     Text("深度求索中，用时 \(TimelineFormat.duration(max(1, Int(context.date.timeIntervalSince(since))))) ···")
                 } else {
