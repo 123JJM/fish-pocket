@@ -71,15 +71,44 @@ shot() {
   xcrun simctl io "$device" screenshot "$1" >/dev/null 2>&1 ||
     xcrun simctl io "$device" screenshot --display=1 "$1" >/dev/null 2>&1
 }
+# A conversation to open the screens shown on one: the user's own most recent, read
+# once from the engine an earlier screen started, before that launch is ended. A
+# phone restoring to the session list shows only the list; with none, an iPad's
+# split still opens one there.
+conversation=""
+find_conversation() {
+  local url host cookies
+  url="$(cat "$(data_dir)/Library/Application Support/dsh-ios/root/home/dsh/.ios/web-url" 2>/dev/null)" || return 0
+  host="$(printf '%s' "$url" | sed -E 's#^[a-z]+://([^/]+)/.*#\1#')"
+  cookies="$(mktemp -t dsh-smoke-place)"
+  if [ "$(curl -s -c "$cookies" -o /dev/null -m 5 -w '%{http_code}' "$url")" = 303 ]; then
+    conversation="$(curl -s -m 5 -b "$cookies" -H 'Content-Type: application/json' \
+      -d '{"type":"client-request","rpcId":"smoke","method":"session/list","payload":{"args":{"_request":{}}}}' \
+      "http://$host/api/session/list" | node -e '
+        let s = ""; process.stdin.on("data", d => s += d).on("end", () => {
+          const items = (JSON.parse(s).result?.value?.items ?? [])
+            // Not a subagent, nor a Bot'"'"'s own (DS Bot keeps those under ~/.dsh).
+            .filter(i => i.origin !== "subagent" && !String(i.cwd ?? "").includes("/.dsh/"))
+            .sort((a, b) => (a.blank - b.blank) || (b.updatedAt - a.updatedAt));
+          process.stdout.write(items[0]?.sessionId ?? "");
+        });' 2>/dev/null)" || conversation=""
+  fi
+  rm -f "$cookies"
+}
 missed=0
 for name in "${screens[@]}"; do
+  case "$name" in workbench|filesearch|approval|question|timeline) [ -n "$conversation" ] || find_conversation ;; esac
   xcrun simctl terminate "$device" "$bundle" >/dev/null 2>&1 || true
   args=()
   [ "$name" = home ] || args+=(-dshOpen "$name")
-  # These are pages of the 探索 tab: the place the app restores at launch (a
-  # Bot's chat, a conversation) would take the tab back, so it starts on the
-  # session list.
-  case "$name" in settings|store|miniapps) args+=(-dsh.lastPlace sessions) ;; esac
+  # The place the app restores at launch (a Bot's chat, the Bot list a new install
+  # starts on) would take the 探索 tab's pages back, and show no conversation for
+  # the ones that open on a conversation.
+  case "$name" in
+    settings|store|miniapps) args+=(-dsh.lastPlace sessions) ;;
+    workbench|filesearch|approval|question|timeline)
+      if [ -n "$conversation" ]; then args+=(-dsh.lastPlace "session:$conversation"); else args+=(-dsh.lastPlace sessions); fi ;;
+  esac
   # The first launch after a cold boot of an older runtime can fail with "the
   # system shell probably crashed"; the next attempt finds it up.
   for attempt in 1 2 3; do

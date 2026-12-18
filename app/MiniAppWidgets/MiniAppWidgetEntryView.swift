@@ -5,7 +5,19 @@ import WidgetKit
 struct MiniAppWidgetEntryView: View {
     let entry: MiniAppWidgetEntry
 
+    /// Drawn as it is, with nothing animated from the picture before: widgets have no animations
+    /// (docs/mini-app-widgets.md). The system's own ones stall here, on iOS 27 at least: with an
+    /// emoji in the widget, or a symbol that changes, a tap's new picture stays half drawn over the
+    /// old one until the next comes, while its buttons are already where the new one has them.
     var body: some View {
+        content
+            .contentTransition(.identity)
+            .transition(.identity)
+            .animation(nil, value: entry.date)
+    }
+
+    @ViewBuilder
+    private var content: some View {
         switch entry.content {
         case .picture(let picture):
             MiniAppWidgetPictureView(picture: picture, size: entry.size)

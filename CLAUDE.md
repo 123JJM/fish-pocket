@@ -267,6 +267,7 @@ Agent 通过 `bash` 里的 `browser` 命令操作工作台浏览器（用法在 
   - **排版是自己的**（`MiniAppWidgetLayout.swift`），不用 SwiftUI 的 `HStack`、`VStack`、弹性 `frame`：它们怎么分地方会随系统变，还会在旁边空着时把字截断。改了画法，改前改后各跑一次 `scripts/draw-widgets.sh <模拟器 UDID> <输出目录>`（用 App 的同一份代码把 `engine/test/fixtures/widgets` 的十个例子画成图），逐张对比，老系统也跑。
   - **数据**：`.data` 是唯一的源头，App Group 的 `mini-app-widgets/` 里是拷贝，加上组件写了、App 还没取走的；每个文件只有一方写，所以不加锁（挂起时握着锁，系统会杀进程）。组件画图时（`load`）写的不引起刷新，按钮写的才引起，否则没完没了。
   - **内存**：扩展进程只有约 30 MB。一次最多读 512 KB、图解码后 4 MB；提前画的画面只留文字、画到哪个才解析哪个；每画十个时刻换一个新的 JS 环境；内存紧张时少画几个时刻。Debug 包把每一步用了多少写进应用的 `.widget.log`。模拟器的数比真机高得多，只能比相对大小。
+  - **不要系统的过渡动画**：主屏幕上的小组件入口（`MiniAppWidgetEntryView`）关掉了系统在新旧画面之间默认做的内容过渡（`.contentTransition(.identity)`、`.transition(.identity)`、`.animation(nil, value:)`），约定里本来就没有动画。别去掉：iOS 27 上画面里有 emoji，或 `checkmark.circle.fill` 这类符号换了，过渡会停在半路，画面落后一次点按，按钮却已经在新的位置，点到的是别的行（1.2.7 发版前在模拟器上查到的，示例「习惯打卡」必现）。
   - **死循环**：JavaScriptCore 停不下正在跑的脚本，所以脚本在自己的队列上跑，超过 2 秒就扔下那个线程正常返回，把这个组件记成停用，代码变了才再跑。不要退出进程：退出后桌面上的按钮会一直没反应，直到系统下次重画。
   - **发行签名**多了一个 bundle ID：`com.wsw.dsh-ios.MiniAppWidgets`（国际版 `com.wsw.fishpocket.global.MiniAppWidgets`），要有 App Group。
   - **没打开过页面也要有内容**：小组件在对话里、桌面上都比页面先露面，这时还没存过数据。`load` 和按钮从页面用的同一份起始数据开始（示例见 `habits`、`days`），不要显示「先打开应用」。只有用户自己知道的数据（体重）就画同样的版面，数字用横线、零。skill 里也是这么写的。示例页面读数据时，`localStorage` 里还有旧数据就以它为准，免得被小组件先存的起始数据挡住。
