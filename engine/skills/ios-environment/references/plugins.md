@@ -7,6 +7,7 @@ The app has two interfaces onto the same engine and profile. The user normally w
 | Host half: what runs in the engine, such as tools and settings | Works | Works |
 | Browser half: `dsh.client` in `package.json`, the `./client` export, slots such as `sidebar.panellist` and `main`, React pages and panels | **Never runs** | Works |
 
+- **What a plugin can add here:** tools you can call, MCP connections, settings, timers, and modes (agent presets) that combine tools and prompts.
 - **A plugin that only adds interface is invisible in the native interface.** No sidebar entry, panel, or custom page appears there. Its card still shows under 插件 as installed and running, because the engine did load it.
 - **The built-in DS Bot plugin (`ds-bot`) is the exception.** The app ships it pinned to one version and draws its Bots, group chats, schedules and forms in native pages (the app's Bot tab). Its own web page is not needed there, and it cannot be updated or replaced from the app.
 - **The built-in image generation plugin (`dsh-image-gen`) is the other exception.** The app ships it pinned to one version and draws its settings (探索 (Explore) → 模型设置 (Model Settings) → 生图 (Image Generation)), the pictures its tools make in the conversation, and a markup that sends a marked copy of a conversation picture with a message. Its infinite canvas, gallery, Studio and multi-model comparison are its own pages in the web version. It cannot be updated or replaced from the app.

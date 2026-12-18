@@ -160,10 +160,10 @@ Debug 构建共用一份编译缓存（`app/project.yml` 的 `configs: Debug`）
 
 `engine/skills/ios-environment/` 随 App 打包，App 里的 Agent 靠它判断这台「iOS 沙盒」里能做什么、不能做什么。它写错了，Agent 就会去试不存在的命令，或者放弃本来能做的事。
 
-它按标准的 skill 格式分成两层，免得每次加载都把三万字全塞给模型：
+它按标准的 skill 格式分成两层，免得每次加载都把三万字全塞给模型（主文件建议 500 行、约 5000 token 以内，参考只隔一层）：
 
-- `SKILL.md`：每次加载都会读到的主文件。放随时要查的东西：有哪些命令、缺的命令用什么代替、shell 的行为、文件布局、Node、Python、包管理、git。
-- `references/`：篇幅大、只在特定任务里才用得上的专题，Agent 按主文件的指引再去读。现在有 `plugins.md`（写或改 DSH 插件之前读）和 `phone-control.md`（操作别的 App 之前读）。
+- `SKILL.md`：每次加载都会读到的主文件，只放任何 shell 活都要知道的：有哪些命令、缺的命令用什么代替、shell 的行为、文件布局，开头一张表写明做哪种事之前读哪份参考。Node、Python、git、音视频、文档各留一小节，只写不读参考也必须知道的硬规则（比如 `node --test` 什么都不跑却返回 0、不要 `pnpm init`、写不了 mp3、`ctypes` 会让整个 App 崩）。
+- `references/`：一种活才用得上的内容，一份只管一件事，Agent 按主文件的指引再去读：`node.md`（Node 的细节和包管理）、`python.md`、`git.md`、`media.md`（FFmpeg）、`documents.md`（PDF 和 Office 文件）、`plugins.md`（写或改 DSH 插件之前读）、`phone-control.md`（操作别的 App 之前读）、`recovery.md`（找回 App 挪走的设置和会话）。参考之间不互相指，超过 100 行的开头要有目录。
 
 本机能力（`device` 命令）有自己的小 skill `engine/skills/device/`，不放在这里：主文件两万字，模型为了跑一条 `device` 命令把它整篇读进历史，实测比命令本身省下的还多。`device/SKILL.md` 只有一张能力表（能力、动作、用途）和不读也必须知道的规则，细节在它的 `references/device-capabilities.md`。`engine/test/device-skill.test.mjs` 检查这张表和 `ios-native` 登记的能力、动作一一对应。
 
@@ -180,7 +180,7 @@ Debug 构建共用一份编译缓存（`app/project.yml` 的 `configs: Debug`）
 - 插件在原生界面和网页版里的可见范围，以及设置里相关入口的名字（`references/plugins.md`，主文件里的摘要也要对得上）。
 - 本机能力增减、改名或行为变化（`engine/skills/device/` 的能力表和 `references/device-capabilities.md`）。
 
-改完跑 `cd engine && node --test test/ios-environment.test.mjs`：它检查 frontmatter、description 不超过 500 字、「Commands that exist」里列的每个命令都真实存在，以及主文件里提到的子文档和 `references/` 下的文件一一对应。在没有 git 原生插件的机器上（比如 Linux），`git` 会被报成不存在，这一项可以忽略；macOS 上先跑 `scripts/build-git-addon.sh`。
+上面这些改动，细节写进对应的参考，主文件那一小节只在硬规则变了时才动；往主文件加东西前先想它是不是任何 shell 活都要知道。改完跑 `cd engine && node --test test/ios-environment.test.mjs`：它检查 frontmatter、description 不超过 500 字、「Commands that exist」里列的每个命令都真实存在、主文件里提到的子文档和 `references/` 下的文件一一对应，以及主文件不超过 19000 字符。在没有 git 原生插件的机器上（比如 Linux），`git` 会被报成不存在，这一项可以忽略；macOS 上先跑 `scripts/build-git-addon.sh`。
 
 写法上保持现在的风格：英文、短句、先说能不能用再说替代办法；「Commands that exist」之外的命令都会被当成不存在，所以新增命令一定要列进去。
 
