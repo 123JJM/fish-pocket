@@ -9,10 +9,19 @@
 // one is removed on start (stale-copies.mjs). DSH's own packages get the same retry,
 // for a plugin whose old copy of one was removed then too.
 //
+// A file of DSH's own packages (`@deepseek-ai/dsh-*`) found outside the engine, in a copy
+// at the version the engine ships, is loaded from the engine instead. A link in the
+// profile's node_modules can point such a copy anywhere, and DSH imports what it links
+// both by name and by path (typert.host.js); a copy made without the packages'
+// dependencies then failed every plugin at once, and the recovery steps, which move
+// settings and not packages, could not get the engine back up. A copy at another version
+// is left alone: the profile's own leave on start (stale-copies.mjs).
+//
 // Two ds-bot files are also rewritten as they load, to take plain-http connectors on the
 // local network (lan-http.mjs).
-import { readFileSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
+import { fileURLToPath } from 'node:url';
 import { isOfficial } from './stale-copies.mjs';
 import { patchSource } from './lan-http.mjs';
 
@@ -29,6 +38,37 @@ export const BUILTIN_PACKAGES = new Set(Object.entries(pins).filter(([, pin]) =>
 const fromEngine = (name) => name !== undefined && (BUILTIN_PACKAGES.has(name) || isOfficial(name));
 /** Where the engine's own dependencies resolve from. */
 export const ENGINE_PARENT = new URL('../package.json', import.meta.url).href;
+const ENGINE_ROOT = new URL('../', import.meta.url).href;
+const ENGINE_MODULES = new URL('../node_modules/', import.meta.url).href;
+
+/** A file inside a DSH package: the package's folder, its name, and the path in it (the innermost one). */
+const IN_OFFICIAL = /^(file:.*\/(@deepseek-ai\/dsh(?:-[^/]+)?)\/)(.+)$/;
+const versions = new Map();
+const versionAt = (folder) => {
+  if (!versions.has(folder)) {
+    let version;
+    try {
+      version = JSON.parse(readFileSync(new URL('package.json', folder), 'utf8')).version;
+    } catch {}
+    versions.set(folder, version);
+  }
+  return versions.get(folder);
+};
+const shipped = new Map();
+/** The engine's own file for `url` when it lies in a copy of a DSH package the engine ships at that version. */
+export function shippedFile(url) {
+  if (url.startsWith(ENGINE_ROOT)) return undefined;
+  const match = IN_OFFICIAL.exec(url);
+  if (match === null) return undefined;
+  if (!shipped.has(url)) {
+    const [, folder, name, rest] = match;
+    const own = `${ENGINE_MODULES}${name}/`;
+    const version = versionAt(own);
+    const file = `${own}${rest}`;
+    shipped.set(url, version !== undefined && versionAt(folder) === version && existsSync(fileURLToPath(file)) ? file : undefined);
+  }
+  return shipped.get(url);
+}
 
 /** `pkg/sub` → `pkg`, `@scope/pkg/sub` → `@scope/pkg`; relative and URL specifiers → undefined. */
 export function packageOf(specifier) {
@@ -45,12 +85,15 @@ export function installModuleRedirects() {
     resolve(specifier, context, nextResolve) {
       const url = REDIRECTS[specifier];
       if (url) return { url, format: 'module', shortCircuit: true };
+      let resolved;
       try {
-        return nextResolve(specifier, context);
+        resolved = nextResolve(specifier, context);
       } catch (error) {
         if (error?.code !== 'ERR_MODULE_NOT_FOUND' || !fromEngine(packageOf(specifier)) || context.parentURL === ENGINE_PARENT) throw error;
         return nextResolve(specifier, { ...context, parentURL: ENGINE_PARENT });
       }
+      const own = shippedFile(resolved.url);
+      return own === undefined ? resolved : { ...resolved, url: own };
     },
     load(url, context, nextLoad) {
       const loaded = nextLoad(url, context);
