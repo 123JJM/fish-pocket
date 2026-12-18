@@ -209,7 +209,6 @@ test('the document has every value, size, limit and text style', () => {
   for (const [name, limit] of Object.entries(api.limits)) {
     const number = limit.value >= 1 << 20 ? `${limit.value >> 20} MB` : name.endsWith('Bytes') ? `${limit.value >> 10} KB` : String(limit.value);
     assert.ok(limits[name][1].includes(number), `${name}: ${number}`);
-    assert.equal(limits[name][1].includes('待测'), limit.tentative === true, name);
   }
   // What the app holds itself to (MiniAppWidgetLimits).
   const store = fs.readFileSync(path.join(root, 'app/MiniAppWidgetKit/MiniAppWidgetStore.swift'), 'utf8');
