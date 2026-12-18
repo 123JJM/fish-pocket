@@ -68,6 +68,17 @@ enum WhatsNew {
     /// Newest first. Until the app reaches an entry's version (and build, when it names one),
     /// the entry is not shown. Entries of one version are shown together, newest first.
     static let releases: [Release] = [
+        Release(version: "1.2.7", features: [
+            Feature(symbol: "apps.iphone",
+                    title: "Mini App 的桌面小组件",
+                    detail: "让 AI 给 Mini App 做个小组件，放到主屏幕上：打卡、喝水、倒数日、天气，不用打开 App 就能看，按钮也能直接点"),
+            Feature(symbol: "hand.tap",
+                    title: "在对话里先试再放",
+                    detail: "做好的小组件直接显示在回复里，能点、能换尺寸，满意了再点「添加到主屏幕」"),
+            Feature(symbol: "rectangle.3.group",
+                    title: "四种尺寸",
+                    detail: "小号、中号、大号，iOS 27 起还有超大号，iPhone、iPhone Duo 和 iPad 都能放"),
+        ]),
         // 1.2.3 never reached the App Store, so its entries are shown with 1.2.4.
         Release(version: "1.2.4", features: [
             Feature(symbol: "pawprint",

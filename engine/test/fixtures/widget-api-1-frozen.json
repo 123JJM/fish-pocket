@@ -1,0 +1,354 @@
+{
+  "$comment": "What a Mini App's home-screen widget may be written with: the single source the app, the checker and the tests read. docs/mini-app-widgets.md is the contract in words. Within an `api`, entries are only ever added, never changed or taken out; what is added later carries the SDK version it came in as `since` (a value added to an enum later is listed in that enum's `valuesSince`: {value: version}), and counts as unknown in an app whose app.json asks for an older `sdk`. How to check a value against an entry: `type` is a JSON kind (string, number, integer, boolean, enum, object, array) or a name under `types`; `values` are an enum's values, `min` and `max` the least and most a number may be or an array may hold, `pattern` a regular expression for a string, `props` an object's fields (no others are allowed), `items` what each entry of an array, or each value of an object with free keys, must be (`nullable`: or null); `anyOf` is a list of entries of which one must fit. A prop that is null, undefined or false counts as not given (false is a value for a boolean). An element's own `props` come before `common` ones of the same name. `defaultBy` gives the default that follows from another prop's value. Frozen on 2026-12-18 with SDK 1.3: test/fixtures/widget-api-1-frozen.json is this file as it was then, and test/widget-api-frozen.test.mjs holds this one to it.",
+  "api": 1,
+  "since": "1.3",
+  "sizes": {
+    "small": {
+      "since": "1.3",
+      "summary": "A square. One thing: a number, a name, one button.",
+      "typical": { "width": 126, "height": 126 },
+      "smallest": { "width": 104, "height": 104 },
+      "largest": { "width": 158, "height": 158 }
+    },
+    "medium": {
+      "since": "1.3",
+      "summary": "As tall as small, twice as wide. Two columns, or three rows.",
+      "typical": { "width": 306, "height": 126 },
+      "smallest": { "width": 268, "height": 104 },
+      "largest": { "width": 380, "height": 158 }
+    },
+    "large": {
+      "since": "1.3",
+      "summary": "As wide as medium, about square. A list or a grid. Also what the wide extra-large size of an iPad is drawn with, about twice as wide (`wide`).",
+      "typical": { "width": 306, "height": 322 },
+      "smallest": { "width": 268, "height": 268 },
+      "largest": { "width": 380, "height": 394 },
+      "wide": { "width": 596, "height": 268 }
+    },
+    "extraLarge": {
+      "since": "1.3",
+      "summary": "As wide as large and half as tall again, from iOS 27 on (iPhone, iPhone Duo and iPad). A long list, or two parts one above the other.",
+      "typical": { "width": 306, "height": 518 },
+      "smallest": { "width": 268, "height": 432 },
+      "largest": { "width": 380, "height": 630 }
+    }
+  },
+  "limits": {
+    "elements": { "value": 200, "summary": "Elements in one picture, every stack, Button and Link counted." },
+    "depth": { "value": 32, "summary": "Elements inside one another." },
+    "redraws": { "value": 60, "summary": "Later times drawn ahead at most, fewer of a very full picture; the app loads and draws again after the last." },
+    "loadBytes": { "value": 524288, "summary": "What one run reads, storage and network together." },
+    "dataBytes": { "value": 131072, "summary": "What load returns, as JSON." },
+    "imageBytes": { "value": 4194304, "summary": "The pictures of everything drawn ahead, decoded at the size they show." },
+    "textLength": { "value": 1000, "summary": "Characters of one Text; the rest is cut." },
+    "argsBytes": { "value": 1024, "summary": "A Button's args as JSON." },
+    "computeSeconds": { "value": 2, "summary": "Code running without a pause. Over it, the widget does not run again until its code changes." },
+    "waitSeconds": { "value": 10, "summary": "One load or one action from start to end, the network included. Over it, that run has failed." }
+  },
+  "manifest": {
+    "api": { "since": "1.3", "type": "enum", "values": [1], "required": true, "summary": "The version of this contract the widget is written for." },
+    "name": { "since": "1.3", "type": "localizedText", "required": true, "summary": "What the user picks it by: short, in their language." },
+    "file": { "since": "1.3", "type": "widgetFile", "required": true, "summary": "The widget's file, by its path in the app's folder." },
+    "sizes": { "since": "1.3", "type": "array", "min": 1, "items": { "type": "enum", "values": ["small", "medium", "large", "extraLarge"] }, "required": true, "summary": "The sizes it is drawn for: at least one." },
+    "refresh": { "since": "1.3", "type": "integer", "min": 15, "default": null, "summary": "Ask for load to run again every so many minutes. Left out: only when there is a reason to." }
+  },
+  "root": {
+    "background": { "light": "#FFFFFF", "dark": "#1C1C1E" },
+    "width": "fill",
+    "height": "fill"
+  },
+  "boxOrder": ["padding", "size", "background", "cornerRadius", "border", "opacity"],
+  "types": {
+    "textStyle": {
+      "type": "enum",
+      "values": ["largeTitle", "title", "title2", "title3", "headline", "body", "callout", "subheadline", "footnote", "caption", "caption2"],
+      "points": {
+        "largeTitle": 34,
+        "title": 28,
+        "title2": 22,
+        "title3": 20,
+        "headline": 17,
+        "body": 17,
+        "callout": 16,
+        "subheadline": 15,
+        "footnote": 13,
+        "caption": 12,
+        "caption2": 11
+      },
+      "summary": "A text style. `points` is its size at the phone's default text size; it grows with that setting."
+    },
+    "font": {
+      "anyOf": [{ "type": "textStyle" }, { "type": "number", "min": 8, "max": 120 }],
+      "summary": "A text style, or a size in points that stays the same whatever the phone's text size."
+    },
+    "weight": { "type": "enum", "values": ["regular", "medium", "semibold", "bold"], "summary": "How heavy the strokes are." },
+    "colorName": {
+      "type": "enum",
+      "values": ["primary", "secondary", "tertiary", "quaternary", "white", "black", "clear", "red", "orange", "yellow", "green", "mint", "teal", "cyan", "blue", "indigo", "purple", "pink", "brown", "gray"],
+      "colors": {
+        "primary": { "light": "#000000", "dark": "#FFFFFF" },
+        "secondary": { "light": "#3C3C4399", "dark": "#EBEBF599" },
+        "tertiary": { "light": "#3C3C434D", "dark": "#EBEBF54D" },
+        "quaternary": { "light": "#7676801F", "dark": "#7676803D" },
+        "white": { "light": "#FFFFFF", "dark": "#FFFFFF" },
+        "black": { "light": "#000000", "dark": "#000000" },
+        "clear": { "light": "#00000000", "dark": "#00000000" },
+        "red": { "light": "#FF383C", "dark": "#FF4245" },
+        "orange": { "light": "#FF8D28", "dark": "#FF9230" },
+        "yellow": { "light": "#FFCC00", "dark": "#FFD600" },
+        "green": { "light": "#34C759", "dark": "#30D158" },
+        "mint": { "light": "#00C8B3", "dark": "#00DAC3" },
+        "teal": { "light": "#00C3D0", "dark": "#00D2E0" },
+        "cyan": { "light": "#00C0E8", "dark": "#3CD3FE" },
+        "blue": { "light": "#0088FF", "dark": "#0091FF" },
+        "indigo": { "light": "#6155F5", "dark": "#6D7CFF" },
+        "purple": { "light": "#CB30E0", "dark": "#DB34F2" },
+        "pink": { "light": "#FF2D55", "dark": "#FF375F" },
+        "brown": { "light": "#AC7F5E", "dark": "#B78A66" },
+        "gray": { "light": "#8E8E93", "dark": "#8E8E93" }
+      },
+      "summary": "A named colour with its light and dark values, written here so that a new iOS does not change them."
+    },
+    "hexColor": { "type": "string", "pattern": "^#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})$", "summary": "#RRGGBB, or #RRGGBBAA with the opacity last." },
+    "plainColor": { "anyOf": [{ "type": "colorName" }, { "type": "hexColor" }], "summary": "One colour. A hex one is the same in light and dark." },
+    "color": {
+      "anyOf": [
+        { "type": "plainColor" },
+        {
+          "type": "object",
+          "props": {
+            "light": { "type": "plainColor", "required": true },
+            "dark": { "type": "plainColor", "required": true }
+          }
+        }
+      ],
+      "summary": "One colour, or {light, dark}: the phone picks."
+    },
+    "length": {
+      "anyOf": [{ "type": "enum", "values": ["fit", "fill"] }, { "type": "number", "min": 0, "max": 1000 }],
+      "summary": "Points, `fit` (as much as the content needs) or `fill` (what the others leave, shared equally)."
+    },
+    "extent": {
+      "anyOf": [{ "type": "enum", "values": ["fill"] }, { "type": "number", "min": 0, "max": 1000 }],
+      "summary": "Points or `fill`, for an element with no size of its own."
+    },
+    "alignment": {
+      "type": "enum",
+      "values": ["topLeading", "top", "topTrailing", "leading", "center", "trailing", "bottomLeading", "bottom", "bottomTrailing"],
+      "summary": "Where the content sits when the box is larger. `leading` and `trailing` are centred top to bottom, `top` and `bottom` side to side."
+    },
+    "rowAlignment": {
+      "anyOf": [{ "type": "alignment" }, { "type": "enum", "values": ["firstTextBaseline"] }],
+      "summary": "An alignment, or `firstTextBaseline`: children stand on one line of text; the row sits as with `center`."
+    },
+    "padding": {
+      "anyOf": [
+        { "type": "number", "min": 0, "max": 200 },
+        {
+          "type": "object",
+          "props": {
+            "horizontal": { "type": "number", "min": 0, "max": 200, "default": 0 },
+            "vertical": { "type": "number", "min": 0, "max": 200, "default": 0 }
+          }
+        }
+      ],
+      "summary": "Points on every side, or {horizontal, vertical}."
+    },
+    "border": {
+      "type": "object",
+      "props": {
+        "color": { "type": "color", "required": true },
+        "width": { "type": "number", "min": 0, "max": 50, "default": 1 }
+      },
+      "summary": "A line just inside the edge, following the corner radius."
+    },
+    "symbolName": { "type": "string", "pattern": "^[a-z0-9]+(\\.[a-z0-9]+)*$", "availableIn": "iOS 17.0", "summary": "An SF Symbol by name, one that iOS 17.0 has." },
+    "imageSource": {
+      "anyOf": [
+        { "type": "string", "pattern": "^(?![./])(?!.*/[./])[^:?#\\\\]+\\.(png|jpg|jpeg|webp|heic)$" },
+        { "type": "string", "pattern": "^data:image/(png|jpeg|webp|heic);base64,[A-Za-z0-9+/]+=*$" }
+      ],
+      "summary": "A picture in the app's folder by its path there (`images/cat.png`), or a data: URL."
+    },
+    "linkTarget": {
+      "anyOf": [{ "type": "string", "pattern": "^#" }, { "type": "string", "pattern": "^https://[^\\s]+$" }],
+      "summary": "`#/path` opens the app's page there, `https://…` a web page."
+    },
+    "time": { "type": "number", "summary": "Milliseconds since 1970, as Date.now() gives them. A Date may be given and is turned into them." },
+    "localizedText": {
+      "anyOf": [{ "type": "string", "pattern": "\\S" }, { "type": "object", "items": { "type": "string" } }],
+      "summary": "Text, or one per language: {\"zh-Hans\": …, \"en\": …}."
+    },
+    "widgetKey": { "type": "string", "pattern": "^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$", "summary": "A widget's key under `widgets` in app.json: lower-case letters, digits and hyphens. Placed widgets are found by it." },
+    "widgetFile": { "type": "string", "pattern": "^(?![./])(?!.*/[./])[^:?#\\\\]+\\.(jsx|tsx|js|ts)$", "summary": "A path in the app's folder." }
+  },
+  "common": {
+    "padding": { "since": "1.3", "type": "padding", "default": 0, "summary": "Room inside the box, around the content." },
+    "width": { "since": "1.3", "type": "length", "default": "fit", "summary": "The box's width, padding included." },
+    "height": { "since": "1.3", "type": "length", "default": "fit", "summary": "The box's height, padding included." },
+    "background": { "since": "1.3", "type": "color", "default": "clear", "summary": "The box's colour. On the outermost element, the whole widget's." },
+    "cornerRadius": { "since": "1.3", "type": "number", "min": 0, "max": 1000, "default": 0, "summary": "Rounds the box and cuts what sticks out. At most half the shorter side: the ends are then half circles." },
+    "border": { "since": "1.3", "type": "border", "default": null, "summary": "A line around the box." },
+    "opacity": { "since": "1.3", "type": "number", "min": 0, "max": 1, "default": 1, "summary": "Of everything above." }
+  },
+  "elements": {
+    "VStack": {
+      "since": "1.3",
+      "summary": "Children one under another.",
+      "children": "elements",
+      "props": {
+        "spacing": { "since": "1.3", "type": "number", "min": 0, "max": 200, "default": 8, "summary": "Between children." },
+        "alignment": { "since": "1.3", "type": "alignment", "default": "center", "summary": "Lines the children up side to side, and places them in a larger box." }
+      },
+      "common": true
+    },
+    "HStack": {
+      "since": "1.3",
+      "summary": "Children side by side.",
+      "children": "elements",
+      "props": {
+        "spacing": { "since": "1.3", "type": "number", "min": 0, "max": 200, "default": 8, "summary": "Between children." },
+        "alignment": { "since": "1.3", "type": "rowAlignment", "default": "center", "summary": "Lines the children up top to bottom, and places them in a larger box." }
+      },
+      "common": true
+    },
+    "ZStack": {
+      "since": "1.3",
+      "summary": "Children on top of one another, the last in front.",
+      "children": "elements",
+      "props": {
+        "alignment": { "since": "1.3", "type": "alignment", "default": "center", "summary": "Where each child sits." }
+      },
+      "common": true
+    },
+    "Spacer": { "since": "1.3", "summary": "Takes the room left over in a VStack or HStack, down to nothing.", "children": "none", "props": {}, "common": [] },
+    "Divider": { "since": "1.3", "summary": "A hairline across the stack it is in.", "children": "none", "props": {}, "common": [] },
+    "Text": {
+      "since": "1.3",
+      "summary": "Words and numbers.",
+      "children": "text",
+      "props": {
+        "font": { "since": "1.3", "type": "font", "default": "body", "summary": "Style or size." },
+        "weight": { "since": "1.3", "type": "weight", "default": "regular", "defaultBy": { "font": { "headline": "semibold" } }, "summary": "Regular unless given; `headline` is semibold." },
+        "color": { "since": "1.3", "type": "color", "default": "primary", "summary": "Of the letters." },
+        "lineLimit": { "since": "1.3", "type": "integer", "min": 1, "max": 20, "default": 1, "summary": "The most lines it may take; what does not fit ends in …" },
+        "minimumScaleFactor": { "since": "1.3", "type": "number", "min": 0.5, "max": 1, "default": 1, "summary": "How far the letters may shrink before they are cut." },
+        "alignment": { "since": "1.3", "type": "alignment", "default": "leading", "summary": "Lines its lines up, and places them in a larger box." }
+      },
+      "common": true
+    },
+    "Timer": {
+      "since": "1.3",
+      "summary": "A clock that ticks by itself: 4:59, 1:04:59.",
+      "children": "none",
+      "props": {
+        "date": { "since": "1.3", "type": "time", "required": true, "summary": "The time it counts down to, or up from." },
+        "countsDown": { "since": "1.3", "type": "boolean", "default": true, "summary": "Down to `date`, staying at 0:00 after it. False: up from `date`, 0:00 before it." },
+        "font": { "since": "1.3", "type": "font", "default": "body", "summary": "As Text's." },
+        "weight": { "since": "1.3", "type": "weight", "default": "regular", "defaultBy": { "font": { "headline": "semibold" } }, "summary": "As Text's." },
+        "color": { "since": "1.3", "type": "color", "default": "primary", "summary": "As Text's." },
+        "minimumScaleFactor": { "since": "1.3", "type": "number", "min": 0.5, "max": 1, "default": 1, "summary": "As Text's." },
+        "alignment": { "since": "1.3", "type": "alignment", "default": "leading", "summary": "As Text's." }
+      },
+      "common": true
+    },
+    "Icon": {
+      "since": "1.3",
+      "summary": "An SF Symbol, in one colour.",
+      "children": "none",
+      "props": {
+        "name": { "since": "1.3", "type": "symbolName", "required": true, "summary": "Like `checkmark.circle.fill`." },
+        "font": { "since": "1.3", "type": "font", "default": "body", "summary": "Its size: that of text beside it in the same font." },
+        "weight": { "since": "1.3", "type": "weight", "default": "regular", "defaultBy": { "font": { "headline": "semibold" } }, "summary": "As Text's." },
+        "color": { "since": "1.3", "type": "color", "default": "primary", "summary": "All of it." }
+      },
+      "common": true
+    },
+    "Image": {
+      "since": "1.3",
+      "summary": "A picture, filling its box.",
+      "children": "none",
+      "props": {
+        "src": { "since": "1.3", "type": "imageSource", "required": true, "summary": "Which picture." },
+        "contentMode": { "since": "1.3", "type": "enum", "values": ["fill", "fit"], "default": "fill", "summary": "`fill` covers the box and cuts what is over; `fit` shows all of the picture." },
+        "width": { "since": "1.3", "type": "extent", "default": "fill", "summary": "The box's width." },
+        "height": { "since": "1.3", "type": "extent", "default": "fill", "summary": "The box's height." }
+      },
+      "common": ["cornerRadius", "border", "opacity"]
+    },
+    "Rectangle": {
+      "since": "1.3",
+      "summary": "A box of one colour: a bar, a square, with `cornerRadius` a pill.",
+      "children": "none",
+      "props": {
+        "color": { "since": "1.3", "type": "color", "default": "primary", "summary": "Its colour." },
+        "width": { "since": "1.3", "type": "extent", "default": "fill", "summary": "Its width." },
+        "height": { "since": "1.3", "type": "extent", "default": "fill", "summary": "Its height." }
+      },
+      "common": ["cornerRadius", "border", "opacity"]
+    },
+    "Circle": {
+      "since": "1.3",
+      "summary": "The largest circle in its box, in the middle.",
+      "children": "none",
+      "props": {
+        "color": { "since": "1.3", "type": "color", "default": "primary", "summary": "Its colour." },
+        "width": { "since": "1.3", "type": "extent", "default": "fill", "summary": "The box's width." },
+        "height": { "since": "1.3", "type": "extent", "default": "fill", "summary": "The box's height." }
+      },
+      "common": ["border", "opacity"]
+    },
+    "ProgressView": {
+      "since": "1.3",
+      "summary": "How far along: a bar or a ring.",
+      "children": "none",
+      "props": {
+        "value": { "since": "1.3", "type": "number", "required": true, "summary": "How much is done. Below 0 shows as 0, above `total` as full." },
+        "total": { "since": "1.3", "type": "number", "default": 1, "summary": "How much there is. At 0 or below nothing is done." },
+        "style": { "since": "1.3", "type": "enum", "values": ["linear", "circular"], "default": "linear", "summary": "A bar, filling from the leading end, or a ring, filling clockwise from the top." },
+        "color": { "since": "1.3", "type": "color", "default": "blue", "summary": "The part that is done." },
+        "trackColor": { "since": "1.3", "type": "color", "default": "quaternary", "summary": "The rest." },
+        "lineWidth": { "since": "1.3", "type": "number", "min": 1, "max": 100, "default": 6, "summary": "How thick: the bar's height." },
+        "width": { "since": "1.3", "type": "extent", "default": "fill", "summary": "The bar's length, or the ring across. A ring that fills is the largest that fits." }
+      },
+      "common": ["opacity"]
+    },
+    "LineChart": {
+      "since": "1.3",
+      "summary": "A line through values spaced evenly from left to right: the curve of the last days, hours or prices.",
+      "children": "none",
+      "props": {
+        "values": { "since": "1.3", "type": "array", "max": 400, "items": { "type": "number", "nullable": true }, "required": true, "summary": "Up to 400 numbers, the first at the left. null leaves a gap; an empty list draws nothing." },
+        "min": { "since": "1.3", "type": "number", "default": null, "summary": "The value at the bottom; left out, the lowest one. Lower ones stay at the edge." },
+        "max": { "since": "1.3", "type": "number", "default": null, "summary": "The value at the top; left out, the highest one. Higher ones stay at the edge." },
+        "color": { "since": "1.3", "type": "color", "default": "blue", "summary": "The line." },
+        "fillColor": { "since": "1.3", "type": "color", "default": null, "summary": "The area from the line down to the bottom. Left out: none." },
+        "lineWidth": { "since": "1.3", "type": "number", "min": 0.5, "max": 20, "default": 2, "summary": "How thick the line is." },
+        "width": { "since": "1.3", "type": "extent", "default": "fill", "summary": "Its width." },
+        "height": { "since": "1.3", "type": "extent", "default": "fill", "summary": "Its height." }
+      },
+      "common": ["opacity"]
+    },
+    "Button": {
+      "since": "1.3",
+      "summary": "Runs an action where it is tapped, without opening the app. Looks like the one element in it.",
+      "children": "one",
+      "notInside": ["Button", "Link"],
+      "props": {
+        "action": { "since": "1.3", "type": "string", "pattern": "^[A-Za-z_$][A-Za-z0-9_$]*$", "required": true, "summary": "The name of a function in `actions`." },
+        "args": { "since": "1.3", "type": "object", "default": {}, "summary": "JSON the action gets." }
+      },
+      "common": []
+    },
+    "Link": {
+      "since": "1.3",
+      "summary": "Opens the app's page or a web page. Looks like the one element in it.",
+      "children": "one",
+      "notInside": ["Button", "Link"],
+      "props": {
+        "to": { "since": "1.3", "type": "linkTarget", "required": true, "summary": "Where to." }
+      },
+      "common": []
+    }
+  }
+}

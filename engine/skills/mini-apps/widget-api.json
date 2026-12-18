@@ -1,5 +1,5 @@
 {
-  "$comment": "What a Mini App's home-screen widget may be written with: the single source the app, the checker and the tests read. docs/mini-app-widgets.md is the contract in words. Within an `api`, entries are only ever added, never changed or taken out; what is added later carries the SDK version it came in as `since` (a value added to an enum later is listed in that enum's `valuesSince`: {value: version}), and counts as unknown in an app whose app.json asks for an older `sdk`. How to check a value against an entry: `type` is a JSON kind (string, number, integer, boolean, enum, object, array) or a name under `types`; `values` are an enum's values, `min` and `max` the least and most a number may be or an array may hold, `pattern` a regular expression for a string, `props` an object's fields (no others are allowed), `items` what each entry of an array, or each value of an object with free keys, must be (`nullable`: or null); `anyOf` is a list of entries of which one must fit. A prop that is null, undefined or false counts as not given (false is a value for a boolean). An element's own `props` come before `common` ones of the same name. `defaultBy` gives the default that follows from another prop's value. `tentative` marks a limit not yet measured on a phone.",
+  "$comment": "What a Mini App's home-screen widget may be written with: the single source the app, the checker and the tests read. docs/mini-app-widgets.md is the contract in words. Within an `api`, entries are only ever added, never changed or taken out; what is added later carries the SDK version it came in as `since` (a value added to an enum later is listed in that enum's `valuesSince`: {value: version}), and counts as unknown in an app whose app.json asks for an older `sdk`. How to check a value against an entry: `type` is a JSON kind (string, number, integer, boolean, enum, object, array) or a name under `types`; `values` are an enum's values, `min` and `max` the least and most a number may be or an array may hold, `pattern` a regular expression for a string, `props` an object's fields (no others are allowed), `items` what each entry of an array, or each value of an object with free keys, must be (`nullable`: or null); `anyOf` is a list of entries of which one must fit. A prop that is null, undefined or false counts as not given (false is a value for a boolean). An element's own `props` come before `common` ones of the same name. `defaultBy` gives the default that follows from another prop's value. Frozen on 2026-12-18 with SDK 1.3: test/fixtures/widget-api-1-frozen.json is this file as it was then, and test/widget-api-frozen.test.mjs holds this one to it.",
   "api": 1,
   "since": "1.3",
   "sizes": {
@@ -35,15 +35,15 @@
   },
   "limits": {
     "elements": { "value": 200, "summary": "Elements in one picture, every stack, Button and Link counted." },
-    "depth": { "value": 32, "tentative": true, "summary": "Elements inside one another." },
+    "depth": { "value": 32, "summary": "Elements inside one another." },
     "redraws": { "value": 60, "summary": "Later times drawn ahead at most, fewer of a very full picture; the app loads and draws again after the last." },
     "loadBytes": { "value": 524288, "summary": "What one run reads, storage and network together." },
     "dataBytes": { "value": 131072, "summary": "What load returns, as JSON." },
     "imageBytes": { "value": 4194304, "summary": "The pictures of everything drawn ahead, decoded at the size they show." },
-    "textLength": { "value": 1000, "tentative": true, "summary": "Characters of one Text; the rest is cut." },
-    "argsBytes": { "value": 1024, "tentative": true, "summary": "A Button's args as JSON." },
-    "computeSeconds": { "value": 2, "tentative": true, "summary": "Code running without a pause. Over it, the widget does not run again until its code changes." },
-    "waitSeconds": { "value": 10, "tentative": true, "summary": "One load or one action from start to end, the network included. Over it, that run has failed." }
+    "textLength": { "value": 1000, "summary": "Characters of one Text; the rest is cut." },
+    "argsBytes": { "value": 1024, "summary": "A Button's args as JSON." },
+    "computeSeconds": { "value": 2, "summary": "Code running without a pause. Over it, the widget does not run again until its code changes." },
+    "waitSeconds": { "value": 10, "summary": "One load or one action from start to end, the network included. Over it, that run has failed." }
   },
   "manifest": {
     "api": { "since": "1.3", "type": "enum", "values": [1], "required": true, "summary": "The version of this contract the widget is written for." },
