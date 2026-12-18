@@ -20,6 +20,7 @@ import tls from 'node:tls';
 import { fileURLToPath } from 'node:url';
 import { simpleWords } from '../direct.mjs';
 import { collect, startNativeProcess } from '../native-process.mjs';
+import { pipHint, runsPip, withHint } from '../hints.mjs';
 
 const VERSION = '3.15';
 const PYTHON_NAMES = new Set(['python', 'python3', `python${VERSION}`]);
@@ -252,13 +253,15 @@ export function startPython({ executable, argv, cwd, env }) {
   const python = binding();
   if (!python) throw new Error('python is not available');
   const where = path.resolve('/', cwd ?? '/');
-  return startNativeProcess(python, {
+  const child = startNativeProcess(python, {
     argv: argv.map(String),
     executable,
     cwd: where,
     env: Object.entries(env ?? {}).filter(([, value]) => typeof value === 'string').map(([key, value]) => `${key}=${value}`),
     shared: wantsShared(argv.slice(1).map(String), where, env ?? {}),
   });
+  // pip failing to build a package says so in a page of compiler errors: one line says why (hints.mjs).
+  return runsPip(argv) ? withHint(child, pipHint, { both: true }) : child;
 }
 
 /**

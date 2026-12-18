@@ -182,6 +182,14 @@ Debug 构建共用一份编译缓存（`app/project.yml` 的 `configs: Debug`）
 
 上面这些改动，细节写进对应的参考，主文件那一小节只在硬规则变了时才动；往主文件加东西前先想它是不是任何 shell 活都要知道。改完跑 `cd engine && node --test test/ios-environment.test.mjs`：它检查 frontmatter、description 不超过 500 字、「Commands that exist」里列的每个命令都真实存在、主文件里提到的子文档和 `references/` 下的文件一一对应，以及主文件不超过 19000 字符。在没有 git 原生插件的机器上（比如 Linux），`git` 会被报成不存在，这一项可以忽略；macOS 上先跑 `scripts/build-git-addon.sh`。
 
+**常见的失败由命令自己提示**（`engine/runtime/hints.mjs`）。实测模型很少主动加载这份 skill（九个 shell 任务里三个），命令失败后多半自己摸索，所以三处失败后面各加一行 `hint:`，和 git 对缺的子命令的做法一样（`runtime/git` 的 `MISSING`）：
+
+- shell 里找不到 `npm`、`npx`、`yarn`、`corepack`：改用 pnpm，别跑 `pnpm init`。
+- `ffmpeg` 要的编码器这里没有（`libmp3lame`、`libx264`、`libx265`、`libvpx`、`libaom` 等）：给出这里能用的那个。
+- `pip` 装要编译的包，或者只有别的平台预编译包的包：说明装不了，找纯 Python 的。
+
+每条只一行，只跟在它回答的那个报错后面，成功的命令不加。改了这些限制（开了哪些编码器、包管理、Python 能装什么），提示和 skill 一起改，`engine/test/hints.test.mjs` 查两边说的对得上。要新加一处，先看这个失败模型是不是常常自己摸索很久、一行能不能说清；说不清的还是写进 skill。
+
 写法上保持现在的风格：英文、短句、先说能不能用再说替代办法；「Commands that exist」之外的命令都会被当成不存在，所以新增命令一定要列进去。
 
 改正文随时可以，但新增、删除、改名 skill 或改 description 会让每个老会话多带一整份 skill 目录，动之前先看「模型上下文」一节。所有自带 skill 的 frontmatter 都要能按 YAML 解析：description 里不加引号写了「: 」，DSH 会只记一行日志就把整个 skill 跳过，模型根本看不到它（`test/ios-environment.test.mjs` 会查）。

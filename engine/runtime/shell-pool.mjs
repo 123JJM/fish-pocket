@@ -30,6 +30,7 @@ import { Worker } from 'node:worker_threads';
 import { createCommandContext } from 'just-bash';
 import { PRELOAD } from './real-paths.mjs';
 import { currentActionCaller, withActionCaller } from './action-command.mjs';
+import { withMissingCommandHint } from './hints.mjs';
 import { hostCommands, shell } from './shell.mjs';
 import { normalizeWritable, shellFs, writableKey } from './shell-core.mjs';
 
@@ -330,6 +331,8 @@ export function useShellWorkers(options) {
  * has been called on this thread (the engine's), otherwise on this thread —
  * a Node child's child_process and the spawnSync helper are threads of their own.
  */
-export function execShell(writable, script, options) {
-  return pool ? pool.exec(writable, script, options) : shell(writable).exec(script, options);
+export async function execShell(writable, script, options) {
+  const result = await (pool ? pool.exec(writable, script, options) : shell(writable).exec(script, options));
+  // `npm: command not found` says what is missing; the line after it says what is here instead.
+  return withMissingCommandHint(result);
 }
