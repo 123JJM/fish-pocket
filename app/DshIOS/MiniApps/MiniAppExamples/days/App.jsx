@@ -4,60 +4,16 @@ import './style.css';
 import { locale, t, unit } from './i18n.js';
 import { play, sound } from './sound.js';
 import { useSaved } from './saved.js';
+import { COLORS, DAY, KEY, inOrder, iso, offset, parse, read, today } from './data.js';
 
-const KEY = 'days.v1';
 const PICK_KEY = 'days.front';
-const COLORS = ['#4F6BFF', '#FF6B4A', '#F59E0B', '#10B981', '#8B5CF6', '#0EA5B7'];
-const DAY = 86400000;
 
 /// The phone's side of the app, where Fish Pocket offers it: nothing happens elsewhere.
 const fp = window.fishpocket;
 const can = (method) => !!(fp && fp.canUse && fp.canUse(method));
 
-const today = () => {
-  const now = new Date();
-  return new Date(now.getFullYear(), now.getMonth(), now.getDate());
-};
-const iso = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-const parse = (text) => {
-  const [y, m, d] = text.split('-').map(Number);
-  return new Date(y, m - 1, d);
-};
-
-/// Days from today: positive ahead, negative behind.
-const offset = (event) => Math.round((parse(event.date) - today()) / DAY);
-
 const longDate = new Intl.DateTimeFormat(locale, { year: 'numeric', month: 'long', day: 'numeric', weekday: 'short' });
 const monthName = new Intl.DateTimeFormat(locale, { month: 'short' });
-
-function seed() {
-  const now = today();
-  const saturday = new Date(now.getFullYear(), now.getMonth(), now.getDate() + ((6 - now.getDay() + 7) % 7));
-  return [
-    { id: 'new-year', title: t.seedNewYear, date: `${now.getFullYear() + 1}-01-01`, color: COLORS[0] },
-    { id: 'weekend', title: t.seedWeekend, date: iso(saturday), color: COLORS[1] },
-    { id: 'this-year', title: t.seedThisYear, date: `${now.getFullYear()}-01-01`, color: COLORS[3] },
-  ];
-}
-
-/// What an earlier version saved still opens: a date that repeated every year becomes its next one.
-function read(saved) {
-  try {
-    if (Array.isArray(saved)) {
-      return saved.filter((event) => event && event.id && event.date).map(({ id, title, date, color, yearly }) => {
-        if (yearly) {
-          const now = today();
-          const day = parse(date);
-          const next = new Date(now.getFullYear(), day.getMonth(), day.getDate());
-          if (next < now) next.setFullYear(now.getFullYear() + 1);
-          date = iso(next);
-        }
-        return { id: String(id), title: title || '', date, color: color || COLORS[0] };
-      });
-    }
-  } catch {}
-  return seed();
-}
 
 /// A change the page animates between: the card in front and the rows trade places.
 function morph(change) {
@@ -80,14 +36,19 @@ function Board({ events, setEvents }) {
     if (front) localStorage.setItem(PICK_KEY, front);
   }, [front]);
 
-  // Ahead soonest first, then behind most recent first.
-  const sorted = useMemo(() => {
-    return [...events].sort((a, b) => {
-      const x = offset(a), y = offset(b);
-      if ((x >= 0) !== (y >= 0)) return x >= 0 ? -1 : 1;
-      return Math.abs(x) - Math.abs(y);
-    });
-  }, [events]);
+  // A date tapped in the home-screen widget comes to the front: `#/<id>`, when the page opens and
+  // when it is open already.
+  useEffect(() => {
+    const go = () => {
+      const id = decodeURIComponent(location.hash.slice(2));
+      if (id) setFront(id);
+    };
+    go();
+    addEventListener('hashchange', go);
+    return () => removeEventListener('hashchange', go);
+  }, []);
+
+  const sorted = useMemo(() => inOrder(events), [events]);
   const hero = sorted.find((event) => event.id === front) || sorted.find((event) => offset(event) > 0) || sorted[0];
   const rest = sorted.filter((event) => event !== hero);
 

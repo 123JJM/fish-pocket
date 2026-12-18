@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { browserCommand, parseBrowserCommand } from '../runtime/browser-cli.mjs';
+import { inflateSync } from 'node:zlib';
+import { browserCommand, parseBrowserCommand, pictureNamed } from '../runtime/browser-cli.mjs';
 import fs from 'node:fs/promises';
 import os from 'node:os';
 import path from 'node:path';
@@ -130,4 +131,23 @@ test('file responses publish through shell mounts and reserve distinct default n
   assert.equal(staged.length, calls);
   await assert.rejects(fs.stat(path.join(base, 'outside.pdf')), { code: 'ENOENT' });
   for (const tmp of staged) await assert.rejects(fs.stat(path.dirname(tmp)), { code: 'ENOENT' });
+});
+
+test('a screenshot saved as .png is a PNG, any other name keeps the bytes', async () => {
+  const jpeg = Buffer.from([0xff, 0xd8, 0xff, 0xe0]);
+  const rgb = Buffer.from([255, 0, 0, 0, 255, 0, 0, 0, 255, 9, 8, 7, 9, 8, 7, 250, 251, 252]);
+  const decode = async () => ({ data: rgb, info: { width: 3, height: 2 } });
+  assert.equal(await pictureNamed('/tmp/a.jpg', jpeg, decode), jpeg);
+  const png = await pictureNamed('/tmp/a.PNG', jpeg, decode);
+  assert.equal(png.subarray(0, 8).toString('hex'), '89504e470d0a1a0a');
+  assert.deepEqual([png.readUInt32BE(16), png.readUInt32BE(20)], [3, 2]);
+  const at = png.indexOf('IDAT'), rows = inflateSync(png.subarray(at + 4, at + 4 + png.readUInt32BE(at - 4)));
+  const back = [];
+  for (let y = 0; y < 2; y++) {
+    assert.equal(rows[y * 10], 1);
+    for (let x = 0; x < 9; x++) back[y * 9 + x] = (rows[y * 10 + 1 + x] + (x < 3 ? 0 : back[y * 9 + x - 3])) & 255;
+  }
+  assert.deepEqual(back, [...rgb]);
+  const already = Buffer.from('89504e470d0a1a0a', 'hex');
+  assert.equal(await pictureNamed('/tmp/a.png', already, decode), already);
 });

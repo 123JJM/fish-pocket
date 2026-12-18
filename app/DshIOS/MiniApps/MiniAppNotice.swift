@@ -19,6 +19,8 @@ final class MiniAppNotice {
     func accept() {
         accepted = true
         UserDefaults.standard.set(true, forKey: Self.key)
+        // Their widgets may be drawn from now on.
+        Task { await MiniAppWidgetSync.shared.update(MiniAppStore.shared.apps) }
     }
 }
 

@@ -95,6 +95,14 @@ Agent 按 `mini-apps` skill 在 `~/apps/<id>/` 写文件，App 把它发布成�
   <img src="assets/architecture/mini-apps.svg" width="100%" alt="Mini Apps：Agent 写开发版，App 发布成快照，由 MiniAppServer 提供给全屏页面；页面经 MiniAppBridge 读写应用数据、调 Agent、在用户允许后用本机能力；国际版导入的 Mini App 受限运行">
 </p>
 
+#### 小组件
+
+Mini App 能带主屏幕小组件，是应用文件夹里的一个 JSX 文件，和页面共用同一份数据。组件扩展 `DshMiniAppWidgets` 用 JavaScriptCore 跑它，把返回的元素画成 SwiftUI；代码、数据的拷贝和图片由 App 放进 App Group，按钮在扩展里写的由 App 并回 `.data`。能写什么、保证怎么画，都在[第 1 版约定](mini-app-widgets.md)里，用户放上桌面以后就长期有效。
+
+<p align="center">
+  <img src="assets/architecture/mini-app-widgets.svg" width="100%" alt="Mini App 的小组件：App 把编译好的组件代码、数据拷贝和图片放进 App Group，组件扩展用 JavaScriptCore 跑代码、画成 SwiftUI 交给主屏幕；按钮写的由 App 并回应用数据；点链接打开应用页面的某一处">
+</p>
+
 ### 语音
 
 识别和合成都由 App 连语音服务。用户可以用自己的火山 Key 直连，或者用 Fish Pocket 账号走中转。

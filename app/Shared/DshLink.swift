@@ -7,7 +7,11 @@ import Foundation
 /// - `fishpocket://new`: a new conversation, focused; `workspace`, `preset` and `draft` are
 ///   optional query items. A draft is placed in the composer, never sent.
 /// - `fishpocket://share/<id>`: what the share extension left in `ShareInbox`, into the composer it chose.
-/// - `fishpocket://app/<id>`: an app of 我的应用, opened full screen; it needs no engine.
+/// - `fishpocket://app/<id>`: an app of 我的应用, opened full screen; it needs no engine. A `#…` at the
+///   end is the place in the app's own page to open (its `location.hash`), as its widgets link to
+///   one; `?widget=<key>` says that widget could not be drawn, and the page tells why.
+/// - `fishpocket://page?url=<https…>`: a web page, in the browser: what a Mini App's widget links to. The
+///   system hands every link of a widget to the app it belongs to.
 /// - `fishpocket://apps`: the Mini Apps page (a Mini App control whose app is gone, or not picked yet).
 /// - `fishpocket://web`: the 网页版, opened full screen; its home-screen icon (`HomeScreenShortcut`) opens it.
 /// - `fishpocket://bot/<id>`: that Bot's chat (Shortcuts, the Bot control).
@@ -18,8 +22,9 @@ enum DshLink: Hashable {
     case session(String)
     case new(workspace: String? = nil, preset: String? = nil, draft: String? = nil)
     case share(String)
-    case app(String)
+    case app(String, at: String? = nil, widget: String? = nil)
     case miniApps
+    case webPage(URL)
     case web
     case bot(String)
     case bots
@@ -55,9 +60,13 @@ enum DshLink: Hashable {
             self = .share(id)
         case "app":
             guard let id = url.pathComponents.dropFirst().first, !id.isEmpty else { return nil }
-            self = .app(id)
+            let place = url.fragment(percentEncoded: false).flatMap { $0.isEmpty ? nil : "#" + $0 }
+            self = .app(id, at: place, widget: item("widget"))
         case "apps":
             self = .miniApps
+        case "page":
+            guard let url = item("url").flatMap(URL.init(string:)), url.scheme?.lowercased() == "https" else { return nil }
+            self = .webPage(url)
         case "web":
             self = .web
         case "bot":
@@ -89,11 +98,16 @@ enum DshLink: Hashable {
         case .share(let id):
             components.host = "share"
             components.path = "/" + id
-        case .app(let id):
+        case .app(let id, let place, let widget):
             components.host = "app"
             components.path = "/" + id
+            if let widget { components.queryItems = [URLQueryItem(name: "widget", value: widget)] }
+            if let place { components.fragment = String(place.drop { $0 == "#" }) }
         case .miniApps:
             components.host = "apps"
+        case .webPage(let url):
+            components.host = "page"
+            components.queryItems = [URLQueryItem(name: "url", value: url.absoluteString)]
         case .web:
             components.host = "web"
         case .bot(let id):

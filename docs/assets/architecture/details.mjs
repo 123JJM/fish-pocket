@@ -304,6 +304,36 @@ function miniApps() {
   };
 }
 
+function miniAppWidgets() {
+  const build = { x: 40, y: 40, w: 220, h: 76, kind: 'data', title: '发布版 .build', lines: ['`.widgets/<key>.js`', '编译好，连同它引入的文件'] };
+  const data = { x: 40, y: 190, w: 220, h: 76, kind: 'data', title: '应用数据', lines: ['`~/apps/<id>/.data/`', '页面、Agent、组件同一份'] };
+  const page = { x: 40, y: 340, w: 220, h: 76, kind: 'app', title: '全屏页面', lines: ['`storage.onChange`', '`location.hash`'] };
+  const sync = { x: 340, y: 100, w: 220, h: 96, kind: 'app', title: 'MiniAppWidgetSync', lines: ['代码、数据、图片拷过去', '组件写的并回来，后写的算'] };
+  const group = { x: 640, y: 100, w: 220, h: 96, kind: 'data', title: 'App Group', lines: ['`mini-app-widgets/`', 'index · code · data · files', 'writes · state · log'] };
+  const runtime = { x: 640, y: 270, w: 220, h: 96, kind: 'app', title: '组件扩展', lines: ['DshMiniAppWidgets（≤ 30 MB）', 'JavaScriptCore 跑', '`widget-runtime-1.js`'] };
+  const picture = { x: 340, y: 280, w: 220, h: 76, kind: 'app', title: 'MiniAppWidgetPicture', lines: ['元素树画成 SwiftUI', '自己的排版，不随系统变'] };
+  const home = { x: 340, y: 440, w: 220, h: 76, kind: 'low', title: '主屏幕', lines: ['iOS 按时刻显示画好的图'] };
+  return {
+    h: 560,
+    label: 'Mini App 的小组件：App 把发布版里编译好的组件代码、应用数据的拷贝和图片放进 App Group，组件扩展用 JavaScriptCore 跑代码、把返回的元素画成 SwiftUI 交给主屏幕；按钮在扩展里改数据，写入由 App 并回应用数据；点链接打开应用页面的某一处',
+    boxes: [build, data, page, sync, group, runtime, picture, home],
+    edges: [
+      edge(build, sync, { from: 'r', to: 'l', toAt: 0.3, via: 300 }),
+      edge(data, sync, { from: 'r', to: 'l', fromAt: 0.3, toAt: 0.7, via: 300 }),
+      edge(sync, data, { from: 'b', to: 'r', fromAt: 0.25, toAt: 0.75, dashed: true, label: '并回来', labelAt: [430, 232] }),
+      edge(sync, group, { from: 'r', to: 'l', fromAt: 0.35, toAt: 0.35 }),
+      edge(group, sync, { from: 'l', to: 'r', fromAt: 0.7, toAt: 0.7, dashed: true }),
+      edge(group, runtime, { fromAt: 0.35, toAt: 0.35 }),
+      edge(runtime, group, { from: 't', to: 'b', fromAt: 0.65, toAt: 0.65, dashed: true, label: '按钮写的', labelAt: [822, 236] }),
+      edge(runtime, picture, { from: 'l', to: 'r' }),
+      edge(picture, home),
+      edge(data, page),
+      edge(home, page, { from: 'l', to: 'b', label: '点链接，到页面的 #/…', labelAt: [245, 498] }),
+    ],
+    notes: [{ x: 450, y: 545, anchor: 'middle', text: '画组件不需要 App 在运行，也不需要引擎；能写什么由 docs/mini-app-widgets.md 定，定了就长期有效' }],
+  };
+}
+
 function voice() {
   const mic = { x: 40, y: 92, w: 110, h: 60, kind: 'app', title: '麦克风' };
   const aec = { x: 180, y: 92, w: 160, h: 60, kind: 'app', title: '回声消除 AEC3', lines: ['`native/aec3`'] };
@@ -361,7 +391,7 @@ function external() {
   };
 }
 
-export const DIAGRAMS = { commands, bridge, engine, app: appLayer, 'mini-apps': miniApps, voice, external };
+export const DIAGRAMS = { commands, bridge, engine, app: appLayer, 'mini-apps': miniApps, 'mini-app-widgets': miniAppWidgets, voice, external };
 
 /** Write every diagram into `dir`; returns the paths. */
 export function writeDetails(dir) {

@@ -1,0 +1,14 @@
+{
+  "exam": { "name": "CPA 会计", "date": "2027-01-16" },
+  "session": { "task": "s2", "startedAt": 1797559320000 },
+  "plan": {
+    "2026-12-18": [
+      { "id": "s1", "subject": "会计", "title": "长期股权投资：看第 6 章", "minutes": 60, "done": true },
+      { "id": "s2", "subject": "会计", "title": "做课后题 1～20", "minutes": 45, "done": false },
+      { "id": "s3", "subject": "税法", "title": "增值税进项税额抵扣", "minutes": 50, "done": false },
+      { "id": "s4", "subject": "英语", "title": "背 40 个单词", "minutes": 20, "done": false },
+      { "id": "s5", "subject": "税法", "title": "整理消费税错题", "minutes": 30, "done": false },
+      { "id": "s6", "subject": "会计", "title": "听网课：合并报表第一讲", "minutes": 70, "done": false }
+    ]
+  }
+}

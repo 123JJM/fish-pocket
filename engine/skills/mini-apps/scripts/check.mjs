@@ -13,6 +13,7 @@ import os from 'node:os';
 import path from 'node:path';
 import vm from 'node:vm';
 import { fileURLToPath } from 'node:url';
+import { checkWidgets } from './check-widgets.mjs';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 // In the app the bundle is /opt/dsh; in the repository, the committed runtime.
@@ -52,6 +53,7 @@ const manifest = path.join(folder, 'app.json');
 let declaredSdk = null;
 let declaredPermissions = {};
 let background = null;
+let widgets = null;
 // app.json "tabIcon": icon.svg has a tab bar mark, coloured by the tab bar ("tint"), or in its own
 // colours when chosen ("color").
 let tabIcon;
@@ -62,7 +64,7 @@ try {
   if (json.sdk !== undefined) {
     const wanted = typeof json.sdk === 'string' ? version(json.sdk) : null;
     if (!wanted) problem(manifest, `"sdk" should be a version like "${sdk.version}"`);
-    else if (wanted.major !== version(sdk.version).major || compare(wanted, version(sdk.version)) > 0) {
+    else if (compare(wanted, version(sdk.version)) > 0) {
       problem(manifest, `"sdk": "${json.sdk}" is newer than this Fish Pocket (SDK ${sdk.version}): the app would not open`);
     } else declaredSdk = wanted;
   }
@@ -80,6 +82,7 @@ try {
       }
     }
   }
+  if (json.widgets !== undefined) widgets = json;
   if (json.background !== undefined) {
     const name = json.background;
     if (typeof name !== 'string' || !name.endsWith('.js') || name.startsWith('/') || name.split('/').some((part) => !part || part.startsWith('.'))) {
@@ -187,6 +190,7 @@ function check(source, name, file) {
 }
 
 if (background) checkBackground(background);
+const drawn = widgets ? await checkHomeScreen() : 0;
 checkSdk();
 checkLayout();
 
@@ -207,6 +211,28 @@ function checkLayout() {
     if (wide) warnings.push(`${path.relative(folder, file)}: ${wide[1]}: ${wide[2]} is wider than some phones (360 to 430 points): unless a parent clips it (overflow: hidden), use %, flex or max-width so nothing runs off the side`);
     if (/\b100vh\b/.test(text)) warnings.push(`${path.relative(folder, file)}: 100vh is taller than the page when the keyboard is up; use 100dvh`);
   }
+}
+
+// The widgets (app.json "widgets"): run and drawn on a copy of what the app has saved.
+async function checkHomeScreen() {
+  const since = version(sdk.widgets.since);
+  if (declaredSdk && compare(since, declaredSdk) > 0) problem(manifest, `widgets need SDK ${sdk.widgets.since}, but app.json says "sdk": "${declaredSdk.major}.${declaredSdk.minor}"`);
+  if (widgets.sdk === undefined) problem(manifest, `has widgets but no "sdk": add "sdk": "${sdk.version}"`);
+  if (!sucrase) return 0;
+  const data = {};
+  const saved = path.join(folder, '.data');
+  for (const name of fs.existsSync(saved) ? fs.readdirSync(saved) : []) {
+    if (!name.endsWith('.json')) continue;
+    try { data[name.slice(0, -5)] = JSON.parse(fs.readFileSync(path.join(saved, name), 'utf8')); } catch { /* the app reads it as missing too */ }
+  }
+  const result = await checkWidgets({ folder, json: widgets, data, sucrase,
+    report: (file, message) => problem(path.join(folder, file), message),
+    warn: (file, message) => { if (!warnings.includes(`${file}: ${message}`)) warnings.push(`${file}: ${message}`); } });
+  for (const name of result.files) {
+    const file = path.join(folder, name);
+    if (!seen.has(file) && fs.existsSync(file) && !name.endsWith('.json')) sources.push({ file, code: fs.readFileSync(file, 'utf8'), widget: true });
+  }
+  return result.drawn;
 }
 
 // The background script: one plain script in JavaScriptCore, no page around it.
@@ -240,10 +266,11 @@ function compare(a, b) {
 function checkSdk() {
   const used = new Map();
   const usedInBackground = new Map();
+  const usedInWidget = new Map();
   let startedOnPage = false;
   const needs = new Map();
   const need = (permission, what, file) => { if (!needs.has(permission)) needs.set(permission, { what, file }); };
-  for (const { file, code, background: inBackground } of sources) {
+  for (const { file, code, background: inBackground, widget: inWidget } of sources) {
     const text = code.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|[^:])\/\/.*$/gm, '$1');
     for (const match of text.matchAll(/\bfishpocket\s*\.\s*([A-Za-z_$][\w$]*)\s*\.\s*([A-Za-z_$][\w$]*)(?:\s*\.\s*([A-Za-z_$][\w$]*))?/g)) {
       // `music.catalog.search` is three deep; `music.catalog` alone is the group, not a method.
@@ -251,7 +278,8 @@ function checkSdk() {
       const name = three && (sdk.methods[three] || !sdk.methods[`${match[1]}.${match[2]}`]) ? three : `${match[1]}.${match[2]}`;
       if (!used.has(name)) used.set(name, file);
       if (inBackground && !usedInBackground.has(name)) usedInBackground.set(name, file);
-      if (!inBackground) startedOnPage ||= name === 'background.start';
+      if (inWidget && !usedInWidget.has(name)) usedInWidget.set(name, file);
+      if (!inBackground && !inWidget) startedOnPage ||= name === 'background.start';
     }
     // The same calls through another name (`const fp = window.fishpocket`, `const { calendar } =
     // fishpocket`). Only for what needs a permission: missing it, the app fails when it runs.
@@ -292,6 +320,10 @@ function checkSdk() {
     const method = sdk.methods[name];
     if (method && !method.inBackground) problem(file, `fishpocket.${name} does not work in a background script: it needs the page (see references/sdk.md)`);
   }
+  for (const [name, file] of usedInWidget) {
+    const method = sdk.methods[name];
+    if (method && !method.inWidget) problem(file, `fishpocket.${name} does not work in a widget: it has fishpocket.storage (get, set, remove, keys) and fetch (see references/widgets.md)`);
+  }
   if (background) {
     need('background', 'the background script', manifest);
     if (!startedOnPage) {
@@ -320,3 +352,4 @@ if (problems.length) {
 }
 const checked = [...seen].filter((file) => modules.has(path.extname(file))).length;
 console.log(`${id}: OK (${checked} module${checked === 1 ? '' : 's'} checked). Open it with [name](fishapp://${id}).`);
+if (drawn) console.log(`${drawn} widget${drawn === 1 ? '' : 's'} run at every size, each button tapped. Now look at them: open fishapp://${id}/__fishapp/widgets in your browser.`);

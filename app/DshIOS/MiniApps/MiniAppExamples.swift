@@ -67,13 +67,15 @@ enum MiniAppExamples {
     }
 
     /// Goes up when an example in the bundle is redone.
-    private static let revision = 5
+    private static let revision = 6
     private static let revisionKey = "dsh.miniApps.examplesRevision"
     /// The examples as earlier versions shipped them (`fingerprint`). A copy still like one of
     /// these is replaced by the bundle's; one the user had changed is theirs and stays. What the
     /// example stored is kept either way, so a redone example must still read it.
     private static let shipped: [String: Set<String>] = [
-        "days": ["3f54f6ad6835d2b6ac046cb67ccd96b968d8dc32d39331529c14a9d5de15f8a1", "481a122d6f5596d6019031eacb23b8c785e61fe7cf7e0c4dc378779f7ecb8af7",
+        // "days" and "habits": before they had a home-screen widget (the first of each).
+        "days": ["76879630120036bb3a97bc66ad7a096133254844dc259772fbbe4140e7836abd",
+                 "3f54f6ad6835d2b6ac046cb67ccd96b968d8dc32d39331529c14a9d5de15f8a1", "481a122d6f5596d6019031eacb23b8c785e61fe7cf7e0c4dc378779f7ecb8af7",
                  // Before it had sounds.
                  "f9213fccd8d93c1f5854e6ec419a7110f12694774f3085ac4d054eca69215753",
                  // Before it kept its data with fishpocket.storage (this and the rest below).
@@ -86,7 +88,8 @@ enum MiniAppExamples {
                        "3d1d511f9ea001908f79458724d9e8810c810586b3997ef8f63988b0e678807c",
                        "8e03ad1c255d3c3239b5dd127b2203b7953e3a4ece04ff026010ddd86c908147",
                        "176e3879a9d94bf3744f38dd9fb95743d62075cd7bb1c3598d3da2df5057aada"],
-        "habits": ["f53ade7247051e53e4f58ae8c6c5baed1cfab66d1444b98dbca1300dcad41fad", "1c5d80a09bf8a08c3e496ef9020167b6fe2b560f25687cad7fa0e44aac201b2b"],
+        "habits": ["43b3ea8299052c9270a78d51f077a3ac05124950b1c3706a49d1d464ff080329",
+                   "f53ade7247051e53e4f58ae8c6c5baed1cfab66d1444b98dbca1300dcad41fad", "1c5d80a09bf8a08c3e496ef9020167b6fe2b560f25687cad7fa0e44aac201b2b"],
         // It only gained its icon, then fishpocket.storage.
         "pomodoro": ["b788c2e2be8b9f37fb46bc8ecfadb80c8f7db44624e00660b6e9883d78cdfc84", "3518ba13ab3c5c3303a50911c4b4b96be445aa99235f90e1469f77f90cd108e1"],
         // Before it stopped listening for a shake of the phone.

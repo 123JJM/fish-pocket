@@ -8,7 +8,7 @@ import Foundation
 ///
 /// The agent's browser opens apps on a copy (`preview`), so what it clicks while trying an app out
 /// does not land in the user's data.
-struct MiniAppData {
+struct MiniAppData: MiniAppWidgetStorage {
     let directory: URL
 
     static let folderName = ".data"
@@ -46,10 +46,7 @@ struct MiniAppData {
 
     /// Letters, digits, `_`, `-` and `.`, not first: the key is the file's name, so it can be
     /// nothing hidden, nothing outside the folder, and nothing a shell needs quoted.
-    static func validKey(_ key: String) -> Bool {
-        guard (1...128).contains(key.count), let first = key.unicodeScalars.first, first != "." && first != "-" else { return false }
-        return key.unicodeScalars.allSatisfy { ("a"..."z").contains($0) || ("A"..."Z").contains($0) || ("0"..."9").contains($0) || "_-.".unicodeScalars.contains($0) }
-    }
+    static func validKey(_ key: String) -> Bool { MiniAppWidgetKey.valid(key) }
 
     func file(_ key: String) -> URL { directory.appending(path: key + ".json") }
 
@@ -115,12 +112,22 @@ final class MiniAppDataWatcher {
     private var timer: Timer?
     private let changed: (String, String?) -> Void
     private let invalid: (String) -> Void
+    private var taken: NSObjectProtocol?
 
-    init(_ data: MiniAppData, changed: @escaping (_ key: String, _ json: String?) -> Void, invalid: @escaping (_ key: String) -> Void) {
-        self.data = data
+    init(_ app: String, changed: @escaping (_ key: String, _ json: String?) -> Void, invalid: @escaping (_ key: String) -> Void) {
+        data = MiniAppData.of(app)
         self.changed = changed
         self.invalid = invalid
         known = data.stamps()
+        // A widget's button: the page shows it at once, not a second later.
+        taken = NotificationCenter.default.addObserver(forName: .miniAppDataTaken, object: nil, queue: .main) { [weak self] note in
+            guard note.userInfo?["app"] as? String == app else { return }
+            MainActor.assumeIsolated { if self?.timer != nil { self?.look() } }
+        }
+    }
+
+    deinit {
+        if let taken { NotificationCenter.default.removeObserver(taken) }
     }
 
     func start() {

@@ -4,6 +4,7 @@
 // development machine there is no binding and they are simply not commands.
 import path from 'node:path';
 import { simpleWords } from '../direct.mjs';
+import { ffmpegHint, withHint } from '../hints.mjs';
 import { collect, startNativeProcess } from '../native-process.mjs';
 
 /** Names the shell gets as commands. */
@@ -51,7 +52,8 @@ export function planFfmpeg(argv) {
 export function startFfmpeg({ argv, cwd }) {
   const ffmpeg = binding();
   if (!ffmpeg) throw new Error('ffmpeg is not available');
-  return startNativeProcess(ffmpeg, { argv: argv.map(String), cwd: path.resolve('/', cwd ?? '/') });
+  // An encoder a desktop FFmpeg has and this one does not: say which one does the job here (hints.mjs).
+  return withHint(startNativeProcess(ffmpeg, { argv: argv.map(String), cwd: path.resolve('/', cwd ?? '/') }), ffmpegHint);
 }
 
 /** ffmpeg and ffprobe as just-bash commands (output collected, as a script's commands are). */

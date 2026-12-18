@@ -29,6 +29,8 @@ struct MiniApp: Identifiable, Hashable {
     /// The script that runs with the page closed (`background`, a `.js` file in the folder;
     /// MiniAppBackground.swift).
     var background: String? = nil
+    /// The home-screen widgets it brings (`widgets`; docs/mini-app-widgets.md), by key.
+    var widgets: [MiniAppWidgetSpec] = []
     /// Brought in from a file (`~/apps-imported`, MiniAppArchive.swift): someone else's code, so it
     /// runs restricted, with what a web page in Safari has and no more (`inImported` in sdk.json),
     /// until the user's own Agent reads it and makes it theirs under `~/apps`.
@@ -60,18 +62,7 @@ struct MiniApp: Identifiable, Hashable {
         guard validId(id), entry(in: folder) != nil else { return nil }
         let manifest = folder.appending(path: "app.json")
         let json = (try? Data(contentsOf: manifest)).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] } ?? [:]
-        // A string, or one per language (`{"zh-Hans": …, "en": …}`): the app's language, else English.
-        func text(_ raw: Any?) -> String? {
-            let value: String?
-            if let byLanguage = raw as? [String: String] {
-                let language = Bundle.main.preferredLocalizations.first ?? "en"
-                let base = language.split(separator: "-").first.map(String.init) ?? language
-                value = byLanguage[language] ?? byLanguage[base] ?? byLanguage["en"] ?? byLanguage.values.first
-            } else {
-                value = raw as? String
-            }
-            return value.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
-        }
+        func text(_ raw: Any?) -> String? { localized(raw) }
         func text(_ key: String) -> String? { text(json[key]) }
         let look = MiniAppIconBook.shared.look(folder, tabMark: text("tabIcon").flatMap(MiniAppTabMark.init(rawValue:)))
         // Each with its reason, a string or one per language; a capability named without one still counts.
@@ -81,16 +72,48 @@ struct MiniApp: Identifiable, Hashable {
                        color: text("color") ?? defaultColor, iconImage: look.image,
                        tabArt: look.tab, iconReview: look.review,
                        summary: text("description"), folder: folder, sdk: text("sdk"), permissions: permissions,
-                       background: text("background").flatMap(backgroundScript),
+                       background: text("background").flatMap { script($0, [".js"]) },
+                       widgets: widgets(json["widgets"]),
                        imported: folder.deletingLastPathComponent().lastPathComponent == MiniAppStore.importedFolderName)
     }
 
-    /// A `.js` file of the app's own, by its path in the folder: nothing hidden, nothing outside it.
-    private static func backgroundScript(_ path: String) -> String? {
+    /// A string, or one per language (`{"zh-Hans": …, "en": …}`): the app's language, else English.
+    private static func localized(_ raw: Any?) -> String? {
+        let value: String?
+        if let byLanguage = raw as? [String: String] {
+            let language = Bundle.main.preferredLocalizations.first ?? "en"
+            let base = language.split(separator: "-").first.map(String.init) ?? language
+            value = byLanguage[language] ?? byLanguage[base] ?? byLanguage["en"] ?? byLanguage.values.first
+        } else {
+            value = raw as? String
+        }
+        return value.map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }.flatMap { $0.isEmpty ? nil : $0 }
+    }
+
+    /// A script of the app's own, by its path in the folder: nothing hidden, nothing outside it.
+    private static func script(_ path: String, _ extensions: [String]) -> String? {
         let parts = path.split(separator: "/", omittingEmptySubsequences: false)
-        guard path.hasSuffix(".js"), !path.hasPrefix("/"), path.count <= 200,
+        guard extensions.contains(where: path.hasSuffix), !path.hasPrefix("/"), path.count <= 200,
               parts.allSatisfy({ !$0.isEmpty && !$0.hasPrefix(".") }) else { return nil }
         return path
+    }
+
+    static func widgets(in folder: URL) -> [MiniAppWidgetSpec] {
+        let json = (try? Data(contentsOf: folder.appending(path: "app.json"))).flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+        return widgets(json?["widgets"])
+    }
+
+    /// `app.json`'s `widgets`, sorted by key; one that names no script or no known size is left out
+    /// (the checker says so to the agent).
+    private static func widgets(_ raw: Any?) -> [MiniAppWidgetSpec] {
+        (raw as? [String: Any] ?? [:]).compactMap { key, value in
+            guard validId(key), let json = value as? [String: Any],
+                  let file = (json["file"] as? String).flatMap({ script($0, [".jsx", ".tsx", ".js", ".ts"]) }) else { return nil }
+            let sizes = MiniAppWidgetSpec.sizes.filter((json["sizes"] as? [String] ?? []).contains)
+            guard !sizes.isEmpty else { return nil }
+            return MiniAppWidgetSpec(key: key, name: localized(json["name"]).map { String($0.prefix(40)) } ?? key, file: file,
+                                     api: json["api"] as? Int ?? 1, sizes: sizes, refresh: (json["refresh"] as? Int).map { max($0, 15) })
+        }.sorted { $0.key < $1.key }
     }
 
     /// `index.html`, else the first of `componentEntries`.
@@ -116,6 +139,20 @@ struct MiniApp: Identifiable, Hashable {
               scalar.properties.isEmojiPresentation || first.unicodeScalars.count > 1 else { return nil }
         return String(first)
     }
+}
+
+/// One widget of an app, as its `app.json` declares it under `widgets`.
+struct MiniAppWidgetSpec: Hashable {
+    let key: String
+    let name: String
+    /// Its script, by its path in the app's folder.
+    let file: String
+    let api: Int
+    let sizes: [String]
+    /// Minutes between looks for fresh data; nil: only when the app's data changes.
+    let refresh: Int?
+
+    static let sizes = MiniAppWidgetInfo.allSizes
 }
 
 /// The apps in `~/apps`, newest first by when each was made. Opening or changing one doesn't move
@@ -237,6 +274,7 @@ final class MiniAppStore {
             let apps = apps
             Task.detached(priority: .utility) {
                 for app in apps { await MiniAppPublisher.shared.publish(app) }
+                await MiniAppWidgetSync.shared.update(apps)
             }
         }
         let write: @Sendable () -> Void = { [catalog = read.catalog, images = read.images] in

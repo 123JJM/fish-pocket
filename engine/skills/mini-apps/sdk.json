@@ -1,11 +1,11 @@
 {
-  "$comment": "The Mini App SDK (`window.fishpocket`): every method, the SDK version it came in, and the permission an app must declare to call it. The app reads this file (MiniAppSDK.swift), the checker reads it (scripts/check.mjs), the tests read it. Within a major version methods are only ever added, never changed or removed. `inBackground`: the method also works in the app's background script (app.json \"background\"). `inImported`: the method also works in an app imported from a file (~/apps-imported), which runs restricted to what a web page has until the user's own Agent makes it theirs; every other call there fails with code `restricted`. `kind`: `agent`, `native` and `background` work only in the app the user opened, not in the agent's browser; storage (no kind) and `network` work there too.",
-  "version": "1.2",
+  "$comment": "The Mini App SDK (`window.fishpocket`): every method, the SDK version it came in, and the permission an app must declare to call it. The app reads this file (MiniAppSDK.swift), the checker reads it (scripts/check.mjs), the tests read it. Within a major version methods are only ever added, never changed or removed. `inBackground`: the method also works in the app's background script (app.json \"background\"). `inWidget`: the method also works in the app's home-screen widgets (app.json \"widgets\", widget-api.json). `inImported`: the method also works in an app imported from a file (~/apps-imported), which runs restricted to what a web page has until the user's own Agent makes it theirs; every other call there fails with code `restricted`. `kind`: `agent`, `native` and `background` work only in the app the user opened, not in the agent's browser; storage (no kind) and `network` work there too.",
+  "version": "1.3",
   "methods": {
-    "storage.get": { "since": "1.0", "inBackground": true, "inImported": true },
-    "storage.set": { "since": "1.0", "inBackground": true, "inImported": true },
-    "storage.remove": { "since": "1.0", "inBackground": true, "inImported": true },
-    "storage.keys": { "since": "1.0", "inBackground": true, "inImported": true },
+    "storage.get": { "since": "1.0", "inBackground": true, "inWidget": true, "inImported": true },
+    "storage.set": { "since": "1.0", "inBackground": true, "inWidget": true, "inImported": true },
+    "storage.remove": { "since": "1.0", "inBackground": true, "inWidget": true, "inImported": true },
+    "storage.keys": { "since": "1.0", "inBackground": true, "inWidget": true, "inImported": true },
     "storage.onChange": { "since": "1.0", "inImported": true },
     "agent.run": { "since": "1.0", "kind": "agent", "inBackground": true },
     "agent.start": { "since": "1.0", "kind": "agent", "inBackground": true },
@@ -46,6 +46,7 @@
     "agent.run({images})": { "since": "1.1" },
     "agent.run({model, effort})": { "since": "1.1" }
   },
+  "widgets": { "since": "1.3" },
   "web": {
     "navigator.geolocation": { "permission": "location" },
     "getUserMedia({video})": { "permission": "camera" },

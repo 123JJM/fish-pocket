@@ -1,0 +1,10 @@
+{
+  "name": "体重",
+  "icon": "⚖️",
+  "color": "#0E9C8C",
+  "description": "每天记一笔，看最近的曲线",
+  "sdk": "1.3",
+  "widgets": {
+    "curve": { "api": 1, "name": "体重曲线", "file": "widgets/curve.jsx", "sizes": ["small", "medium", "large"] }
+  }
+}
