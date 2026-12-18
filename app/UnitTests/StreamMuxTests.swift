@@ -43,6 +43,12 @@ enum StreamMuxTests {
         } catch let error as URLError where error.code == .timedOut {}
     }
 
+    /// The stream ends one way or another once its socket is gone.
+    static func expectEnd(_ iterator: AsyncThrowingStream<JSON, Error>.Iterator) async throws {
+        var iterator = iterator
+        do { while try await iterator.next() != nil {} } catch {}
+    }
+
     static func main() async throws {
         Task.detached {
             try? await Task.sleep(for: .seconds(15))
@@ -64,11 +70,11 @@ enum StreamMuxTests {
         listener.start(queue: queue)
         while (listener.port?.rawValue ?? 0) == 0 { try await Task.sleep(for: .milliseconds(10)) }
         let url = URL(string: "http://127.0.0.1:\(listener.port!.rawValue)")!
-        let mux = StreamMux(client: EngineClient(launchURL: url), readyTimeout: .milliseconds(800), pingTimeout: .milliseconds(400))
+        let mux = StreamMux(client: EngineClient(launchURL: url), quiet: .milliseconds(400), limit: .milliseconds(1500))
         var sockets = connections.makeAsyncIterator()
 
-        // All followers share one connection. Missing ready must end them all, including
-        // the events stream even if other subscriptions still receive messages.
+        // All followers share one connection. A socket gone quiet ends them all, the events
+        // stream included, even after other subscriptions had received messages.
         let events = mux.open("$events", [:])
         let workspace = mux.open("workspace/follow", [:])
         let first = await sockets.next()!
@@ -81,6 +87,53 @@ enum StreamMuxTests {
         try await expectTimeout(events)
         try await expectTimeout(workspace)
         first.cancel()
+
+        // A busy engine: ready comes past the quiet limit, but the socket kept talking all along.
+        // Nothing is dropped.
+        let busyEvents = mux.open("$events", [:])
+        let busyWork = mux.open("workspace/follow", [:])
+        let busy = await sockets.next()!
+        let busyOpens = [await receive(busy), await receive(busy)]
+        let busyEventsId = busyOpens.first { $0["endpoint"].string == "$events" }!["streamId"]
+        let busyWorkId = busyOpens.first { $0["endpoint"].string == "workspace/follow" }!["streamId"]
+        let chatter = Task {
+            for _ in 0..<6 {
+                try? await Task.sleep(for: .milliseconds(150))
+                send(busy, ["type": "item", "streamId": busyWorkId, "value": ["type": "update"]])
+            }
+            send(busy, ["type": "item", "streamId": busyEventsId, "value": ["type": "ready"]])
+        }
+        var busyIterator = busyEvents.makeAsyncIterator()
+        let lateReady = try await busyIterator.next()
+        precondition(lateReady?["type"].string == "ready")
+        await chatter.value
+        var updates = busyWork.makeAsyncIterator()
+        for _ in 0..<6 {
+            let update = try await updates.next()
+            precondition(update?["type"].string == "update")
+        }
+        busy.cancel()
+        try await expectEnd(busyIterator)
+        try await expectEnd(updates)
+
+        // Talking but never answering: the check still gives up at the limit.
+        let mute = mux.open("$events", [:])
+        let muteWork = mux.open("workspace/follow", [:])
+        let chatty = await sockets.next()!
+        let chattyOpens = [await receive(chatty), await receive(chatty)]
+        let chattyWorkId = chattyOpens.first { $0["endpoint"].string == "workspace/follow" }!["streamId"]
+        let noise = Task {
+            for _ in 0..<9 {
+                try? await Task.sleep(for: .milliseconds(150))
+                send(chatty, ["type": "item", "streamId": chattyWorkId, "value": ["type": "update"]])
+            }
+        }
+        let began = ContinuousClock.now
+        try await expectTimeout(mute)
+        precondition(ContinuousClock.now - began >= .milliseconds(1200), "gave up before the limit")
+        noise.cancel()
+        _ = muteWork
+        chatty.cancel()
 
         // A healthy foreground ping and the old ready deadline both leave the new stream up.
         let next = mux.open("$events", [:])
@@ -98,6 +151,21 @@ enum StreamMuxTests {
         let event = try await iterator.next()
         precondition(event?["type"].string == "emit")
 
+        // A pong late past the quiet limit, from an engine that kept sending: still alive.
+        mux.checkConnection()
+        for _ in 0..<5 {
+            try await Task.sleep(for: .milliseconds(150))
+            send(second, ["type": "item", "streamId": id, "value": ["type": "emit"]])
+            let emitted = try await iterator.next()
+            precondition(emitted?["type"].string == "emit")
+        }
+        let latePing = await receive(second)
+        precondition(latePing["type"].string == "ping")
+        try await Task.sleep(for: .milliseconds(600))
+        send(second, ["type": "item", "streamId": id, "value": ["type": "emit"]])
+        let afterPong = try await iterator.next()
+        precondition(afterPong?["type"].string == "emit")
+
         // A silent socket after suspension: the consumer gets to retry on a fresh socket.
         mux.checkConnection()
         try await expectTimeout(next)
@@ -108,6 +176,6 @@ enum StreamMuxTests {
         send(third, ["type": "end", "streamId": lastId])
         for try await _ in last { fatalError("unexpected event") }
         third.cancel()
-        print("StreamMux: missing ready, healthy ping, missed pong and reconnection passed")
+        print("StreamMux: quiet socket, busy engine, limit, healthy and late ping, missed pong and reconnection passed")
     }
 }

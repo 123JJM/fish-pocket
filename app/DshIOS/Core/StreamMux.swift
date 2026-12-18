@@ -16,13 +16,21 @@ final class StreamMux: NSObject, @unchecked Sendable, URLSessionWebSocketDelegat
     /// to just that request on just that socket, never to a later connection.
     private enum Check: Equatable { case ready(String), pong(UUID) }
     private var pending: Check?
-    private let readyTimeout: Duration
-    private let pingTimeout: Duration
+    /// When the current socket last delivered anything: a frame or a pong.
+    private var heard = ContinuousClock.now
+    /// A check fails once the socket has said nothing at all for this long. A busy engine is
+    /// late, not gone: it is one thread, and a long turn, a session read on the phone's slow
+    /// JavaScript or the reconnect's own burst of follows can hold it for several seconds.
+    /// Cutting the socket then drops every follow at once, and their reopening is more work for
+    /// the same busy engine, which then misses the next deadline too.
+    private let quiet: Duration
+    /// While the socket keeps talking, a check still gives up after this long.
+    private let limit: Duration
 
-    init(client: EngineClient, readyTimeout: Duration = .seconds(10), pingTimeout: Duration = .seconds(5)) {
+    init(client: EngineClient, quiet: Duration = .seconds(20), limit: Duration = .seconds(60)) {
         self.client = client
-        self.readyTimeout = readyTimeout
-        self.pingTimeout = pingTimeout
+        self.quiet = quiet
+        self.limit = limit
     }
 
     /// Open one logical stream; the sequence ends with the engine's `end`, throws its `error`,
@@ -39,7 +47,7 @@ final class StreamMux: NSObject, @unchecked Sendable, URLSessionWebSocketDelegat
         let socket = lock.withLock {
             let socket = socketLocked()
             streams[streamId] = continuation
-            if endpoint == "$events" { expect(.ready(streamId), on: socket, within: readyTimeout) }
+            if endpoint == "$events" { expect(.ready(streamId), on: socket) }
             return socket
         }
         continuation.onTermination = { [weak self] reason in
@@ -76,6 +84,7 @@ final class StreamMux: NSObject, @unchecked Sendable, URLSessionWebSocketDelegat
         socket.delegate = self
         socket.maximumMessageSize = 64 * 1024 * 1024
         task = socket
+        heard = .now
         socket.resume()
         receive(on: socket)
         return socket
@@ -102,23 +111,50 @@ final class StreamMux: NSObject, @unchecked Sendable, URLSessionWebSocketDelegat
         let check = Check.pong(UUID())
         let socket = lock.withLock { () -> URLSessionWebSocketTask? in
             guard let task, pending == nil else { return nil }
-            expect(check, on: task, within: pingTimeout)
+            expect(check, on: task)
             return task
         }
         socket?.sendPing { [weak self, weak socket] error in
             guard let self, let socket else { return }
             if let error { self.drop(socket, error, ifPending: check) }
-            else { self.lock.withLock { if self.pending == check { self.pending = nil } } }
+            else {
+                self.lock.withLock {
+                    guard self.task === socket else { return }
+                    self.heard = .now
+                    if self.pending == check { self.pending = nil }
+                }
+            }
         }
     }
 
     /// Called under the lock. The reply and timeout race under that same lock in dispatch/drop.
-    private func expect(_ check: Check, on socket: URLSessionWebSocketTask, within timeout: Duration) {
+    /// A dead socket fails at once (a write or read errors); this deadline is for one that never
+    /// answers. Anything the socket delivers in the meantime shows it alive, and the wait goes on.
+    private func expect(_ check: Check, on socket: URLSessionWebSocketTask) {
         pending = check
-        Task { [weak self, weak socket] in
-            try? await Task.sleep(for: timeout)
-            guard !Task.isCancelled, let socket else { return }
-            self?.drop(socket, URLError(.timedOut), ifPending: check)
+        let start = ContinuousClock.now
+        Task { [weak self, weak socket, quiet = self.quiet, limit = self.limit] in
+            var wait = quiet
+            while true {
+                try? await Task.sleep(for: wait)
+                guard !Task.isCancelled, let self, let socket else { return }
+                // nil: give up on the socket; zero: answered or no longer this socket's.
+                let next = self.lock.withLock { () -> Duration? in
+                    guard self.task === socket, self.pending == check else { return .zero }
+                    let now = ContinuousClock.now
+                    let silent = now - max(self.heard, start)
+                    if silent >= quiet || now - start >= limit { return nil }
+                    return min(quiet - silent, limit - (now - start))
+                }
+                guard let next else {
+                    let waited = (ContinuousClock.now - start).components.seconds
+                    EngineClient.note("engine connection: no answer in \(waited) s; reconnecting")
+                    self.drop(socket, URLError(.timedOut), ifPending: check)
+                    return
+                }
+                if next == .zero { return }
+                wait = next
+            }
         }
     }
 
@@ -133,6 +169,7 @@ final class StreamMux: NSObject, @unchecked Sendable, URLSessionWebSocketDelegat
                 case .data(let bytes): data = bytes
                 @unknown default: data = Data()
                 }
+                self.lock.withLock { if self.task === task { self.heard = .now } }
                 if let frame = try? JSON.parse(data) { self.dispatch(frame) }
                 if self.lock.withLock({ self.task === task }) { self.receive(on: task) }
             case .failure(let error):
