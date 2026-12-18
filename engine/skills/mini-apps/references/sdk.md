@@ -2,6 +2,21 @@
 
 `window.fishpocket`, version 1.2. It is in every page of a Mini App before the app's own scripts, in Fish Pocket only: anywhere else it is missing. Each method's version and what it needs are listed in `/opt/dsh/nodejs-project/skills/mini-apps/sdk.json`, which the checker reads.
 
+## Contents
+
+Read "app.json" and "Calling", then only the part for what the app uses.
+
+- app.json: `sdk`, `permissions`, `background`, `widgets`
+- Calling: promises, the error codes, `canUse`
+- storage: the app's data
+- agent: sending you a message, photos, models, answers that outlast the page
+- location, calendar, camera, microphone, photos, device (vibration, screen), music, weather
+- net: `net.fetch`, for an API the page's own `fetch` cannot read
+- background: a script that runs with the page closed
+- Not in the SDK: picking photos and files, what an app cannot have
+
+The examples in `~/apps` show each in a real app: `ai-camera` asks the agent about a photo, `receipts` gets JSON back from the agent and saves it, `what-to-eat` uses location, `mood-mix` turns the agent's picks into Apple Music songs, `out-the-door` shows the weather and asks the agent what to wear, `habits` and `diary` ask for a short review, `days` and `pomodoro` use the calendar, `fruit-flip` saves a picture to Photos. All keep their data with `storage` (their `saved.js`). Those that call the agent run on DeepSeek Flash with thinking off when the user has it, for quick short answers (their `flash.js`).
+
 ## app.json
 
 ```json

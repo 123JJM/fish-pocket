@@ -2,7 +2,19 @@
 
 A widget shows part of a Mini App on the home screen: today's numbers, the next thing to do, a button that ticks something off. It is one file of the app's, written in JSX, and it reads and writes the same `fishpocket.storage` as the page. It is not a page: no React, no hooks, no DOM, no CSS, no scrolling. iOS draws a few still pictures ahead of time from what your code returns, and runs your code again when there is a reason to.
 
-Read this file whole before writing one. What a widget may be written with is fixed: only what is listed here exists.
+Read this file whole before writing one. What a widget may be written with is fixed: only what is listed here exists. `~/apps/habits` and `~/apps/days` each have one that shares its data code with the page (their `widgets/` and `data.js`).
+
+## Contents
+
+- app.json: naming the widget, its `sizes`, `refresh`
+- The file: an example, and its four exports (`load`, `actions`, `redrawAt`, the picture)
+- Elements: every element and prop, fonts, colours
+- Sizes: the room each size has, what each is for, what shows before anything is saved
+- Taps: `Link` and `Button`
+- With the page: one set of data
+- Limits
+- Check it and look at it
+- Changing one that is on the home screen
 
 ## app.json
 
@@ -140,8 +152,8 @@ The order is fixed, whatever order you write: padding, size, background, corners
 | `large` | 306 × 322 | 268 × 268 | 380 × 394 |
 | `extraLarge` | 306 × 518 | 268 × 432 | 380 × 630 |
 
-- What each is for. Small: one number or one thing, and at most one button. Medium: two parts side by side, or three rows. Large: a list or a grid. Extra large (iOS 27 on): what large has, and a second part worth the room, such as the month above today's list. Each size you make gets its own layout for its own amount of content: do not stretch one over another, and leave a size out when there is nothing more to put in it.
-- They go on the home screen of an iPhone, an iPhone Duo (folded and open) and an iPad, from iOS 17 on; the smallest above is an iPad's, the largest an open Duo's. An iPad also has a wide extra-large size, about 596 × 268, drawn with your `large`: let rows and columns `fill` the width.
+- What each is for. Small: one number or one thing, and at most one button. Medium: two parts side by side, or three rows. Large: a list or a grid. Extra large: what large has, and a second part worth the room, such as the month above today's list. Each size you make gets its own layout for its own amount of content: do not stretch one over another, and leave a size out when there is nothing more to put in it.
+- The smallest above is an iPad's, the largest an open iPhone Duo's. An iPad also has a wide size, about 596 × 268, drawn with your `large`: let rows and columns `fill` the width.
 - Work out how many rows fit from `size.height`, never a fixed count: `data.items.slice(0, Math.floor((size.height - 16) / 32))`.
 - It is glanced at from arm's length. One thing large, the rest small and quiet. The label under it says only Fish Pocket, so a small title helps where it is not plain what it shows.
 - Draw "everything done" and "none left" as well.
@@ -170,13 +182,13 @@ A photo of the user's: the page draws it small on a canvas (600 points at most) 
 ## Check it and look at it
 
 1. `mini-app check <id>` runs every widget on a copy of the user's data, at every size you list and at the later times it asks for, and taps every button. Fix what it reports.
-2. Then look: `browser open fishapp://<id>/__fishapp/widgets`, then `browser screenshot --full-page true --out /tmp/widgets.png`, and read that picture once. It shows every widget at every size, light and dark, drawn by the app itself, and lists what has too little room, there or on the smallest screen. A long name that ends in … is fine; a label or a number that does is not. It draws the same copy of the data the app's page has in your browser, and has no `fishpocket` itself: to see the widget with something in it, open `fishapp://<id>/`, save some there (`browser evaluate 'return fishpocket.storage.set("cups", {"2026-12-18": 5})'`), and open the widgets again.
+2. Then look: `browser open fishapp://<id>/__fishapp/widgets`, then `browser screenshot --full-page true --out /tmp/widgets.png`, and read that picture once. It shows every widget at every size you list, light and dark, drawn by the app itself, and lists what has too little room, there or on the smallest screen. A long name that ends in … is fine; a label or a number that does is not. It draws the copy of the data the app's page has in your browser: to see it with something in it, open `fishapp://<id>/`, save some there (`browser evaluate 'return fishpocket.storage.set("cups", {"2026-12-18": 5})'`), and open the widgets again.
 
 Mend what is broken, cut or unreadable. What could only be a little prettier, leave: the user is waiting for it, sees it in the chat as soon as you answer, and will say what to change.
 
 When the user says a widget shows an error, read `~/apps/<id>/.widget.log`.
 
-The app's card under your reply shows the widget at work, and its button 添加到主屏幕 (Add to Home Screen) the steps to place it, so do not write them out. If the user asks: touch and hold an empty spot on the home screen, add a widget, search for Fish Pocket, take 我的小组件 (My Widgets) in the size they want, then pick this one. You cannot place it for them.
+The app's card under your reply shows the widget at work, and its button 添加到主屏幕 (Add to Home Screen) the steps to place it: point the user to it, and do not write the steps out. You cannot place it for them.
 
 ## Changing one that is on the home screen
 
