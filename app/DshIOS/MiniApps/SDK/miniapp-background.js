@@ -88,7 +88,7 @@
       var url = typeof input === 'string' ? input : input && input.url ? String(input.url) : String(input);
       var body = init.body;
       if (body != null && typeof body !== 'string') {
-        reject(new TypeError('fetch in a background script sends text: JSON.stringify the body'));
+        reject(new TypeError('fetch sends text here: JSON.stringify the body'));
         return;
       }
       var id = ++nextFetch;
@@ -122,5 +122,5 @@
     resolve(reply);
   };
   // What the SDK checks a picture against; there are none here.
-  if (typeof g.Blob === 'undefined') g.Blob = function Blob() { throw new TypeError('Blob is not available in a background script'); };
+  if (typeof g.Blob === 'undefined') g.Blob = function Blob() { throw new TypeError('Blob is not available here'); };
 })(globalThis.__fishpocketNative);

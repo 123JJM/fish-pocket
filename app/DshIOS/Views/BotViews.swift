@@ -222,6 +222,8 @@ struct BotHomeView: View {
     @State private var hits: [ChatHit] = []
     /// The chat pages read for this search, by Bot: read once while the search field is in use.
     @State private var chatPages: [String: [JSON]] = [:]
+    /// What was said in the groups that holds the search words (ds-bot's `group-search`), newest first.
+    @State private var roomHits: [RoomSearchHit] = []
 
     struct ChatHit: Identifiable {
         let id: String
@@ -289,17 +291,25 @@ struct BotHomeView: View {
 
     /// What the user and each Bot said in its own chat, searched here: the engine on a phone
     /// keeps no session index, so the chats' recent pages are read (ds-bot's `chat`) and matched.
-    /// A group's messages are not in those pages; groups match by name, members and last line.
+    /// A group's messages are searched whole in its book by ds-bot (`group-search`).
     private func searchMessages() async {
         let words = needle
         guard words.count >= 2 else {
             hits = []
+            roomHits = []
             if words.isEmpty { chatPages = [:] }
             return
         }
         try? await Task.sleep(for: .milliseconds(300))
         if Task.isCancelled { return }
         let team = app.botTeam
+        var inRooms: [RoomSearchHit] = []
+        for room in team.rooms {
+            guard let page = try? await RoomSearchHit.search(team, roomId: room.id, query: words) else { continue }
+            if Task.isCancelled { return }
+            inRooms += page.hits
+        }
+        roomHits = Array(inRooms.sorted { $0.time > $1.time }.prefix(30))
         var found: [ChatHit] = []
         for bot in team.bots {
             if chatPages[bot.id] == nil {
@@ -352,14 +362,14 @@ struct BotHomeView: View {
         .listStyle(.plain)
         .scrollContentBackground(.hidden)
         .tabEdgesSoftened()
-        .searchable(text: $query, isPresented: $searchActive, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "搜索 Bot、群聊和私聊记录")
+        .searchable(text: $query, isPresented: $searchActive, placement: .navigationBarDrawer(displayMode: .automatic), prompt: "搜索 Bot、群聊和聊天记录")
         .textInputAutocapitalization(.never)
         .autocorrectionDisabled()
     }
 
     // MARK: Search
 
-    /// What matches: Bots and groups by name, then what was said in the Bots' own chats.
+    /// What matches: Bots and groups by name, then what was said in the Bots' own chats and in the groups.
     @ViewBuilder
     private var searchRows: some View {
         let team = app.botTeam
@@ -389,7 +399,19 @@ struct BotHomeView: View {
                 }
             }
         }
-        if botList.isEmpty && roomList.isEmpty && hits.isEmpty {
+        if !roomHits.isEmpty {
+            let terms = RoomSearchHit.terms(needle)
+            Section("群聊里说过的") {
+                ForEach(roomHits) { hit in
+                    Button { pick(.room(hit.roomId)) } label: {
+                        RoomSearchHitRow(hit: hit, terms: terms, roomName: team.room(hit.roomId).map { team.name(of: $0) })
+                    }
+                    .buttonStyle(.plain)
+                    .listRowBackground(Color.clear)
+                }
+            }
+        }
+        if botList.isEmpty && roomList.isEmpty && hits.isEmpty && roomHits.isEmpty {
             Section { Text("没有找到「\(query)」").font(.footnote).foregroundStyle(Palette.secondary).listRowBackground(Color.clear) }
         }
     }
@@ -514,7 +536,7 @@ struct BotHomeView: View {
                         Text(Date(timeIntervalSince1970: hit.time / 1000), format: .dateTime.month().day().hour().minute()).font(.caption2).foregroundStyle(Palette.faint)
                     }
                 }
-                Text(hit.snippet).font(.footnote).foregroundStyle(Palette.secondary).lineLimit(2)
+                Text(RoomSearchHit.marked(hit.snippet, terms: [needle])).font(.footnote).foregroundStyle(Palette.secondary).lineLimit(2)
             }
         }
         .contentShape(Rectangle())

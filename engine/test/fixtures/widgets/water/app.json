@@ -1,0 +1,10 @@
+{
+  "name": "喝水",
+  "icon": "💧",
+  "color": "#32ADE6",
+  "description": "记一下今天喝了多少水",
+  "sdk": "1.3",
+  "widgets": {
+    "today": { "api": 1, "name": "今天喝水", "file": "widgets/today.jsx", "sizes": ["small", "medium"] }
+  }
+}

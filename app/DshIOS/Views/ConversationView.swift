@@ -454,9 +454,7 @@ struct ConversationView: View {
                 ToolbarItem(placement: .topBarLeading) { DrawerButton(action: openDrawer) }
             }
             if let bot {
-                // Beside the bar's leading buttons the bar gives an item only what it asks for:
-                // without this the name is squeezed out and only the avatar is left.
-                ToolbarItem(placement: titlePlacement) { bot.title.fixedSize(horizontal: titleBesideWorkbench, vertical: false) }
+                title { bot.title }
             }
             // As the web keeps 新会话 in its sidebar, the bar keeps it one tap away: no drawer
             // first. A blank conversation is already a new one, so it only shows on a started one.
@@ -483,11 +481,11 @@ struct ConversationView: View {
                                 .accessibilityLabel("返回父会话")
                         }
                     }
-                    ToolbarItem(placement: titlePlacement) { SubagentSwitcher(sessionId: sessionId).fixedSize(horizontal: titleBesideWorkbench, vertical: false) }
+                    title { SubagentSwitcher(sessionId: sessionId) }
                 } else if blank || (!model.loaded && app.sessions[sessionId]?.blank == true) {
                     ToolbarItem(placement: .principal) { ModelPicker(model: model, context: context) }
                 } else {
-                    ToolbarItem(placement: titlePlacement) {
+                    title {
                         SessionTitleMenu(
                             // 新会话 sits beside the drawer button on every started conversation,
                             // so on a phone the title always makes room for it.
@@ -497,8 +495,6 @@ struct ConversationView: View {
                             shareImage: { sharing = ShareFocus(turn: nil) },
                             chooseVoice: { headerSheet = .voice }
                         ) { headerSheet = .logExport }
-                        // Beside the workbench, as the Bot's title above: at its full length.
-                        .fixedSize(horizontal: titleBesideWorkbench, vertical: false)
                     }
                 }
             }
@@ -644,9 +640,19 @@ struct ConversationView: View {
 
     // MARK: Workbench
 
-    /// The bar runs over the workbench too: centred, the title would sit on the column's edge.
-    private var titlePlacement: ToolbarItemPlacement {
-        titleBesideWorkbench ? .topBarLeading : .principal
+    /// The title in the bar. The bar runs over the workbench too: centred, the title would sit on the
+    /// column's edge, so beside the workbench it is at the leading side, at its full length, where the
+    /// bar gives an item only what it asks for (without that a Bot's name is squeezed out and only its
+    /// avatar is left). Two items, not one moved between the two places: moved back to the centre, the
+    /// bar kept the width it had beside the buttons there, and the title stayed a sliver showing
+    /// 「⌄ …」 (iPadOS 27, an open iPhone Duo) until another conversation was opened.
+    @ToolbarContentBuilder
+    private func title(@ViewBuilder _ content: () -> some View) -> some ToolbarContent {
+        if titleBesideWorkbench {
+            ToolbarItem(placement: .topBarLeading) { content().fixedSize(horizontal: true, vertical: false) }
+        } else {
+            ToolbarItem(placement: .principal) { content() }
+        }
     }
 
     /// The workbench opens beside the conversation where there is room, over it otherwise: in a

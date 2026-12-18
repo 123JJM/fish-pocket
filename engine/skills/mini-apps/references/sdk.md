@@ -2,6 +2,21 @@
 
 `window.fishpocket`, version 1.2. It is in every page of a Mini App before the app's own scripts, in Fish Pocket only: anywhere else it is missing. Each method's version and what it needs are listed in `/opt/dsh/nodejs-project/skills/mini-apps/sdk.json`, which the checker reads.
 
+## Contents
+
+Read "app.json" and "Calling", then only the part for what the app uses.
+
+- app.json: `sdk`, `permissions`, `background`, `widgets`
+- Calling: promises, the error codes, `canUse`
+- storage: the app's data
+- agent: sending you a message, photos, models, answers that outlast the page
+- location, calendar, camera, microphone, photos, device (vibration, screen), music, weather
+- net: `net.fetch`, for an API the page's own `fetch` cannot read
+- background: a script that runs with the page closed
+- Not in the SDK: picking photos and files, what an app cannot have
+
+The examples in `~/apps` show each in a real app: `ai-camera` asks the agent about a photo, `receipts` gets JSON back from the agent and saves it, `what-to-eat` uses location, `mood-mix` turns the agent's picks into Apple Music songs, `out-the-door` shows the weather and asks the agent what to wear, `habits` and `diary` ask for a short review, `days` and `pomodoro` use the calendar, `fruit-flip` saves a picture to Photos. All keep their data with `storage` (their `saved.js`). Those that call the agent run on DeepSeek Flash with thinking off when the user has it, for quick short answers (their `flash.js`).
+
 ## app.json
 
 ```json
@@ -17,8 +32,9 @@
 }
 ```
 
-- `sdk`: the version the app was written for: `"1.2"` for a new app. A Fish Pocket older than that shows an update screen instead of the app. 1.2 added `net.fetch`; an app that does not use it still works with `"1.1"`. 1.1 added `images`, `model` and `effort` to `agent.run` and `agent.start`, `agent.reply`, `agent.models`, music, weather and background scripts; an app that uses none of them still works with `"1.0"`.
+- `sdk`: the version the app was written for: `"1.2"` for a new app. A Fish Pocket older than that shows an update screen instead of the app. 1.3 added home-screen widgets (`references/widgets.md`): an app with one has `"sdk": "1.3"`. 1.2 added `net.fetch`; an app that does not use it still works with `"1.1"`. 1.1 added `images`, `model` and `effort` to `agent.run` and `agent.start`, `agent.reply`, `agent.models`, music, weather and background scripts; an app that uses none of them still works with `"1.0"`.
 - `background` (SDK 1.1): the app's background script, a `.js` file in its folder (see "background" below).
+- `widgets` (SDK 1.3): the app's home-screen widgets (`references/widgets.md`).
 - `permissions`: each capability the app uses, with one sentence the user reads on the card that asks them (in the user's language; or `{"zh-Hans": …, "en": …}` by language). `location` for `location.getCurrent` and `navigator.geolocation`; `calendar` for `calendar.getEvents`; `camera` for `getUserMedia` video; `microphone` for `getUserMedia` audio; `photos` for `photos.save`; `music` for every `music.*` method; `background` for `background.start` (and the `background` script). `calendar.addEvent` and `camera.scanCode` need none: the user sees the system's editor or the scanner and decides there. Vibration, keeping the screen on, the motion sensors, `weather.*` and `net.fetch` need none either.
 
 ## Calling

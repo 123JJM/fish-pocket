@@ -26,7 +26,7 @@ settings:
     # One version everywhere: the app, its extension, the App Store and the `v<version>` release tag.
     # Changing it sends the TestFlight public beta back through review: a beta build bumps the build number.
     # App Store and GitHub releases do bump it, or the update check never sees them.
-    MARKETING_VERSION: "1.2.6"
+    MARKETING_VERSION: "1.2.7"
     CURRENT_PROJECT_VERSION: "12"
     # UI strings: SwiftUI literals and String(localized:) go to the String Catalog at build time.
     SWIFT_EMIT_LOC_STRINGS: YES
@@ -116,6 +116,10 @@ targetTemplates:
         type: folder
         buildPhase: resources
       - path: Shared
+      # Running and drawing a Mini App's widget: the app does it for previews, as its extension does.
+      - path: MiniAppWidgetKit
+      - path: ../engine/skills/mini-apps/widget-api.json
+        buildPhase: resources
       # What the phone sends the watch and what the watch sends back.
       - path: WatchShared
       # Built by scripts/build-engine.sh; copied into the bundle as-is.
@@ -202,6 +206,8 @@ targetTemplates:
       - package: SwiftTerm
       - package: SwiftMath
       - target: DshLiveActivity${edition}
+      # What the person's Mini Apps put on the home screen.
+      - target: DshMiniAppWidgets${edition}
       # 系统分享面板里的 Fish Pocket：别的 App 分享的内容进新对话或某个 Bot 的输入框。
       - target: DshShare${edition}
       # The watch app rides inside the iPhone app and is installed with it.
@@ -490,6 +496,43 @@ targetTemplates:
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: $(DSH_BUNDLE_ID).LiveActivity
+  # The home-screen widgets the person's own Mini Apps bring (docs/mini-app-widgets.md): each drawn by
+  # a script their Agent wrote. An extension of its own, so that a script that hangs or takes too much
+  # memory takes down none of the app's own widgets, nor the call's Live Activity. The home screen
+  # knows a placed widget by this bundle ID and the kind: neither may ever change.
+  MiniAppWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: MiniAppWidgets
+      - path: MiniAppWidgetKit
+      - path: Shared/DshLink.swift
+      - path: Shared/Localizable.xcstrings
+      - path: DshIOS/Core/JSON.swift
+      # What a Mini App's script has outside a page, the same files the app runs them with.
+      - path: DshIOS/MiniApps/SDK
+        buildPhase: resources
+      - path: ../engine/skills/mini-apps/widget-api.json
+        buildPhase: resources
+    info:
+      path: MiniAppWidgets/Info.plist
+      properties:
+        CFBundleDisplayName: $(DSH_DISPLAY_NAME)
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations: [zh-Hans, zh-Hant, en, es, ja, ko]
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+        DshAppGroup: $(DSH_APP_GROUP)
+        DshURLScheme: $(DSH_URL_SCHEME)
+    entitlements:
+      path: MiniAppWidgets/DshMiniAppWidgets.entitlements
+      properties:
+        com.apple.security.application-groups: ["$(DSH_APP_GROUP)"]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: $(DSH_BUNDLE_ID).MiniAppWidgets
   # The share extension: what another app shares (text, links, pictures, files) is copied into
   # the App Group container and the app is opened on the composer it goes to (Shared/ShareInbox.swift).
   # No engine here: nothing is sent from the extension.
@@ -571,6 +614,8 @@ targets:
       edition: ""
   DshLiveActivity:
     templates: [LiveActivity]
+  DshMiniAppWidgets:
+    templates: [MiniAppWidgets]
   DshShare:
     templates: [Share]
   DshWatch:
@@ -587,6 +632,10 @@ targets:
       groups: [GlobalEdition]
   DshLiveActivityGlobal:
     templates: [LiveActivity]
+    settings:
+      groups: [GlobalEdition]
+  DshMiniAppWidgetsGlobal:
+    templates: [MiniAppWidgets]
     settings:
       groups: [GlobalEdition]
   DshShareGlobal:

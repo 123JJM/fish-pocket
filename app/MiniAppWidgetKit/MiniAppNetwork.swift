@@ -1,7 +1,7 @@
 import Foundation
 
 /// Requests a Mini App sends through Fish Pocket instead of its web view: `fishpocket.net.fetch` on
-/// a page, `fetch` in a background script. A web view holds a page to the browser's cross-origin
+/// a page, `fetch` in a background script or a widget. A web view holds a page to the browser's cross-origin
 /// rules, and many APIs do not allow a page at `fishapp://<id>` to read them; sent from here, a
 /// request reaches any address on the internet, as `curl` would. What goes out is the app's own:
 /// the method, headers and body are sent as given. Only these hold: an http or https address that
@@ -44,7 +44,9 @@ enum MiniAppNetwork {
 
     /// Sends one request. Fails with `invalid-argument` for an address it does not send to, and
     /// `network` when there is no answer or the answer is too large.
-    static func send(_ address: String, method: String, headers: [String: String], body: Data?, in session: URLSession = shared) async throws -> Reply {
+    /// With a `limit`, the answer goes to a file first, so that a larger one never takes memory (a
+    /// widget's process has 30 MB in all).
+    static func send(_ address: String, method: String, headers: [String: String], body: Data?, limit: Int? = nil, in session: URLSession = shared) async throws -> Reply {
         guard let url = URL(string: address), reachable(url) else {
             throw MiniAppSDKError("invalid-argument", "fetch takes an http or https address on the internet, not \(address)")
         }
@@ -54,7 +56,18 @@ enum MiniAppNetwork {
         request.httpBody = body
         let data: Data, response: URLResponse
         do {
-            (data, response) = try await session.data(for: request)
+            if let limit {
+                let file: URL
+                (file, response) = try await session.download(for: request)
+                defer { try? FileManager.default.removeItem(at: file) }
+                let size = try file.resourceValues(forKeys: [.fileSizeKey]).fileSize ?? 0
+                guard size <= limit else { throw MiniAppSDKError.tooLarge }
+                data = try Data(contentsOf: file)
+            } else {
+                (data, response) = try await session.data(for: request)
+            }
+        } catch let error as MiniAppSDKError {
+            throw error
         } catch {
             throw MiniAppSDKError("network", error.localizedDescription)
         }

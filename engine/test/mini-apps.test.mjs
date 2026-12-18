@@ -402,6 +402,25 @@ test('references/sdk.md describes every method and permission in sdk.json', () =
   assert.ok(reference.includes(`"sdk": "${sdk.version}"`));
 });
 
+test('SKILL.md is an overview that names every reference, one level deep', () => {
+  const dir = new URL('../skills/mini-apps/', import.meta.url);
+  const skill = fs.readFileSync(new URL('SKILL.md', dir), 'utf8');
+  const named = (text) => [...new Set([...text.matchAll(/`references\/([\w-]+\.md)`/g)].map((m) => m[1]))].sort();
+  const shipped = fs.readdirSync(new URL('references/', dir)).sort();
+  assert.deepEqual(named(skill), shipped);
+  // It is read whole by every conversation that touches a Mini App; what one kind of work needs is in
+  // its reference. The skill format asks for under 500 lines and about 5000 tokens.
+  const body = skill.slice(skill.indexOf('\n---\n', 4) + 5);
+  assert.ok(body.length < 12000, `SKILL.md's body is ${body.length} characters: move what one kind of work needs to its reference`);
+  for (const name of shipped) {
+    const text = fs.readFileSync(new URL(`references/${name}`, dir), 'utf8');
+    // A reference only points at its siblings where the work crosses over; no chain of them to follow.
+    for (const other of named(text)) assert.ok(shipped.includes(other), `${name} names ${other}`);
+    // A long one opens with its contents, so that a reader of its first lines knows what else is there.
+    if (text.split('\n').length > 100) assert.match(text.split('\n').slice(0, 30).join('\n'), /^## Contents$/m, name);
+  }
+});
+
 test('the bundled examples pass the checker', () => {
   const examples = new URL('../../app/DshIOS/MiniApps/MiniAppExamples/', import.meta.url).pathname;
   for (const id of fs.readdirSync(examples)) {

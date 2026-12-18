@@ -57,6 +57,22 @@ test('every command listed as existing exists', () => {
   assert.deepEqual(listed.filter((name) => !COMMANDS.has(name) && !builtin.has(name) && !appOnly.has(name)), []);
 });
 
+test('the page stays what any shell work needs, with each kind of work in a reference of its own', () => {
+  // Every conversation that loads the skill reads this page whole and carries it from then on; the
+  // skill format asks for under 500 lines and about 5000 tokens. What one kind of work needs (Node,
+  // Python, git, media, documents) goes in its reference, with the rules that hold without it here.
+  const body = text.slice(text.indexOf('\n---\n', 4) + 5);
+  assert.ok(body.length < 19000, `SKILL.md's body is ${body.length} characters: move what one kind of work needs to its reference`);
+  const dir = new URL('../skills/ios-environment/references/', import.meta.url);
+  for (const name of fs.readdirSync(dir)) {
+    const reference = fs.readFileSync(new URL(name, dir), 'utf8');
+    // No chain of references to follow: each is named by this page and names no other.
+    assert.deepEqual([...reference.matchAll(/`references\/[\w-]+\.md`/g)].map((m) => m[0]), [], name);
+    // A long one opens with its contents, so that a reader of its first lines knows what else is there.
+    if (reference.split('\n').length > 100) assert.match(reference.split('\n').slice(0, 30).join('\n'), /^## Contents$/m, name);
+  }
+});
+
 test('every reference the skill points to ships with it, and none is left unmentioned', () => {
   // The skill names its longer topics by relative path; the agent reads them from the bundle.
   const mentioned = [...new Set([...text.matchAll(/`(references\/[\w-]+\.md)`/g)].map((m) => m[1]))].sort();

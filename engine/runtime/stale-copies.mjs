@@ -20,8 +20,9 @@
 // Removing such a copy hands the package back to the engine's own version: DSH finds it
 // there (as in a profile that never had one), and a plugin that imports it falls back to
 // the engine's folder (module-redirects.mjs). A copy at the shipped version stays, and so
-// does any package the app does not ship. Nothing else in the profile is touched. pnpm may
-// put a copy back on the next install; the next start removes it again.
+// does any package the app does not ship; code still loads DSH's own packages from the
+// engine, not from such a copy (module-redirects.mjs). Nothing else in the profile is
+// touched. pnpm may put a copy back on the next install; the next start removes it again.
 import { readdir, readFile, rm, stat } from 'node:fs/promises';
 import path from 'node:path';
 import { writeFileAtomic } from '@deepseek-ai/dsh-atomic-write';

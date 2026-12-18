@@ -438,6 +438,10 @@ extension BrowserPage {
         }
         let configuration = WKSnapshotConfiguration()
         configuration.afterScreenUpdates = true
+        // What scrolls under the browser's own bar is blurred at the page's top, from iOS 26 on. In the
+        // picture it looked like a fault of the page, and the agent went looking for it.
+        if #available(iOS 26.0, *) { webView.scrollView.topEdgeEffect.isHidden = true }
+        defer { if #available(iOS 26.0, *) { webView.scrollView.topEdgeEffect.isHidden = false } }
         let once = Once()
         let snapshot: UIImage = try await withCheckedThrowingContinuation { continuation in
             webView.takeSnapshot(with: configuration) { image, error in

@@ -23,6 +23,8 @@ struct DshIOSApp: App {
         MiniAppCompiler.shared.warmUp()
         // 正在播放: what an agent or a Mini App put on in the Music app.
         NowPlaying.shared.start()
+        // What widgets' buttons wrote while the app was away, before any script reads it.
+        MiniAppWidgetSync.shared.start()
         // Mini Apps' background scripts that ran before go on.
         MiniAppBackground.shared.resume()
         // Usage statistics: the launch, and what an earlier run left unsent.
@@ -160,8 +162,10 @@ struct RootView: View {
             held = request
             return
         }
-        if case .app(let id) = request.link {
-            MiniAppPresenter.open(id)
+        if case .app(let id, let place, let widget) = request.link {
+            MiniAppPresenter.open(id, at: place, widget: widget)
+        } else if case .webPage(let url) = request.link {
+            MiniAppPresenter.openWebPage(url)
         } else if case .share(let id) = request.link, MiniAppTransfer.available,
                   ShareInbox.target(of: id) == .miniApp, let shared = ShareInbox.take(id) {
             // Mini App files to import need no engine and no main view either: a Mini App open full

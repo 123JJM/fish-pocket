@@ -23,13 +23,13 @@ struct VoiceCallSettingsPage: View {
             .listRowBackground(Color.clear)
             .listRowInsets(EdgeInsets(top: 4, leading: 4, bottom: 4, trailing: 4))
 
-            // Without a key the key comes first: nothing works until it is in.
-            if speech.configured {
-                voices
-                VolcKeySection(purpose: .call, onReady: onReady)
-            } else {
-                VolcKeySection(purpose: .call, onReady: onReady)
-                voices
+            // Without a key the key comes first: nothing works until it is in. The two swap places
+            // as one view each, so the check of a key just pasted still shows how it went.
+            ForEach(KeyFirst.order(speech.configured), id: \.self) { part in
+                switch part {
+                case .key: VolcKeySection(purpose: .call, onReady: onReady)
+                case .voices: voices
+                }
             }
             if speech.route == .ownKey { OwnServiceFooter() }
         }
@@ -50,6 +50,16 @@ struct VoiceCallSettingsPage: View {
         }
         .groupedRow()
     }
+}
+
+/// The way in (`VolcKeySection`) and the voices, the way in first until it is set up. Laid out with
+/// `ForEach` on these, not with `if`: two branches would be two different key sections, and saving
+/// a key (which sets it up) would replace the one checking it, so the check's answer was lost and a
+/// key Volcengine refused stayed, as if it worked.
+enum KeyFirst: Hashable {
+    case key, voices
+
+    static func order(_ configured: Bool) -> [KeyFirst] { configured ? [.voices, .key] : [.key, .voices] }
 }
 
 /// The row that opens the list of voices: the list is long, so it has a page of its own.

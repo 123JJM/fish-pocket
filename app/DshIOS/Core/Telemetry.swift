@@ -363,6 +363,7 @@ extension Telemetry {
         case .share: "share"
         case .app: "miniapp"
         case .miniApps: "miniapps"
+        case .webPage: "page"
         case .web: "web"
         case .bot: "bot"
         case .bots: "bots"

@@ -65,6 +65,7 @@ actor MiniAppPublisher {
     /// is current against. Cheap enough for every opening.
     nonisolated static func fingerprint(_ folder: URL) -> String {
         var lines = [MiniAppCompiler.version]
+        if !MiniApp.widgets(in: folder).isEmpty { lines.append(MiniAppWidgetBundler.version) }
         for (path, file) in sources(folder) {
             let values = try? file.resourceValues(forKeys: [.fileSizeKey, .contentModificationDateKey])
             lines.append("\(path)\t\(values?.fileSize ?? 0)\t\(values?.contentModificationDate?.timeIntervalSince1970 ?? 0)")
@@ -105,6 +106,11 @@ actor MiniAppPublisher {
                 } else {
                     try files.copyItem(at: file, to: target)
                 }
+            }
+            for widget in MiniApp.widgets(in: folder) {
+                let target = staging.appending(path: MiniAppWidgetBundler.file(widget))
+                try files.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try Data(MiniAppWidgetBundler.bundle(folder, entry: widget.file).utf8).write(to: target)
             }
             let info: [String: Any] = ["fingerprint": fingerprint, "compiler": MiniAppCompiler.version, "builtAt": Date.now.timeIntervalSince1970]
             try JSONSerialization.data(withJSONObject: info, options: [.sortedKeys]).write(to: staging.appending(path: manifest))

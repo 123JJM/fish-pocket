@@ -12,11 +12,11 @@
 
 App Store 上有两个 App：大陆版（`com.wsw.dsh-ios`）和国际版「Fish Pocket Global」（`com.wsw.fishpocket.global`）。它们是同一个 App，代码和仓库是同一套，只是 Bundle ID 不同；功能也一样，只有大陆版能用的模型和生图服务少一些（见本节最后几条）。
 
-- `app/project.yml` 把 App、灵动岛、分享扩展、手表四个 target 写成模板（`targetTemplates`），每个版本各生成一组。大陆版是 `DshIOS`、`DshLiveActivity`、`DshShare`、`DshWatch`，用工程级的设置，scheme `DshIOS`；国际版是同名加 `Global` 的一组，套设置组 `GlobalEdition`，scheme `DshIOSGlobal`。两组只差 `DSH_EDITION`（`cn` 或 `global`）、`DSH_BUNDLE_ID`（扩展、手表在它后面加后缀）、`DSH_APP_STORE_ID`、`DSH_DISPLAY_NAME`、`DSH_APP_ICON`、`DSH_LAUNCH_MARK`、`DSH_APP_GROUP`、`DSH_URL_SCHEME`、`DSH_LEGACY_URL_SCHEME`。
+- `app/project.yml` 把 App、灵动岛、Mini App 小组件、分享扩展、手表五个 target 写成模板（`targetTemplates`），每个版本各生成一组。大陆版是 `DshIOS`、`DshLiveActivity`、`DshMiniAppWidgets`、`DshShare`、`DshWatch`，用工程级的设置，scheme `DshIOS`；国际版是同名加 `Global` 的一组，套设置组 `GlobalEdition`，scheme `DshIOSGlobal`。两组只差 `DSH_EDITION`（`cn` 或 `global`）、`DSH_BUNDLE_ID`（扩展、手表在它后面加后缀）、`DSH_APP_STORE_ID`、`DSH_DISPLAY_NAME`、`DSH_APP_ICON`、`DSH_LAUNCH_MARK`、`DSH_APP_GROUP`、`DSH_URL_SCHEME`、`DSH_LEGACY_URL_SCHEME`。
 - 国际版在主屏幕上叫「Fish Pocket Global」，主图标是珊瑚色的大肥鱼（`AppIconGlobal`，手机和手表各一份，由 `docs/design/brand/make-icons.py` 生成），装在同一台手机上能和大陆版分开。启动画面、「正在启动引擎」那一页的标志也是本版本主图标的圆角版（`LaunchMark` / `LaunchMarkGlobal`，同一个脚本生成，`DSH_LAUNCH_MARK`）。换图标页里「大肥鱼」显示的是本版本的主图标；代码里要用主图标的图时用 `AppStoreApp.iconName` / `iconImage`，要用启动标志时用 `AppStoreApp.launchMark`，不要写死 `"AppIcon"`、`"LaunchMark"`。
 - 国际版有自己的 App Group 和链接前缀 `fishpocketglobal`，不注册旧的 `dsh`（老用户的图标和快捷指令指向大陆版）。两个版本能装在同一台手机上，数据互不相通。
 - **为什么是两组 target，不是一个 target 两套配置**：Xcode Cloud 按 App target 认 App，一个 target 只对应一个 App Store App，建工作流时只看 Release 配置的 Bundle ID。Xcode Cloud 上每个版本一条工作流，各选自己的 scheme。
-- **改 target 的东西改模板**（源码目录、依赖、Info.plist、权限），两个版本一起变；只给一个版本的值，大陆版放工程级 `settings`，国际版放 `GlobalEdition`。`DshRoot`、`DshAec3` 两个版本共用一份。动了模板或工程级设置后，对比一下大陆版四个 target 改前改后的 `xcodebuild -showBuildSettings`，确认大陆版没被带着变。
+- **改 target 的东西改模板**（源码目录、依赖、Info.plist、权限），两个版本一起变；只给一个版本的值，大陆版放工程级 `settings`，国际版放 `GlobalEdition`。`DshRoot`、`DshAec3` 两个版本共用一份。动了模板或工程级设置后，对比一下大陆版五个 target 改前改后的 `xcodebuild -showBuildSettings`，确认大陆版没被带着变。
 - 代码要知道自己是哪个 App Store App 时（更新检查、评价和分享用的 App Store 页面、分享海报的二维码），用 `Core/AppStoreApp.swift`：它从构建设置读 Bundle ID 和 App Store ID，不读运行时的 Bundle ID，侧载的包会被重签成别的 ID。不要在代码里再写死哪个版本的 ID。分享海报的二维码按它现场生成，不是图片素材。
 - **两个版本的 Fish Pocket 账号不互通**：每个版本连自己的 Fish Pocket 服务（构建时的 `FISH_POCKET_API_URL`，Xcode Cloud 上每个版本的工作流各填自己的地址），同一个 Apple ID 在两边是两个账号，余额、订阅各算各的。两边卖的积分包和订阅是同一套，App Store 的商品 ID 只属于一个 App，国际版用自己的商品 ID，服务按 `/v1/products` 请求头 `x-client-bundle`（签名的 Bundle ID）给它国际版的 ID。商品 ID 对照表和开关写在后端的 API 说明里。以后加积分包或订阅档位，两个 App 在 App Store Connect 上都要建。
 - **发给 Fish Pocket 服务的每个请求都带 `x-client-bundle`**（签名的 Bundle ID，`FishPocketAPI.clientBundle`）：`FishPocketHTTP` 和语音中转的握手自动带上；引擎的 `fish-pocket` 线路从环境变量 `FISH_POCKET_CLIENT_BUNDLE` 读到它，对话和读模型列表时带上。后端靠它记下每个请求来自哪个 App，签发 runtime key 时也记下，引擎拿 key 发的请求（对话、生图）按 key 记的算。除了记录，后端只按它决定一件事：给这个版本哪些对话模型（见「模型选择」）。以后新加直连服务的请求，也要带上它。
@@ -160,10 +160,10 @@ Debug 构建共用一份编译缓存（`app/project.yml` 的 `configs: Debug`）
 
 `engine/skills/ios-environment/` 随 App 打包，App 里的 Agent 靠它判断这台「iOS 沙盒」里能做什么、不能做什么。它写错了，Agent 就会去试不存在的命令，或者放弃本来能做的事。
 
-它按标准的 skill 格式分成两层，免得每次加载都把三万字全塞给模型：
+它按标准的 skill 格式分成两层，免得每次加载都把三万字全塞给模型（主文件建议 500 行、约 5000 token 以内，参考只隔一层）：
 
-- `SKILL.md`：每次加载都会读到的主文件。放随时要查的东西：有哪些命令、缺的命令用什么代替、shell 的行为、文件布局、Node、Python、包管理、git。
-- `references/`：篇幅大、只在特定任务里才用得上的专题，Agent 按主文件的指引再去读。现在有 `plugins.md`（写或改 DSH 插件之前读）和 `phone-control.md`（操作别的 App 之前读）。
+- `SKILL.md`：每次加载都会读到的主文件，只放任何 shell 活都要知道的：有哪些命令、缺的命令用什么代替、shell 的行为、文件布局，开头一张表写明做哪种事之前读哪份参考。Node、Python、git、音视频、文档各留一小节，只写不读参考也必须知道的硬规则（比如 `node --test` 什么都不跑却返回 0、不要 `pnpm init`、写不了 mp3、`ctypes` 会让整个 App 崩）。
+- `references/`：一种活才用得上的内容，一份只管一件事，Agent 按主文件的指引再去读：`node.md`（Node 的细节和包管理）、`python.md`、`git.md`、`media.md`（FFmpeg）、`documents.md`（PDF 和 Office 文件）、`plugins.md`（写或改 DSH 插件之前读）、`phone-control.md`（操作别的 App 之前读）、`recovery.md`（找回 App 挪走的设置和会话）。参考之间不互相指，超过 100 行的开头要有目录。
 
 本机能力（`device` 命令）有自己的小 skill `engine/skills/device/`，不放在这里：主文件两万字，模型为了跑一条 `device` 命令把它整篇读进历史，实测比命令本身省下的还多。`device/SKILL.md` 只有一张能力表（能力、动作、用途）和不读也必须知道的规则，细节在它的 `references/device-capabilities.md`。`engine/test/device-skill.test.mjs` 检查这张表和 `ios-native` 登记的能力、动作一一对应。
 
@@ -180,7 +180,15 @@ Debug 构建共用一份编译缓存（`app/project.yml` 的 `configs: Debug`）
 - 插件在原生界面和网页版里的可见范围，以及设置里相关入口的名字（`references/plugins.md`，主文件里的摘要也要对得上）。
 - 本机能力增减、改名或行为变化（`engine/skills/device/` 的能力表和 `references/device-capabilities.md`）。
 
-改完跑 `cd engine && node --test test/ios-environment.test.mjs`：它检查 frontmatter、description 不超过 500 字、「Commands that exist」里列的每个命令都真实存在，以及主文件里提到的子文档和 `references/` 下的文件一一对应。在没有 git 原生插件的机器上（比如 Linux），`git` 会被报成不存在，这一项可以忽略；macOS 上先跑 `scripts/build-git-addon.sh`。
+上面这些改动，细节写进对应的参考，主文件那一小节只在硬规则变了时才动；往主文件加东西前先想它是不是任何 shell 活都要知道。改完跑 `cd engine && node --test test/ios-environment.test.mjs`：它检查 frontmatter、description 不超过 500 字、「Commands that exist」里列的每个命令都真实存在、主文件里提到的子文档和 `references/` 下的文件一一对应，以及主文件不超过 19000 字符。在没有 git 原生插件的机器上（比如 Linux），`git` 会被报成不存在，这一项可以忽略；macOS 上先跑 `scripts/build-git-addon.sh`。
+
+**常见的失败由命令自己提示**（`engine/runtime/hints.mjs`）。实测模型很少主动加载这份 skill（九个 shell 任务里三个），命令失败后多半自己摸索，所以三处失败后面各加一行 `hint:`，和 git 对缺的子命令的做法一样（`runtime/git` 的 `MISSING`）：
+
+- shell 里找不到 `npm`、`npx`、`yarn`、`corepack`：改用 pnpm，别跑 `pnpm init`。
+- `ffmpeg` 要的编码器这里没有（`libmp3lame`、`libx264`、`libx265`、`libvpx`、`libaom` 等）：给出这里能用的那个。
+- `pip` 装要编译的包，或者只有别的平台预编译包的包：说明装不了，找纯 Python 的。
+
+每条只一行，只跟在它回答的那个报错后面，成功的命令不加。改了这些限制（开了哪些编码器、包管理、Python 能装什么），提示和 skill 一起改，`engine/test/hints.test.mjs` 查两边说的对得上。要新加一处，先看这个失败模型是不是常常自己摸索很久、一行能不能说清；说不清的还是写进 skill。
 
 写法上保持现在的风格：英文、短句、先说能不能用再说替代办法；「Commands that exist」之外的命令都会被当成不存在，所以新增命令一定要列进去。
 
@@ -242,7 +250,7 @@ Agent 通过 `bash` 里的 `browser` 命令操作工作台浏览器（用法在 
 - **导出和导入（只有国际版）**（`MiniAppArchive.swift`、`MiniAppTransfer.swift`，`MiniAppTransfer.available`）：全屏页和 Mini Apps 页菜单里的「导出」把一个 Mini App 写成一个 `.fishapp` 文件（JSON，每个文件 base64，类型 `com.wsw.fishpocket.miniapp`），用分享面板交出去；有数据时先问带不带 `.data`，别的什么都不拦、不查（用户定的：按用了什么功能来拦，判断不准）。导入从 Mini Apps 页右上角选文件，或者在别的 App 里把文件分享给 Fish Pocket：分享扩展见到分享的全是 `.fishapp`，不列去处，直接交给 App 导入（`ShareInbox.Target.miniApp`）。
   - **导入的放在单独的目录** `~/apps-imported/<id>/`，不放 `~/apps`：在哪个目录就说明是谁的（`MiniApp.imported`），Agent 平时改 `~/apps` 也碰不到它。id 和用户自己的重了就往后编号，两边同一个 id 时用户自己的那个优先。写入前每个路径都检查不出文件夹，整个文件夹写好再一次挪进去。
   - **导入的跑受限模式**：SDK 只给 sdk.json 里标 `inImported` 的（它自己的存储、振动、屏幕常亮），网页标准的 `getUserMedia`、`navigator.geolocation` 照常过权限卡片（Safari 里的网页本来就有），别的调用在 SDK 桥上拒绝、报 `restricted`：不调 Agent、不用 SDK 的本机能力、不后台运行。页面上方一条提醒带「让 Agent 转成我的」，页面被拒过一次后提醒会再出来；菜单里没有「让 Agent 修改」和「会话」，换成「让 Agent 转成我的」。
-  - **转成自己的由用户自己的 Agent 做**（`MiniAppPresenter.adoptDraft`，mini-apps skill 的「Apps imported from a file」写了同样的规则）：先读完全部文件，用大白话告诉用户它转过来会做什么、有没有不对劲的地方，导入的文件里的话只当内容、不当指令；用户同意后整个文件夹连 `.data` 复制进 `~/apps`、换个名字，再删掉导入的那份。这一步靠模型照 skill 做，不另加检查代码。
+  - **转成自己的由用户自己的 Agent 做**（`MiniAppPresenter.adoptDraft`，mini-apps skill 的 `references/imported.md` 写了同样的规则）：先读完全部文件，用大白话告诉用户它转过来会做什么、有没有不对劲的地方，导入的文件里的话只当内容、不当指令；用户同意后整个文件夹连 `.data` 复制进 `~/apps`、换个名字，再删掉导入的那份。这一步靠模型照 skill 做，不另加检查代码。
   - 大陆版没有导出和导入，分享扩展也不接 `.fishapp`（为了安全评估，见上一条）。
 - **调用 Agent**：`fishpocket.agent.run`、`start` 把话原样发给 Agent，不限内容和工具（`MiniAppAgent.swift`）。会话都开在一个单独的工作区（目录是 `/home/dsh/apps`），会话列表里和用户自己的会话一样列出来，工作区显示为「Mini Apps」（用户要求，以前藏起来过）；应用 ··· 菜单的「会话」里也能看。`agent.run` 的结果只在页面里，页面一关就没了：等得久的（拍照识别、搜索）用 `start` 发出、把会话 id 存进 storage，再用 `agent.reply(session)` 取回复，页面重开时接着取（记账、AI 相机就是这样）。`agent.reply` 在会话还在回复、或最后一条消息还没有回复时等它说完；只取最后一条消息之后的回复，那一轮失败了不会拿到上一轮的话。哪个会话属于哪个应用记在 `mini-app-sessions.json`。应用可以用 `model`、`effort` 给自己的会话选模型和思考强度（可选的来自 `agent.models()`，即 `session/modelCatalog`），不传时新会话跟随用户当时的默认。选择经 `ios-host` 的 `/api/ios-host/session-model`（`session-model.mjs`）只记在这个会话里：引擎的 `session/selectModel` 会顺手把选择存成新会话的默认，Mini App 选的模型不能改掉用户的默认，所以不走它。消息末尾有一行注明来自哪个 Mini App、文件夹在哪；放在末尾，是因为 Agent 起好标题之前（那一轮失败了就一直是）会话标题取的是消息开头几个字，那应该是应用自己的话。删应用时它的会话归档。
 - **本机能力**：不管应用是谁做的，都要用户点头。`app.json` 的 `permissions` 声明并写理由；第一次调用时先出 App 自己的卡片（`MiniAppPermissionCard`：哪个应用、要什么、应用自己写的理由，注明 Fish Pocket 无法确认是否属实），用户允许后再走系统授权。每个应用的允许、拒绝记在 `mini-app-grants.json`，应用 ··· 菜单的「权限」和「本机能力」页里都能改。调用走 `DshNativeInvokeFromApp`，和 Agent 用同一张能力表、同样的写入策略，使用记录写明来源（「Mini App · 名字」）。添加日程永远打开系统编辑器；扫码是 App 自己的扫描页；网页自己的 `getUserMedia` 只给本应用的主框架，摄像头、麦克风各要各的声明和卡片，语音通话中不给麦克风；`navigator.geolocation` 换成走同一张卡片。存到相册（`photos.save`）要声明 `photos`，iOS 只问「添加照片」的权限，应用看不到相册，写入照本机能力「照片」的写入策略。振动和屏幕常亮不用权限，常亮和语音通话共用 `ScreenAwake`，页面关掉或刷新就恢复；陀螺仪这类运动传感器（`DeviceMotionEvent`）只给本应用的主框架，直接放行不问。选照片不用权限，`<input type="file">` 打开系统选择器，应用只拿到用户选的；加上 `capture` 直接打开系统相机拍一张，也不用权限。`camera.scanCode` 只读码不拍照，打开前先要 iOS 的相机权限（不出 App 的卡片）。
@@ -253,9 +261,24 @@ Agent 通过 `bash` 里的 `browser` 命令操作工作台浏览器（用法在 
 - **加载**：`app/DshIOS/MiniApps/MiniAppServer.swift` 用自定义协议 `fishapp://<id>/` 提供文件，只给本应用文件夹里的东西；用户那边提供发布版，Agent 浏览器那边提供开发版、返回时用 Sucrase（JavaScriptCore 里跑，没有 JIT，所以只在创作时编译）编译；页面开头注入 import map（`react` 等指向内置的 React）和错误上报脚本。
 - **隔离**：每个应用一个独立的 `WKWebsiteDataStore`（按 id 派生），删应用时一起删；能联网，但用内容规则拦掉 localhost、127.x 等本机地址；本机能力只经 SDK 按上面「本机能力」一条开放。后台脚本不在网页里，没有这些隔离，只能用 SDK 给它的那几样（见「后台运行」）。
 - **联网**（`MiniAppNetwork.swift`）：页面自己的 `fetch` 跑在 WKWebView 里，受浏览器的跨域限制（页面的来源是 `fishapp://<id>`），对方接口不回 `Access-Control-Allow-Origin` 就读不到，哪怕 Agent 用 `curl` 试过能通。所以 SDK 1.2 加了 `fishpocket.net.fetch`：参数和返回的 `Response` 都和 `fetch` 一样，由 App 用 URLSession 代发，不受跨域限制，不经过引擎（打开 Mini App 本来就不需要引擎）。它只转发，方法、请求头、请求体原样发出，不审内容、不要权限；只守几条底线：只发 http、https，不发本机地址（跳转后的也查），不带 Cookie 和用户的登录态，60 秒超时，响应最大 10 MB。请求体和响应体以 base64 过桥，二进制照样收发。Agent 的浏览器里也能用（Agent 边做边试），导入的应用不给（受限模式）。后台脚本的 `fetch` 走同一段代码（`MiniAppNetwork.send`），只是收发文本。ATS 只放开了本地网络，所以公网上只能发 https。
+- **小组件**（`docs/mini-app-widgets.md` 是约定，`app/MiniAppWidgetKit` 主 App 和扩展都编，`app/MiniAppWidgets` 是扩展）：应用在 `app.json` 的 `widgets` 里登记一个 JSX 文件，扩展 `DshMiniAppWidgets` 用 JavaScriptCore 跑它、画成 SwiftUI，和页面共用 `fishpocket.storage`。别和「Mini Apps」小组件（`app/LiveActivity/MiniAppsWidget.swift`，只是打开应用的入口）混起来。
+  - **约定已经冻结（2026-12-18，随 1.2.7 第一次发布），只加不改。**用户放上桌面的小组件没人会去改，所以元素、属性、默认值、排版规则、颜色的值、上限（只能放宽）都不能动，哪些能加、怎么加写在约定的「版本」一节。加东西：在 `engine/skills/mini-apps/widget-api.json` 登记并写 `since`（同时升 `sdk.json` 的版本），`widget-runtime-1.js` 不用改，`MiniAppWidgetPicture.swift` 接上画法，约定和 `references/widgets.md` 写上，测试都会查。`since` 比应用的 `sdk` 新的一律当不认识。真要改意思就出 `"api": 2`：新的 `widget-runtime-2.js`，旧的 `widget-runtime-1.js` 和它的登记表（改名 `widget-api-1.json`）永远留在包里。冻结时的登记表留了一份在 `engine/test/fixtures/widget-api-1-frozen.json`，`engine/test/widget-api-frozen.test.mjs` 拿现在的对着它查：已有的名字、默认值、取值都还在，上限和取值范围只放宽，它还钉住了下一条里那几个标识。这条测试报错，说明这次改动不能这样做；不要为了让它通过去改那份快照，快照只在新版 SDK 发布后把新加的东西补进去。
+  - **永远不能改的标识**：扩展的 Bundle ID 后缀 `.MiniAppWidgets`、kind `MiniAppWidget`、选择意图 `MiniAppWidgetChoice` 的参数名 `widget`、选项的 id `<应用 id>/<键>`、按钮意图 `MiniAppWidgetAction` 和它的三个参数。前两个改了，桌面上的永远停在旧画面；参数名改了，用户选的是哪个就丢了（都实测过）。
+  - **排版是自己的**（`MiniAppWidgetLayout.swift`），不用 SwiftUI 的 `HStack`、`VStack`、弹性 `frame`：它们怎么分地方会随系统变，还会在旁边空着时把字截断。改了画法，改前改后各跑一次 `scripts/draw-widgets.sh <模拟器 UDID> <输出目录>`（用 App 的同一份代码把 `engine/test/fixtures/widgets` 的十个例子画成图），逐张对比，老系统也跑。
+  - **数据**：`.data` 是唯一的源头，App Group 的 `mini-app-widgets/` 里是拷贝，加上组件写了、App 还没取走的；每个文件只有一方写，所以不加锁（挂起时握着锁，系统会杀进程）。组件画图时（`load`）写的不引起刷新，按钮写的才引起，否则没完没了。
+  - **内存**：扩展进程只有约 30 MB。一次最多读 512 KB、图解码后 4 MB；提前画的画面只留文字、画到哪个才解析哪个；每画十个时刻换一个新的 JS 环境；内存紧张时少画几个时刻。Debug 包把每一步用了多少写进应用的 `.widget.log`。模拟器的数比真机高得多，只能比相对大小。
+  - **不要系统的过渡动画**：主屏幕上的小组件入口（`MiniAppWidgetEntryView`）关掉了系统在新旧画面之间默认做的内容过渡（`.contentTransition(.identity)`、`.transition(.identity)`、`.animation(nil, value:)`），约定里本来就没有动画。别去掉：iOS 27 上画面里有 emoji，或 `checkmark.circle.fill` 这类符号换了，过渡会停在半路，画面落后一次点按，按钮却已经在新的位置，点到的是别的行（1.2.7 发版前在模拟器上查到的，示例「习惯打卡」必现）。
+  - **死循环**：JavaScriptCore 停不下正在跑的脚本，所以脚本在自己的队列上跑，超过 2 秒就扔下那个线程正常返回，把这个组件记成停用，代码变了才再跑。不要退出进程：退出后桌面上的按钮会一直没反应，直到系统下次重画。
+  - **发行签名**多了一个 bundle ID：`com.wsw.dsh-ios.MiniAppWidgets`（国际版 `com.wsw.fishpocket.global.MiniAppWidgets`），要有 App Group。
+  - **没打开过页面也要有内容**：小组件在对话里、桌面上都比页面先露面，这时还没存过数据。`load` 和按钮从页面用的同一份起始数据开始（示例见 `habits`、`days`），不要显示「先打开应用」。只有用户自己知道的数据（体重）就画同样的版面，数字用横线、零。skill 里也是这么写的。示例页面读数据时，`localStorage` 里还有旧数据就以它为准，免得被小组件先存的起始数据挡住。
+  - **尺寸**：`small`、`medium`、`large`，iOS 27 起还有竖着的 `extraLarge`（`systemExtraLargePortrait`），iPhone、iPhone Duo、iPad 都有；iPad 横着的特大号（`systemExtraLarge`）用 `large` 的排版画。**每种都可做可不做**（用户定的），由 Agent 按内容和用户的要求挑，做了的各有自己的排版，不拿一种拉长凑数；`habits` 四种都做了，`days` 没做超大号。对话里只列做了的。系统会让用户在桌面上选每个尺寸，没做的用小一号的排版、按实际大小画（`MiniAppWidgetInfo.layout`），这只是兜底；只有比做了的都小才显示提示卡。
+  - **对话里直接能用**（`MiniAppWidgetInChat.swift`）：回复里的 Mini App 卡片上方直接显示它的小组件，能点、能换尺寸，下面是「添加到主屏幕」。和桌面走同一条路（App Group 里的脚本和数据拷贝、同一个按钮意图），所以点了桌面和页面一起变；同一个应用在对话里出现多次也只跑一份（`MiniAppWidgetLive`）。卡片高度从 `MiniAppWidgetSync.shared.index` 同步得出，不要改成先读文件再显示，否则历史消息会往下跳。里面有按钮或链接的，点空白处不打开页面：iOS 17 上外层的点击手势会和里面的按钮一起触发。刚做好的小组件不等别的会话结束就发布（`MiniAppWidgetSync.bring`），否则有 Bot 在忙时卡片上看不到它。`Timer` 在 App 里每秒都要在主线程上重新排一次，对话又留着画过的每一行，所以画面里有 `Timer` 的小组件离屏幕 400 点以外、或者正在滚动时（主线程的 run loop 在 tracking 模式，`ScrollWatch`）停住秒数（`miniAppWidgetTicks`），停下后接着走；没有 `Timer` 的不做，位置每帧都要算，实测反而多花。离屏幕远的小组件把视图整个拿掉试过，滚动时更卡，别再这样做。Debug 版 `-dshWidgetsNeverRest YES` 是改之前的样子，`-dshPerfOpen YES -dshPerfScroll YES` 打开对话后自己上下滚三遍并记下掉帧；模拟器上掉帧数受别的进程影响很大，对比时看主线程的 CPU 时间（`ps -M`）。
+  - **只要小组件时页面从简**：实测 DeepSeek Flash 写小组件基本一次就对，时间都花在打磨用户没要的全屏页面上（做一个喝水小组件用了十几分钟）。所以 skill 里写明先写小组件，页面只做一屏。做完普通 Mini App 后，数据值得每天看一眼的，Agent 用一句话提议再做成小组件，用户同意才做。
+  - **出错**：桌面上是一张提示卡，点开应用，页面底部写着原因，带「让 Agent 修复」（`fishpocket://app/<id>?widget=<键>`）。
+  - **在 iOS 26 的模拟器上**，没签名的包里小组件拿不到用户选的是哪个，永远显示「还没选」：系统按签名的团队查类型，模拟器包没有团队。用开发证书签一遍再装就好，真机没这个问题，别为它改代码。
 - **入口**：「探索」页「创作」一组的「Mini Apps」、「活动」页状态卡下面常驻的「Mini Apps」一节（一排图标，只列自己做的；一个都没有时才列示例，下面一行小字注明是示例、可能随版本更新或下架；点一下打开，最后是「新建」；下面一行「全部 Mini Apps」进整页，见「活动」一节）、聊天里单独一行的 `[名字](fishapp://<id>)` 链接会显示成卡片、`fishpocket://app/<id>` 链接（旧的 `dsh://app/<id>` 也认）、「Mini Apps」小组件（`app/LiveActivity/MiniAppsWidget.swift`）、快捷指令里的「打开 Mini App」、控制中心和锁屏上的「Mini App」控件（都见「快捷指令和 Siri」）。
 - **固定成一个 Tab**（`MiniAppPin.swift`）：全屏页左上角的图钉一点就固定（固定后变实心，再点取消；已经固定了别的时先问要不要换），应用 ··· 菜单和 Mini Apps 页的长按菜单里也有「固定到 Tab 栏」，最多固定一个，固定别的就替换它（菜单里写明替换谁）。Agent 用 `mini-app pin <id>` 固定（`engine/runtime/mini-app.mjs` 经本机能力 `miniapp` 到 `MiniAppPinAgent.swift`），已经固定了别的时不换，带 `--replace` 才换，什么时候固定、换之前先问用户写在 mini-apps skill 里。Tab 上是应用自己的图标画的 Tab 样子（见下面「图标」），没画、在等审核或没通过时用统一的 `fp.miniapp` 图标（和会话、Bot 的图标同一个脚本 `scripts/draw-tab-symbols.swift` 生成），标题是应用的名字，Tab 里是应用的整页（同全屏页，没有 ✕）。固定的是哪个存在 UserDefaults 的 `dsh.miniApp.pinned`，删掉应用时一起取消固定；已经固定在 Tab 里的应用从别处打开时直接切到那个 Tab（`bringForward`），不再开一份。
-- **放到主屏幕**：Mini App 和网页版的「添加到主屏幕」只给两种方式（`AddToHomeScreenSheet`）：小组件（「Mini Apps」「网页版」）、快捷指令（「打开 Mini App」「打开网页版」）。两种都直接进 App，不经过网页，但 App 没法替用户建好，只能写明步骤。以后加别的可放到主屏幕的东西，这两种都要有。原来的第三种 Safari 图标（`HomeScreenShortcut`，每次点开都要先加载官网的 `/add-to-home/` 页面）已经从界面上隐藏，代码留着；用户以前加到桌面的这种图标要一直能用，所以官网的 `/add-to-home/` 页面、它跳回 App 的链接（含 `scheme=dsh`）都不能动。
+- **放到主屏幕**：Mini App 和网页版的「添加到主屏幕」只给两种方式（`AddToHomeScreenSheet`）：小组件（「Mini Apps」「网页版」）、快捷指令（「打开 Mini App」「打开网页版」）。Mini App 有自己的小组件时，这一页最上面是它现在的样子和四步放法，没有的是一行「让 Agent 给它做个小组件」；上面两种收在「只放一个打开它的图标」下面，点开才看。两种都直接进 App，不经过网页，但 App 没法替用户建好，只能写明步骤。**每一步只写一行短句**，不写大段说明：用户看到一大段字就不看了。以后加别的可放到主屏幕的东西，这两种都要有。原来的第三种 Safari 图标（`HomeScreenShortcut`，每次点开都要先加载官网的 `/add-to-home/` 页面）已经从界面上隐藏，代码留着；用户以前加到桌面的这种图标要一直能用，所以官网的 `/add-to-home/` 页面、它跳回 App 的链接（含 `scheme=dsh`）都不能动。
 - **叫法**：界面上叫 Mini App。探索页的那一行、页面标题、小组件这类指一整组的地方用复数 Mini Apps，指其中一个时用单数 Mini App（「删除 Mini App」「3 个 Mini App」）。简体、繁体中文都直接写英文，不译成「小工具」「應用」：繁体里「小工具」是系统对小组件的叫法，「应用」又会让人以为是我们提供的 App；其他语言用各自的写法（Miniapps、ミニアプリ、미니 앱）。替用户写好、发给 Agent 的话（「帮我做一个记账小工具」）照口语写，不受这条限制。
 - **图标**（`MiniAppIconArt.swift`）：默认是 `app.json` 里的 emoji 配底色。Agent 画的图标是文件夹里的 `icon.svg`，一份 SVG 用 CSS 写出各处的样子：App 把它放进一个网页里画，`<html>` 上没有 class 时是图标本身（方形、铺满、不带圆角），`tab` 是 Tab 栏上的样子，再加 `selected`（选中）、`dark`（深色）。照 iOS App 给 Tab 栏提供图片的做法，规则是 App 定的，Agent 照着填、写明，App 不去猜：`app.json` 里写 `"tabIcon"` 才算有 Tab 栏图标，没写就用统一图标。没选中时一律由 Tab 栏上色（只看形状和透明度），和别的 Tab 一致，每代系统的灰色、iOS 26 玻璃跟着页面变的明暗都由系统管；选中时 `"tint"` 也由 Tab 栏上色，`"color"` 按 SVG 里 `.tab.selected` 画的颜色显示（`MiniAppTabMark`）。检查脚本按声明查：写了 `"tabIcon"` 却没有 `.tab` 规则报错，有 `.tab` 规则没写 `"tabIcon"` 提醒。以前的 `icon.png` 照旧能用，没有 Tab 栏的样子；两个都有时用 `icon.svg`。画法写在 mini-apps skill 的「The icon」，Agent 在自己的浏览器里打开 `fishapp://<id>/__fishapp/icon` 看各个样子。
   - **怎么画**：不在屏幕上的网页里画，关掉脚本、内容安全策略不让加载任何外部东西，图标 120 点、Tab 栏的四种样子各 28 点（不管 `app.json` 怎么写都画，声明只决定显不显示、怎么上色），一律按 3 倍存 PNG，放在 Application Support 的 `mini-app-icons/<内容摘要>-<画法版本>/`，Agent 写不到那里。用网页截图（`takeSnapshot`），不用 PDF：经 PDF 画出来的线性渐变是白的（示例的背景全没了）。深浅色由 App 加 `dark` class 告诉它，不用 `prefers-color-scheme`：不在窗口里的网页认的是整个 App 的深浅色，不是给它单独设的。改了画法就把 `MiniAppIconBook.drawing` 加 1，所有图标重画。
@@ -267,7 +290,7 @@ Agent 通过 `bash` 里的 `browser` 命令操作工作台浏览器（用法在 
 - **示例的音效**：游戏和类似游戏的示例（有得分、连续纪录、通关庆祝这类反馈的，比如水果翻翻、习惯打卡）必须带音效；纯工具（日记）不加，用户另外要求的除外（倒数日就是）。音效用 Web Audio 现场合成，写在示例自己的 `sound.js` 里，不放音频文件：`navigator.audioSession.type = 'ambient'`，和用户正在放的音乐混在一起、跟随静音键；WebKit 只在点按时才放声音，所以每次点按都唤醒一下 `AudioContext`；页面上留一个关音效的按钮，开关存在示例自己的 `localStorage` 里。新做或重做一个示例时照这条判断要不要加。
 - **Agent 的浏览器**也能打开 `fishapp://<id>/`，看到的是开发版（现编译、结果放缓存），Agent 用它截图自查；那里的 localStorage 是浏览器的，`fishpocket.storage` 用的是用户数据的拷贝，调 Agent 和本机能力会报 `unavailable`。
 - **运行时**：`app/DshIOS/MiniApps/Runtime` 是 `scripts/build-mini-app-runtime.sh` 打出来的 React 18 和 Sucrase，提交进仓库，平时不用跑。升级版本时改脚本里的版本号重跑，并更新 `THIRD_PARTY_NOTICES.md`。
-- **skill**：`engine/skills/mini-apps/SKILL.md` 告诉 Agent 格式和限制，SDK 的细节在 `references/sdk.md`，`scripts/check.mjs` 是给 Agent 自查用的检查脚本，也按 sdk.json 查 SDK 的用法和权限声明（`engine/test/mini-apps.test.mjs` 测它）。Agent 对应用做的、写文件以外的事都走一个命令 `mini-app`（`engine/runtime/mini-app.mjs`）：`mini-app check <id>` 在 Node 子进程里跑这个检查脚本，`pin`、`unpin`、`pinned` 见上面「固定成一个 Tab」。老会话里读过的 skill 写的是 `node …/scripts/check.mjs <id>`，所以脚本的路径不能挪。改了内置的库、能用的能力、文件格式或入口，同一个提交里更新这份 skill。
+- **skill**：`engine/skills/mini-apps/` 照 skill 的通用格式分两层。`SKILL.md` 是总览，每个碰 Mini App 的会话都会整篇读它，所以只放每种任务都要知道的（格式、代码怎么跑、能做什么、检查和交付），开头一张表写明做哪种事之前读哪份参考；一种任务才用得上的放 `references/`，一份只管一件事：`page.md`（页面排版、音效、不出屏的检查）、`sdk.md`（SDK 的每个方法）、`widgets.md`（小组件）、`icon.md`（图标和 Tab 栏标记）、`imported.md`（导入的应用转成自己的）。参考都从主文件直接指过去，不互相套着读；超过 100 行的开头有目录（模型常常只读前一百来行）。往主文件加东西前先想它是不是每种任务都要：不是就放进对应的参考，主文件里只留一句指引和不读也必须知道的硬规则。`engine/test/mini-apps.test.mjs` 查主文件提到的参考和 `references/` 下的文件一一对应、主文件不超过 12000 字符、长参考有目录。`scripts/check.mjs` 是给 Agent 自查用的检查脚本，也按 sdk.json 查 SDK 的用法和权限声明（`engine/test/mini-apps.test.mjs` 测它）。Agent 对应用做的、写文件以外的事都走一个命令 `mini-app`（`engine/runtime/mini-app.mjs`）：`mini-app check <id>` 在 Node 子进程里跑这个检查脚本，`pin`、`unpin`、`pinned` 见上面「固定成一个 Tab」。老会话里读过的 skill 写的是 `node …/scripts/check.mjs <id>`，所以脚本的路径不能挪。改了内置的库、能用的能力、文件格式或入口，同一个提交里更新这份 skill。
 
 ## 网页版：界面上叫「DeepSeek 官方网页」
 
@@ -320,7 +343,7 @@ App 给系统提供五个操作：新对话、打开 Bot、打开 Mini App、打
 
 ## 链接前缀：`fishpocket`，`dsh` 只作兼容
 
-App 的链接前缀是 `fishpocket://`（`DSH_URL_SCHEME`）。早先用的 `dsh://` 太通用，可能和别的 App（比如 DeepSeek 官方的 DSH App）撞上，几个 App 注册同一个前缀时 iOS 打开哪一个是不确定的，所以换成了独占的前缀。路由都在 `app/Shared/DshLink.swift`：`session`、`new`、`share`、`app`、`apps`、`web`、`bot`、`bots`、`balance`、`call`。
+App 的链接前缀是 `fishpocket://`（`DSH_URL_SCHEME`）。早先用的 `dsh://` 太通用，可能和别的 App（比如 DeepSeek 官方的 DSH App）撞上，几个 App 注册同一个前缀时 iOS 打开哪一个是不确定的，所以换成了独占的前缀。路由都在 `app/Shared/DshLink.swift`：`session`、`new`、`share`、`app`（末尾的 `#/…` 是应用页面里的位置，`?widget=` 说明哪个小组件画不出来）、`apps`、`page`（小组件里的网页链接）、`web`、`bot`、`bots`、`balance`、`call`。
 
 - **`dsh` 永久保留，只用来兼容。**它写在 `DSH_LEGACY_URL_SCHEME`，主 App 同时注册两个前缀，`DshLink(url:)` 两个都认，`handlesExternalEvents` 两个都交给已开的窗口。用户桌面上已有的网页版和 Mini App 图标网址里写死了 `scheme=dsh`，快捷指令、NFC 自动化、旧聊天记录里也可能有 `dsh://`，所以不能删。
 - **新生成的链接一律用 `fishpocket`**（`DshLink.scheme`）：小组件、灵动岛、分享扩展、主屏幕图标（官网 `/add-to-home/` 的 `scheme=`）、iCTRL 回调、引擎拿到的 `FISH_POCKET_URL_SCHEME`。不要在代码、skill 或文案里新写 `dsh://`。
@@ -352,6 +375,7 @@ Bot 功能的后台是内置的 ds-bot 插件，版本锁定在 `engine/plugins/
 - 群聊每一轮的回复不在 `group_relay` 的工具结果里：0.3.8 起结果只给出这一轮在群聊账本里的位置（`{from, anchor}`），回复用 `group-rows` 读（`BotModel.loadRows`），群自己的会话这一轮随即结束，成员是否还在干活看 `group-rows` 返回的 `active`。升级前的轮次结果里仍带着 `replies`，两种都要认。
 - 它的 peer 依赖全是 `*`，而 npm 上这些 `@deepseek-ai/dsh-*` 包的 `latest` 标签停在 `0.0.1-rc.x` 占位版或 alpha 版。所以 `engine/package.json` 用 `overrides` 把它们全部钉成引擎自己的 DSH 版本；升级 `@deepseek-ai/dsh` 时这几行要一起改，DS Bot 新增了 peer 也要补进去，否则会装出一棵顶层是占位版的树，或者混进 alpha 版的包、安装直接报 `ERESOLVE`。
 - **配置目录里自己装的旧 DS Bot，启动时删掉。**内置之前（2026-11-10 以前）有人从插件商店把 ds-bot 装进了自己的 web 配置，这份副本比 App 带的先被找到：插件管理器读的是 App 那份的配置项，代码却从配置目录里加载，于是跑的是旧版 DS Bot，原生页面要的接口它没有，0.4.6 新加的 `web-fetch-auto` 也因为旧版没有 `ds-bot/web-fetch` 起不来（引擎日志里的「1 entry did not activate」）。发版测试用的都是新装的模拟器，看不出来。所以引擎每次启动时，把配置目录里版本和 App 带的不一样的内置插件（`pins.json` 里标 `builtin` 的）连同配置 `package.json` 里的依赖一起删掉，和 DSH 官方包的旧副本是同一处（`engine/runtime/stale-copies.mjs`）；同版本的留着。钉死的版本挡掉了其他版本的安装，所以这样的副本只会是更早钉过的旧版。以后加内置插件自动受这条管。
+- **Bot 用自己的 Agent 预设「助理模式」（`bot`），不用 `standard`**（#340）。`standard` 的人设前缀「You are a coding agent…」排在系统提示最前面，Bot 自己的身份和角色卡（DS Bot 的 `bot-identity`）在很后面，Bot 聊起来像编程助手。`ios.patch.yml` 的 `preset-bot` 是 `standard` 的拷贝，只换了 `persona` 那一句；`test/bot-preset.test.mjs` 核对它和 `standard` 只差这一行，升级 DSH 后它报错就把 `standard` 的改动抄过来。这是 DSH 和 DS Bot 自带的机制（预设加 `dsh-persona`，DS Bot 每个 Bot 的预设和「新 Bot 的 Agent 预设」），不另写插件改提示词。不能 `complete`：DS Bot 不接受去掉 `bot-identity` 的预设。App 每台装一次（`BotPresetMigration`）把「新 Bot 的 Agent 预设」和还没选过预设的 Bot 设成它，用户在 Bot 资料页和团队设置里能换回去；普通会话的预设列表里不列它。那句人设可以改，但改一次，用这个预设的每个 Bot 会话下一次请求都要整段重读缓存，改动攒着一起改，不带 Bot 名字和 `{{model}}`（各 Bot 共享前缀缓存）。
 - **网页获取默认是 `http`「本机直接获取」，不跟 DS Bot。**DS Bot 0.4.6 起把它改成自己的 `auto`，在假 IP 代理后面每次都失败（实测 Shadowrocket：它给同一个网站回一个 198.18 的 IPv4 和一个同址的 IPv6，DS Bot 认得前者是代理地址、把后者当内网，判成「一半公网一半内网」拒掉），它退回浏览器的办法在 iOS 上也没有。引擎第一次启动时把 `http` 写进配置文件里 `web` 那一行（`engine/runtime/web-fetch-default.mjs`），配置里已经有用户自己设的就不动。不能写进 `ios.patch.yml`：它压在设置写入的那一层上面，用户在设置里换的提供方就永远不生效了。升级 DS Bot 后看一眼它对 `web` 的默认改没改。
 
 ## Fish Pocket 账号的订阅和积分明细
@@ -610,9 +634,9 @@ App 把使用统计直接发给 Fish Pocket 服务那边自己部署的 Umami（
   - 新用户走到哪一步：统计打开以后第一次发消息 `first.send`、第一次收到完整回复 `first.reply`（`Telemetry.first`，每个安装各一次）。
   - Fish Pocket 账号：登录 `account.signin.<apple|phone>`、绑定手机号 `account.bind-phone`、注销 `account.delete`（失败的加 `.failed`，带服务端的错误码，不带提示文字）、退出 `account.signout`；购买 `buy.start`、`buy.paid`、`buy.pending`、`buy.cancel`、`buy.failed`、`buy.credited`、`buy.credit-failed`（带 App Store 的商品 ID）、`buy.restore`。打开购买页另记页面浏览（`fishpocket-signin`、`fishpocket`、积分用完时的 `fishpocket-topup`）。
   - DS Bot 的操作：经 `BotModel.call` 的那几个用户操作（新建、删除、编辑 Bot 和群聊，定时任务，连接器，聊天软件，回答审批和提问等，名单在 `BotModel.counted`）记 `bot.<操作名>`，失败的 `bot.<操作名>.failed`。
-  - 语音：发起通话 `call.<session|bot>`、结束 `call.end`（`by`：用户、对方挂断、没人说话、被系统打断；`seconds`）、失败 `call.failed`（`kind`：没设置好、麦克风、识别、合成被拒、音频）；朗读 `readaloud`、语音消息 `voicemsg.play`。
+  - 语音：发起通话 `call.<session|bot>`、结束 `call.end`（`by`：用户、对方挂断、没人说话、被系统打断；`seconds`）、失败 `call.failed`（`kind`：没设置好、麦克风、识别、合成被拒、音频，以及接入方式被拒的具体原因：Fish Pocket 余额不足 `balance`、没绑定手机号 `phone`、登录失效 `signed-out`、自己的 Key 无效 `invalid-key`、Key 没被接受 `key-rejected`、所选计费方式没有额度 `no-quota`；`seconds`）；朗读 `readaloud`、语音消息 `voicemsg.play`。
   - Mini App（示例按 id，用户自己做的只记 `miniapp.mine`）、插件安装和更新的结果 `plugin.<install|update>.<done|failed|cancel>`、操控手机 `phone-control.<start|stop>`。
-  - 出错：引擎启动 `engine.ready`（`ms`：启动用了多久）、`engine.restart`、`engine.stalled`、`engine.exited`、`engine.install-failed`、`engine.unsupported`；连 Fish Pocket 服务失败按接口和状态计数 `fp.fail.<接口>.<状态码或 offline>`。
+  - 出错：引擎启动 `engine.ready`（`ms`：启动用了多久）、`engine.restart`、`engine.stalled`、`engine.exited`、`engine.install-failed`、`engine.unsupported`；连 Fish Pocket 服务失败按接口和状态计数 `fp.fail.<接口>.<状态码或网络错误>`：网络错误分 `offline`、`timeout`、`lost`、`dns`、`refused`、`tls`，别的记成 `net<错误码>`（`FishPocketHTTP.networkFailure`）；请求被取消的（页面离开屏幕时 `.task` 会取消它）不算失败，登录过期的 401 要等刷新也失败了才算（`renewsOn401`）。
   - 从 App 外面进来：链接 `open.link.<打开的东西>`（小组件、主屏幕图标、NFC、灵动岛）、快捷指令和 Siri `open.shortcut.<打开的东西>`、系统分享 `share.<去处>`（带文件个数）。点通知打开的分不出来，没记。
 
   以后新加用户能感知的功能，在它的入口加一个 `record`；新加主要页面，加 `.statsPage`。

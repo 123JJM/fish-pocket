@@ -1,0 +1,15 @@
+{
+  "budget": 6000,
+  "entries": [
+    { "id": "e1", "date": "2026-12-01", "category": "房租水电", "amount": 1260.5 },
+    { "id": "e2", "date": "2026-12-03", "category": "吃饭", "amount": 486 },
+    { "id": "e3", "date": "2026-12-06", "category": "购物", "amount": 899 },
+    { "id": "e4", "date": "2026-12-08", "category": "吃饭", "amount": 392.4 },
+    { "id": "e5", "date": "2026-12-10", "category": "交通", "amount": 218 },
+    { "id": "e6", "date": "2026-12-12", "category": "娱乐", "amount": 168 },
+    { "id": "e7", "date": "2026-12-15", "category": "吃饭", "amount": 273.8 },
+    { "id": "e8", "date": "2026-12-16", "category": "医疗", "amount": 86 },
+    { "id": "e9", "date": "2026-12-17", "category": "交通", "amount": 45 },
+    { "id": "e10", "date": "2026-11-28", "category": "购物", "amount": 1500 }
+  ]
+}

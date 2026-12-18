@@ -1466,8 +1466,10 @@ struct MainView: View {
             newConversation(in: target, agentPreset: preset, draft: draft, files: files, focus: true)
         case .share:
             if let shared { await receive(shared) }
-        case .app(let id):
-            MiniAppPresenter.open(id)
+        case .app(let id, let place, let widget):
+            MiniAppPresenter.open(id, at: place, widget: widget)
+        case .webPage(let url):
+            MiniAppPresenter.openWebPage(url)
         case .miniApps:
             openMiniApps()
         case .web:

@@ -459,12 +459,18 @@ struct MiniAppIcon: View {
 }
 
 /// A reply's link to a tool on a line of its own (`[记账本](fishapp://ledger)`), as a card that
-/// opens it.
+/// opens it, with its widgets at work on top when it has any (`MiniAppWidgetInChat`).
 struct MiniAppCard: View {
     let id: String
     let title: String
     @State private var app: MiniApp?
     @State private var looked = false
+    @State private var addingToHome = false
+
+    /// Known without reading anything: the card has its height from the start.
+    private var widgets: [MiniAppWidgetInfo] {
+        MiniAppWidgetSync.shared.index.widgets.filter { $0.app == id && !$0.tooNew }
+    }
 
     /// The id, when `paragraph` is nothing but a link to an app.
     static func linkedApp(_ paragraph: String) -> (id: String, title: String)? {
@@ -474,6 +480,26 @@ struct MiniAppCard: View {
     }
 
     var body: some View {
+        VStack(spacing: 12) {
+            if !widgets.isEmpty {
+                MiniAppWidgetInChat(widgets: widgets) { addingToHome = app != nil }
+            }
+            row
+        }
+        .padding(12)
+        .background(Palette.field, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+        // Again when its widgets change: the agent may have renamed the app with them.
+        .task(id: widgets) {
+            app = MiniAppStore.shared.app(id)
+            looked = true
+            if let app { await MiniAppWidgetSync.shared.bring(app) }
+        }
+        .sheet(isPresented: $addingToHome) {
+            if let app { AddToHomeScreenSheet(target: .miniApp(app)) }
+        }
+    }
+
+    private var row: some View {
         Button {
             Haptics.tap()
             MiniAppPresenter.open(id)
@@ -495,14 +521,9 @@ struct MiniAppCard: View {
                         .background(Palette.ink, in: Capsule())
                 }
             }
-            .padding(12)
-            .background(Palette.field, in: RoundedRectangle(cornerRadius: 18, style: .continuous))
+            .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
         .disabled(looked && app == nil)
-        .task(id: id) {
-            app = MiniAppStore.shared.app(id)
-            looked = true
-        }
     }
 }

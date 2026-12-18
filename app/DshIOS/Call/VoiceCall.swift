@@ -198,6 +198,10 @@ final class CallCenter {
         Wellbeing.shared.callChanged()
     }
 
+    /// The page the call screen has put up over itself (its settings) while it covers the app: what
+    /// a tap on that page asks for goes over it, not over the app's window underneath.
+    var presentedPage: UIViewController? { expanded ? window.presentedPage : nil }
+
     func expand() {
         guard let call, !call.ended else { return }
         expanded = true
@@ -228,7 +232,9 @@ final class CallCenter {
     func finished(_ call: VoiceCall) {
         guard self.call === call else { return }
         Task {
-            try? await Task.sleep(for: .milliseconds(expanded ? (call.endReason == nil ? 1_200 : 3_000) : 0))
+            // The screen that says the call ended stays a moment; a failed call's was closed by the user.
+            let lingers = expanded && call.failure == nil
+            try? await Task.sleep(for: .milliseconds(lingers ? (call.endReason == nil ? 1_200 : 3_000) : 0))
             guard self.call === call else { return }
             self.call = nil
             expanded = false
@@ -336,6 +342,10 @@ final class VoiceCall {
     private(set) var notice: Notice?
     /// Why the call could not start or had to stop; the screen offers the settings.
     private(set) var failure: String?
+    /// What the user can do about `failure` on the Fish Pocket account, offered first.
+    private(set) var failureRemedy: Remedy?
+
+    enum Remedy { case topUp, bindPhone }
     private(set) var ended = false
     /// Why the call ended by itself, for the screen that says it ended.
     private(set) var endReason: String?
@@ -504,11 +514,12 @@ final class VoiceCall {
     private var talked: Double { startedAt.map { Date().timeIntervalSince($0).rounded() } ?? 0 }
 
     /// The call cannot go on: `message` is shown, `kind` (`microphone`, `recognition`…) goes in usage statistics.
-    private func fail(_ message: String, kind: String) {
+    private func fail(_ message: String, kind: String, remedy: Remedy? = nil) {
         guard !ended else { return }
         log("failed: \(message)")
         Telemetry.record("call.failed", ["kind": .string(kind), "seconds": .number(talked)])
         failure = message
+        failureRemedy = remedy
         Haptics.error()
         teardown()
         ended = true
@@ -517,9 +528,34 @@ final class VoiceCall {
         CallCenter.shared.reveal(self)
     }
 
+    /// A refusal of the way in that no retry cures, with what it says: the key or the Fish Pocket
+    /// account (no credits left, no phone number) rather than recognition or synthesis themselves.
+    /// The same answer stops the call whichever of the two connections heard it first.
+    private func fail(_ error: Error, otherwise kind: String) {
+        switch error as? VoiceError {
+        case .fishPocketBalance?: fail(error.localizedDescription, kind: "balance", remedy: .topUp)
+        case .fishPocketPhone?: fail(error.localizedDescription, kind: "phone", remedy: .bindPhone)
+        case .fishPocketSignedOut?: fail(error.localizedDescription, kind: "signed-out")
+        case .invalidKey?: fail(error.localizedDescription, kind: "invalid-key")
+        case .rejected?: fail(error.localizedDescription, kind: "key-rejected")
+        case .noQuota?: fail(error.localizedDescription, kind: "no-quota")
+        default: fail(error.localizedDescription, kind: kind)
+        }
+    }
+
     /// Close a call that failed.
     func dismiss() {
         CallCenter.shared.finished(self)
+    }
+
+    /// Close a call that failed and open what cures it in the app, under the call's screen as it
+    /// slides away: the packs, or binding a phone number.
+    func dismiss(remedying remedy: Remedy) {
+        dismiss()
+        switch remedy {
+        case .topUp: app.fishPocket.quotaPrompt = true
+        case .bindPhone: app.fishPocket.phonePrompt = true
+        }
     }
 
     private func teardown() {
@@ -793,7 +829,7 @@ final class VoiceCall {
             reconnectNotice?.cancel()
             if notice == .reconnecting { notice = nil }
         case .failed(let error):
-            fail(error.localizedDescription, kind: "recognition")
+            fail(error, otherwise: "recognition")
         }
     }
 
@@ -930,8 +966,8 @@ final class VoiceCall {
         case .failed(let id, let error):
             log("synthesis failed (\(String(describing: id))): \(error.localizedDescription)")
             // Refusals: every reply of the call would fail the same way.
-            if let refusal = error as? CallError, [.synthesisRefused, .synthesis3Refused, .customVoiceRefused, .customVoiceMismatch, .customVoiceNeedsOwnKey].contains(refusal) {
-                fail(error.localizedDescription, kind: "synthesis-refused")
+            if VolcCredential.fatal(error) {
+                fail(error, otherwise: "synthesis-refused")
                 return
             }
             show(.problem(String(localized: "语音合成出错：\(error.localizedDescription)")))

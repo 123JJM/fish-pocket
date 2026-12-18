@@ -68,6 +68,11 @@ enum WhatsNew {
     /// Newest first. Until the app reaches an entry's version (and build, when it names one),
     /// the entry is not shown. Entries of one version are shown together, newest first.
     static let releases: [Release] = [
+        Release(version: "1.2.7", features: [
+            Feature(symbol: "apps.iphone",
+                    title: "创建桌面小组件",
+                    detail: "让 AI 帮你做一个，放到主屏幕上，不用打开 App 就能看、能点"),
+        ]),
         // 1.2.3 never reached the App Store, so its entries are shown with 1.2.4.
         Release(version: "1.2.4", features: [
             Feature(symbol: "pawprint",

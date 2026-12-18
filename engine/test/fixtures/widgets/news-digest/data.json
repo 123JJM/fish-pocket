@@ -1,0 +1,11 @@
+{
+  "digest": {
+    "at": "2026-12-18T07:30",
+    "items": [
+      { "title": "新一代高铁列车完成时速 450 公里测试，明年投入运营", "source": "新华社", "summary": "列车在沪渝蓉沿江高铁上跑完最后一轮测试，车内噪声比现役车型低 2 分贝。", "url": "https://example.com/news/1" },
+      { "title": "多地下周降温 8～12 度", "source": "中国天气网", "summary": "冷空气周一到达华北，周三影响江南，部分地区有小雪。", "url": "https://example.com/news/2" },
+      { "title": "开源模型在手机上跑通了长文本总结", "source": "量子位", "summary": "一个 3B 参数的模型在两年前的手机上每秒能写 20 个字。", "url": "https://example.com/news/3" },
+      { "title": "2027 年放假安排公布", "source": "中国政府网", "summary": "春节放假 9 天，调休两天。", "url": "https://example.com/news/4" }
+    ]
+  }
+}

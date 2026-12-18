@@ -17,7 +17,8 @@ export function useSaved(key, read) {
       let value = null;
       try {
         value = await storage.get(key);
-        if (value == null && localStorage.getItem(key) != null) {
+        // Still there means never moved: what the home-screen widget saved meanwhile began from nothing.
+        if (localStorage.getItem(key) != null) {
           value = JSON.parse(localStorage.getItem(key));
           await storage.set(key, value);
           localStorage.removeItem(key);

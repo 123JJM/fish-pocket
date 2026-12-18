@@ -50,7 +50,7 @@ struct DrawerView: View {
     /// Open a session in a window of its own, where the system has windows.
     var openInWindow: ((String) -> Void)?
     /// Open a Mini App from its row, the drawer going as it opens.
-    var openMiniApp: (String) -> Void = MiniAppPresenter.open
+    var openMiniApp: (String) -> Void = { MiniAppPresenter.open($0) }
     /// The sidebar is the drawer over the tab bar (an iPhone's): what the tabs and 探索 hold at hand
     /// (活动, 模型设置, 桌宠, 插件, 网页版, 快捷指令, 远程控制) is not in it; the five Bots or groups
     /// that moved last stand above 会话 (`botRows`), and the three Mini Apps the person made last with
