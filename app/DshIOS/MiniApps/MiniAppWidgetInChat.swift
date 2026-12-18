@@ -57,34 +57,7 @@ struct MiniAppWidgetInChat: View {
     }
 
     private func choices(_ all: [(id: String, name: String)], picked: String, _ pick: @escaping (String) -> Void) -> some View {
-        ScrollViewReader { row in
-            ScrollView(.horizontal) {
-                HStack(spacing: 2) {
-                    ForEach(all, id: \.id) { choice in
-                        let on = choice.id == picked
-                        Button {
-                            Haptics.tap()
-                            pick(choice.id)
-                        } label: {
-                            Text(verbatim: choice.name)
-                                .font(.footnote.weight(.medium))
-                                .foregroundStyle(on ? Palette.onInk : Palette.secondary)
-                                .padding(.horizontal, 10)
-                                .padding(.vertical, 6)
-                                .background(on ? AnyShapeStyle(Palette.ink) : AnyShapeStyle(.clear), in: Capsule())
-                                .contentShape(Capsule())
-                        }
-                        .buttonStyle(.plain)
-                        .accessibilityAddTraits(on ? .isSelected : [])
-                    }
-                }
-            }
-            .scrollIndicators(.hidden)
-            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
-            // Four sizes with long names are wider than a small phone leaves them.
-            .onChange(of: picked) { withAnimation(.snappy) { row.scrollTo(picked) } }
-        }
-        .fixedSize(horizontal: false, vertical: true)
+        MiniAppWidgetChoices(all: all, picked: picked, pick: pick)
     }
 
     private static func name(_ size: String) -> String {
@@ -262,4 +235,65 @@ final class MiniAppWidgetLive {
         }
         return drawing.until
     }
+}
+
+/// A row of names to pick one of, sliding sideways where the chat is too narrow for all of them:
+/// four sizes with long names are wider than a small phone or a half-open Duo leaves them. Then its
+/// trailing edge fades, so that the ones past it are seen to be there.
+private struct MiniAppWidgetChoices: View {
+    let all: [(id: String, name: String)]
+    let picked: String
+    let pick: (String) -> Void
+    /// Where the names end, as the row is scrolled, and how wide the row is.
+    @State private var end: CGFloat = 0
+    @State private var width: CGFloat = 0
+
+    private var more: Bool { end > width + 1 }
+
+    var body: some View {
+        ScrollViewReader { row in
+            ScrollView(.horizontal) {
+                HStack(spacing: 2) {
+                    ForEach(all, id: \.id) { choice in
+                        let on = choice.id == picked
+                        Button {
+                            Haptics.tap()
+                            pick(choice.id)
+                        } label: {
+                            Text(verbatim: choice.name)
+                                .font(.footnote.weight(.medium))
+                                .foregroundStyle(on ? Palette.onInk : Palette.secondary)
+                                .padding(.horizontal, 10)
+                                .padding(.vertical, 6)
+                                .background(on ? AnyShapeStyle(Palette.ink) : AnyShapeStyle(.clear), in: Capsule())
+                                .contentShape(Capsule())
+                        }
+                        .buttonStyle(.plain)
+                        .accessibilityAddTraits(on ? .isSelected : [])
+                    }
+                }
+                .onGeometryChange(for: CGFloat.self) { $0.frame(in: .named(Self.space)).maxX } action: { end = $0 }
+            }
+            .coordinateSpace(.named(Self.space))
+            .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { width = $0 }
+            .scrollIndicators(.hidden)
+            .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
+            .mask {
+                HStack(spacing: 0) {
+                    Rectangle()
+                    if more {
+                        LinearGradient(colors: [.black, .clear], startPoint: .leading, endPoint: .trailing).frame(width: 28)
+                    }
+                }
+            }
+            // The one picked in sight, as the chat shows it, after another is picked, and when the row
+            // gets narrower than it was (a Duo half-opened under it).
+            .onAppear { row.scrollTo(picked) }
+            .onChange(of: picked) { withAnimation(.snappy) { row.scrollTo(picked) } }
+            .onChange(of: width) { row.scrollTo(picked) }
+        }
+        .fixedSize(horizontal: false, vertical: true)
+    }
+
+    private static let space = "MiniAppWidgetChoices"
 }

@@ -198,6 +198,10 @@ final class CallCenter {
         Wellbeing.shared.callChanged()
     }
 
+    /// The page the call screen has put up over itself (its settings) while it covers the app: what
+    /// a tap on that page asks for goes over it, not over the app's window underneath.
+    var presentedPage: UIViewController? { expanded ? window.presentedPage : nil }
+
     func expand() {
         guard let call, !call.ended else { return }
         expanded = true

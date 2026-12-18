@@ -462,7 +462,7 @@ enum CallError: LocalizedError {
         case .customVoiceMismatch: String(localized: "火山引擎找不到这个音色：检查音色 ID 有没有填错、资源是不是复刻时用的版本，以及音色是不是这个 Key 所在账号的")
         case .customVoiceNeedsOwnKey: String(localized: "自定义音色只能用自己的火山引擎 API Key。请换一个预置的声音，或在「探索 → 模型设置 → 语音通话」里把接入方式换成自己的 API Key")
         case .synthesis(let code, let message): String(localized: "语音合成出错（\(String(code))）：\(message)")
-        case .noKey: String(localized: "语音通话还没设置好，请在探索 → 模型设置 → 语音通话里选择连接方式")
+        case .noKey: String(localized: "语音通话还没设置好，请在探索 → 模型设置 → 语音通话里选择接入方式")
         case .microphone(let detail): String(localized: "麦克风打不开：\(detail)")
         case .noAnswer: String(localized: "火山引擎的语音合成没有回应，请稍后再试")
         }

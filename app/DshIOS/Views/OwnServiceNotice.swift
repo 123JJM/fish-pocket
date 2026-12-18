@@ -38,7 +38,9 @@ enum OwnServiceNotice {
     }
 
     private static func present() async -> Bool {
-        guard let top = Wellbeing.topController() else { return false }
+        // The call screen's settings page is in the call's window, which covers the app's: over it,
+        // or the notice would come up underneath, unseen until the call screen goes.
+        guard let top = CallCenter.shared.presentedPage ?? Wellbeing.topController() else { return false }
         return await withCheckedContinuation { continuation in
             let answer = Answer(continuation)
             let fit = Fit()

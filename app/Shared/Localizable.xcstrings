@@ -473,104 +473,104 @@
         }
       }
     },
-    "搜「Fish Pocket」，加「DeepSeek 官方网页」" : {
+    "搜「%@」，加「DeepSeek 官方网页」" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Search for Fish Pocket and add DeepSeek Official Web UI"
+            "value" : "Search for %@ and add DeepSeek Official Web UI"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Busca Fish Pocket y añade «Web oficial de DeepSeek»"
+            "value" : "Busca %@ y añade «Web oficial de DeepSeek»"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "「Fish Pocket」を検索し、「DeepSeek 公式 Web」を追加"
+            "value" : "「%@」を検索し、「DeepSeek 公式 Web」を追加"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "‘Fish Pocket’을 검색해 ‘DeepSeek 공식 웹’ 추가하기"
+            "value" : "‘%@’을 검색해 ‘DeepSeek 공식 웹’ 추가하기"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "搜尋「Fish Pocket」，加入「DeepSeek 官方網頁」"
+            "value" : "搜尋「%@」，加入「DeepSeek 官方網頁」"
           }
         }
       }
     },
-    "搜「Fish Pocket」，加「我的小组件」" : {
+    "搜「%@」，加「我的小组件」" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Search for Fish Pocket and add My Widgets"
+            "value" : "Search for %@ and add My Widgets"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Busca Fish Pocket y añade «Mis widgets»"
+            "value" : "Busca %@ y añade «Mis widgets»"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "「Fish Pocket」を検索し、「マイウィジェット」を追加"
+            "value" : "「%@」を検索し、「マイウィジェット」を追加"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "‘Fish Pocket’을 검색해 ‘내 위젯’ 추가하기"
+            "value" : "‘%@’을 검색해 ‘내 위젯’ 추가하기"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "搜尋「Fish Pocket」，加入「我的小工具」"
+            "value" : "搜尋「%@」，加入「我的小工具」"
           }
         }
       }
     },
-    "搜「Fish Pocket」，加小号的「Mini Apps」" : {
+    "搜「%@」，加小号的「Mini Apps」" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Search for Fish Pocket and add the small Mini Apps widget"
+            "value" : "Search for %@ and add the small Mini Apps widget"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Busca Fish Pocket y añade «Miniapps» en tamaño pequeño"
+            "value" : "Busca %@ y añade «Miniapps» en tamaño pequeño"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "「Fish Pocket」を検索し、小サイズの「ミニアプリ」を追加"
+            "value" : "「%@」を検索し、小サイズの「ミニアプリ」を追加"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "‘Fish Pocket’을 검색해 작은 크기의 ‘미니 앱’ 추가하기"
+            "value" : "‘%@’을 검색해 작은 크기의 ‘미니 앱’ 추가하기"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "搜尋「Fish Pocket」，加入小尺寸的「Mini Apps」"
+            "value" : "搜尋「%@」，加入小尺寸的「Mini Apps」"
           }
         }
       }
@@ -36868,7 +36868,7 @@
         }
       }
     },
-    "语音通话还没设置好，请在探索 → 模型设置 → 语音通话里选择连接方式" : {
+    "语音通话还没设置好，请在探索 → 模型设置 → 语音通话里选择接入方式" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -36891,13 +36891,13 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "음성 통화가 아직 설정되지 않았어요. 탐색 → 모델 설정 → 음성 통화에서 연결 방식을 선택하세요"
+            "value" : "음성 통화가 아직 설정되지 않았어요. 탐색 → 모델 설정 → 음성 통화에서 연결 수단을 선택하세요"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "語音通話還沒設定好，請在探索 → 模型設定 → 語音通話裡選擇連線方式"
+            "value" : "語音通話還沒設定好，請在探索 → 模型設定 → 語音通話裡選擇接入方式"
           }
         }
       }

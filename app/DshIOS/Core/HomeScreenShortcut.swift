@@ -78,16 +78,16 @@ struct AddToHomeScreenSheet: View {
         NavigationStack {
             List {
                 if case .miniApp(let app) = target, !app.imported { ownWidgets(app) }
-                Section("只放一个打开它的图标") {
+                Section {
                     way(.widget, "用小组件") {
                         step(1, "长按主屏幕空白处")
                         step(2, "点左上角，添加小组件")
                         switch target {
                         case .miniApp(let app):
-                            step(3, "搜「Fish Pocket」，加小号的「Mini Apps」")
+                            step(3, "搜「\(appName)」，加小号的「Mini Apps」")
                             step(4, "长按它，编辑小组件，选「\(app.name)」")
                         case .web:
-                            step(3, "搜「Fish Pocket」，加「DeepSeek 官方网页」")
+                            step(3, "搜「\(appName)」，加「DeepSeek 官方网页」")
                         }
                     }
                     way(.shortcut, "用快捷指令") {
@@ -103,12 +103,19 @@ struct AddToHomeScreenSheet: View {
                         }
                         step(3, "点顶部的名称，选「添加到主屏幕」")
                     }
+                } header: {
+                    // In the grey of a header wherever it opens from: from a reply it would take the
+                    // reply's ink (`MarkdownView`).
+                    Text("只放一个打开它的图标").foregroundStyle(Color(uiColor: .secondaryLabel))
                 }
             }
             .navigationTitle("添加到主屏幕")
             .navigationBarTitleDisplayMode(.inline)
             .closeButton(dismiss)
         }
+        // Opened from a reply's card it has the reply's letters (`MarkdownView`): the system's, as from anywhere else.
+        .font(nil)
+        .lineSpacing(0)
         .settingsStyle()
     }
 
@@ -121,7 +128,7 @@ struct AddToHomeScreenSheet: View {
                 steps {
                     step(1, "长按主屏幕空白处")
                     step(2, "点左上角，添加小组件")
-                    step(3, "搜「Fish Pocket」，加「我的小组件」")
+                    step(3, "搜「\(appName)」，加「我的小组件」")
                     // From iOS 18 on the system asks which one as soon as it is placed.
                     if #available(iOS 18.0, *) {
                         if app.widgets.count == 1 { step(4, "选「\(app.widgets[0].name)」") } else { step(4, "选要放的那个") }
@@ -154,6 +161,11 @@ struct AddToHomeScreenSheet: View {
 
     private func steps(@ViewBuilder _ content: () -> some View) -> some View {
         VStack(alignment: .leading, spacing: 12, content: content).padding(.vertical, 4)
+    }
+
+    /// What the widget gallery lists this edition's widgets under: its name on the home screen.
+    private var appName: String {
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleDisplayName") as? String ?? "Fish Pocket"
     }
 
     private func step(_ index: Int, _ text: LocalizedStringKey) -> some View {
