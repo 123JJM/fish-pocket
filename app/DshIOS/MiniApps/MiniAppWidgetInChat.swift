@@ -99,6 +99,22 @@ struct MiniAppWidgetInChat: View {
 
 private struct MiniAppWidgetAtWork: View {
     let live: MiniAppWidgetLive
+    /// Whether it is in, or near, the part of the conversation that shows. A conversation keeps every
+    /// row it has drawn, so a widget with a ticking text far up the page would go on ticking for as
+    /// long as the conversation is open. Its views stay as they are: taking them down far away and
+    /// putting them back near by was tried, and cost many more frames while scrolling than it saved.
+    @State private var near = true
+
+    /// This far either side of what shows still counts as near.
+    fileprivate static let margin: CGFloat = 400
+    /// `-dshWidgetsNeverRest YES` (Debug): as it was before widgets rested, to measure against.
+    fileprivate static let neverRests: Bool = {
+        #if DEBUG
+        UserDefaults.standard.bool(forKey: "dshWidgetsNeverRest")
+        #else
+        false
+        #endif
+    }()
 
     /// Where a tap leads on the home screen, without leaving the app for it.
     private func open(_ link: DshLink) {
@@ -145,7 +161,32 @@ private struct MiniAppWidgetAtWork: View {
                     }
             }
         }
+        .modifier(Rests(on: live.picture?.ticks == true && !Self.neverRests, near: $near))
         .task(id: live.widget) { await live.watch() }
+    }
+
+    /// Keeps a ticking text still while it is far from what shows, or while anything is being
+    /// scrolled: it is laid out and drawn again on the main thread every second, and mid-scroll that
+    /// is a frame or two lost, once a second. Only for a picture that has one: where it is is measured
+    /// on every frame it moves, which costs more than it saves for a widget that never ticks.
+    private struct Rests: ViewModifier {
+        let on: Bool
+        @Binding var near: Bool
+
+        func body(content: Content) -> some View {
+            if on {
+                content
+                    .environment(\.miniAppWidgetTicks, near && !ScrollWatch.shared.scrolling)
+                    .onGeometryChange(for: Bool.self) { proxy in
+                        // Outside a scroll view (a sheet that shows one widget) it is simply there.
+                        proxy.bounds(of: .scrollView)?.insetBy(dx: 0, dy: -MiniAppWidgetAtWork.margin).intersects(CGRect(origin: .zero, size: proxy.size)) ?? true
+                    } action: { seen in
+                        near = seen
+                    }
+            } else {
+                content
+            }
+        }
     }
 
     private struct Opens: ViewModifier {
@@ -155,6 +196,51 @@ private struct MiniAppWidgetAtWork: View {
             if let link { content.onTapGesture { open(link) }.accessibilityAddTraits(.isButton) } else { content }
         }
     }
+}
+
+/// Whether something is being scrolled by hand. The main run loop is in its tracking mode from the
+/// touch that starts a scroll until the scroll has come to rest, so watching it enter and leave that
+/// mode says so without anything measured on each frame.
+@MainActor @Observable
+final class ScrollWatch {
+    static let shared = ScrollWatch()
+    private(set) var scrolling = false
+    @ObservationIgnored private var tracking = false
+    @ObservationIgnored private var left: CFTimeInterval = 0
+    @ObservationIgnored private var settling = false
+    /// The run loop may leave the mode and come straight back between two touches of one scroll:
+    /// only having stayed out this long counts as the end.
+    private static let rest: CFTimeInterval = 0.2
+
+    private init() {
+        let observer = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.entry.rawValue | CFRunLoopActivity.exit.rawValue, true, 0) { _, activity in
+            MainActor.assumeIsolated { ScrollWatch.shared.turned(activity == .entry) }
+        }
+        CFRunLoopAddObserver(CFRunLoopGetMain(), observer, CFRunLoopMode(rawValue: RunLoop.Mode.tracking.rawValue as CFString))
+    }
+
+    private func turned(_ entered: Bool) {
+        tracking = entered
+        if entered {
+            if !scrolling { scrolling = true }
+            return
+        }
+        left = CACurrentMediaTime()
+        guard !settling else { return }
+        settling = true
+        Task { @MainActor in
+            while tracking || CACurrentMediaTime() - left < Self.rest {
+                try? await Task.sleep(for: .milliseconds(100))
+            }
+            settling = false
+            if scrolling { scrolling = false }
+        }
+    }
+
+    #if DEBUG
+    /// For a scroll driven by code (`PerfScroller`), which the run loop does not track.
+    func pretend(_ scrolling: Bool) { self.scrolling = scrolling }
+    #endif
 }
 
 /// Gives a widget of `size` the width there is, and only as much height as it then takes.

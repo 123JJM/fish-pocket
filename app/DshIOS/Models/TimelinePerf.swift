@@ -150,6 +150,9 @@ enum PerfScroller {
     static func run(_ phase: String, speed: CGFloat, until done: @escaping () -> Bool = { false }) async {
         guard let scroll = timeline() else { FrameMeter.shared.note("no scroll view"); return }
         let meter = FrameMeter.shared
+        // As a finger's scroll would have it: what rests while scrolling rests here too.
+        ScrollWatch.shared.pretend(true)
+        defer { ScrollWatch.shared.pretend(false) }
         meter.begin(phase)
         var previous: CFTimeInterval = 0
         var stuckSince: CFTimeInterval?
@@ -226,8 +229,21 @@ enum OpenTiming {
         FrameMeter.shared.begin("open \(kind)", now: true)
         Task { @MainActor in
             try? await Task.sleep(for: .seconds(6))
-            if run == mine { FrameMeter.shared.end() }
+            guard run == mine else { return }
+            FrameMeter.shared.end()
+            await scroll(mine)
         }
+    }
+
+    /// `-dshPerfScroll YES` as well: then the conversation is scrolled to its top and back three times
+    /// at a reading pace, each way timed: the measure for what its rows cost while they move.
+    private static func scroll(_ mine: Int) async {
+        guard UserDefaults.standard.bool(forKey: "dshPerfScroll") else { return }
+        for pass in 1...3 where run == mine {
+            await PerfScroller.run("scroll up \(pass)", speed: -700) { true }
+            await PerfScroller.run("scroll down \(pass)", speed: 700) { true }
+        }
+        FrameMeter.shared.note("scrolled")
     }
 }
 
