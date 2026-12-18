@@ -19,6 +19,10 @@ struct MiniAppWidgetPicture {
     let from: Date
     var until: Date
 
+    /// Whether it has a ticking text (`Timer`). Read from the text as the runtime wrote it, with
+    /// `JSON.stringify`: no need to take it apart.
+    var ticks: Bool { drawn.contains(#""e":"Timer""#) }
+
     /// Whether anything in it can be tapped by itself.
     var taps: Bool {
         func taps(_ node: JSON) -> Bool { ["Button", "Link"].contains(node["e"].string) || node["c"].array.contains(where: taps) }
@@ -428,6 +432,21 @@ private struct MiniAppWidgetBox: ViewModifier {
     }
 }
 
+/// Whether a picture's ticking texts tick. On the home screen the system draws them, and nothing
+/// sets this. In the app a ticking text lays itself out again on the main thread every second for as
+/// long as its view exists, seen or not: a conversation sets this to false for a widget that is off
+/// screen or being scrolled, and the text stands still at the time it had.
+private struct MiniAppWidgetTicksKey: EnvironmentKey {
+    static let defaultValue = true
+}
+
+extension EnvironmentValues {
+    var miniAppWidgetTicks: Bool {
+        get { self[MiniAppWidgetTicksKey.self] }
+        set { self[MiniAppWidgetTicksKey.self] = newValue }
+    }
+}
+
 /// Counts by itself: `4:59`, `1:04:59`, hours without end. The system gives a ticking text all the
 /// width there is, so it is drawn over the widest it gets while this picture shows.
 private struct MiniAppWidgetTimer: View {
@@ -436,11 +455,13 @@ private struct MiniAppWidgetTimer: View {
     let from: Date
     let until: Date
     let alignment: HorizontalAlignment
+    @Environment(\.miniAppWidgetTicks) private var ticks
 
     var body: some View {
         Text(verbatim: widest).monospacedDigit().hidden()
             .overlay(alignment: Alignment(horizontal: alignment, vertical: .center)) {
-                Text(timerInterval: range, countsDown: down).monospacedDigit()
+                // Paused, it shows the same digits in the same place, as of now.
+                Text(timerInterval: range, pauseTime: ticks ? nil : .now, countsDown: down).monospacedDigit()
             }
     }
 
