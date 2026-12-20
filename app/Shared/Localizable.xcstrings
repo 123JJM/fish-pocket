@@ -145693,6 +145693,74 @@
         }
       }
     },
+    "相机暂时用不了" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Camera unavailable for now"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La cámara no está disponible por ahora"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カメラを一時的に使用できません"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "지금은 카메라를 사용할 수 없어요"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "相機暫時無法使用"
+          }
+        }
+      }
+    },
+    "系统认为还有别的 App 在前台，没有把相机交给 Fish Pocket。退出分屏、关掉其他 App 再试；还是不行，重启设备通常就能恢复。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The system thinks another app is also in the foreground, so it isn’t giving Fish Pocket the camera. Leave split view, close other apps, and try again. If that doesn’t help, restarting your device usually fixes it."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El sistema cree que hay otra app en primer plano y no le da acceso a la cámara a Fish Pocket. Sal de la pantalla dividida, cierra las demás apps e inténtalo de nuevo. Si sigue sin funcionar, reiniciar el dispositivo suele solucionarlo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ほかの App も前面で開いているとシステムが判断し、Fish Pocket がカメラを使えない状態です。画面分割を終了し、ほかの App を閉じてからもう一度お試しください。それでも使えない場合は、デバイスを再起動すると通常は直ります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시스템이 다른 앱도 화면에 열려 있다고 판단해 Fish Pocket에서 카메라를 쓸 수 없어요. 화면 분할을 끝내고 다른 앱을 닫은 뒤 다시 시도해 주세요. 그래도 안 되면 기기를 재시동하면 대부분 해결돼요."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "系統認為還有別的 App 在前景，沒有把相機交給 Fish Pocket。請結束分割畫面、關閉其他 App 後再試一次；如果還是不行，重新啟動裝置通常就能恢復。"
+          }
+        }
+      }
+    },
     "项目" : {
       "localizations" : {
         "en" : {
