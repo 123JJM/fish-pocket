@@ -674,7 +674,7 @@ struct MainView: View {
     }
 
     #if DEBUG
-    /// Screenshots and UI checks: `simctl launch … -dshOpen drawer|workbench|approval|question|timeline|settings|modelsettings|imagegen|plugins|store|schedules|signin|support|share|watch|connectors|whatsnew|globaledition|capabilities|phonecontrol|shortcuts|remote|remotenew|start|fishpocket|credits|topup|miniapps|miniapp|miniappimport|export|todo|deskpet|deskpetworkshop`.
+    /// Screenshots and UI checks: `simctl launch … -dshOpen drawer|workbench|approval|question|timeline|settings|modelsettings|imagegen|plugins|store|schedules|signin|support|share|watch|connectors|whatsnew|globaledition|capabilities|phonecontrol|shortcuts|remote|remotenew|start|officialkey|keybalance|fishpocket|credits|topup|miniapps|miniapp|miniappimport|export|todo|deskpet|deskpetworkshop`.
     /// `miniapp` opens the tool `-dshApp <id>` names.
     /// The conversation takes `workbench|filesearch|approval|question|timeline` itself; `filesearch` is the workbench's
     /// file search, with `-dshQuery <text>` to start it on a search.
@@ -710,6 +710,9 @@ struct MainView: View {
                 remoteTarget = RemoteSessionTarget()
             }
         case "start": Task { await openCredentials(.start) }
+        case "officialkey": Task { await openCredentials(.officialKey) }
+        // The card a key just saved can bring, without saving one: with `-dshKeyBalance empty|invalid`.
+        case "keybalance": Task { _ = await KeyBalanceNotice.check("", baseURL: nil, from: .settings, app: app) }
         // `credits` goes on to 积分明细 (FishPocketPage pushes it when it sees the argument).
         case "fishpocket", "credits": sheet = .fishPocket
         // 设置 → 导出 Bot; `-dshExportGo YES` exports every Bot at once.
@@ -784,7 +787,7 @@ struct MainView: View {
                 case .signIn(_, let autoStart):
                     SignInSheet(autoStart: autoStart, useFishPocket: fishPocketOption)
                 case .key(let ref):
-                    OnboardingKeySheet(ref: ref) { onboarding = nil }
+                    OnboardingKeySheet(ref: ref, useFishPocket: fishPocketOption) { onboarding = nil }
                 }
             }
             .inkTint()

@@ -781,6 +781,8 @@ private struct ProviderEditor: View {
         busy = true
         failure = nil
         defer { busy = false }
+        // The key as typed, before saving clears the field: DeepSeek is asked about it below.
+        let typedKey = row.provider == "deepseek-official" ? keyValue : ""
         if let problem = await applyOnce() {
             failure = problem.text
             failedAt = problem.at
@@ -791,8 +793,15 @@ private struct ProviderEditor: View {
             return
         }
         Haptics.success()
+        // Whether DeepSeek answers with the key just saved, over this page before it closes.
+        var follow: KeyBalanceNotice.Choice?
+        if !typedKey.isEmpty,
+           case .empty(let choice) = await KeyBalanceNotice.check(typedKey, baseURL: stringAt(draft, "baseURL") ?? stringAt(fallback, "baseURL"), from: .provider, app: app) {
+            follow = choice
+        }
         // Close first: a fresh list drops this provider from what can be added.
         if let onAdded { onAdded() } else { saved = true }
+        if let follow { KeyBalanceNotice.follow(follow, app: app) }
         await model.load(app)
         app.showToast(String(localized: "已保存 \(row.targetLabel)。"))
     }

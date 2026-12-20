@@ -42,4 +42,5 @@ run NameCheckTests app/DshIOS/Core/NameCheck.swift
 run BotTemplateTests app/DshIOS/Models/BotTemplates.swift
 run AvatarCheckTests app/DshIOS/Core/NameCheck.swift app/DshIOS/Core/AvatarCheck.swift
 run TelemetryNamesTests app/DshIOS/Core/JSON.swift app/DshIOS/Core/TelemetryNames.swift app/DshIOS/Core/TelemetryUpload.swift
+run DeepSeekKeyBalanceTests app/DshIOS/Models/DeepSeekKeyBalance.swift
 TZ=America/New_York run_objc AlarmDateTests native/ios-native/caps_alarm.m

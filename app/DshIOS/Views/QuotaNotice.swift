@@ -27,10 +27,18 @@ struct QuotaNotice: View {
 
     private var current: String? { model.modelCatalog?.selection(model)?.provider }
     private var offer: Bool { app.fishPocket.offeredOnQuota }
+    /// The Bot whose chat this is: moving to Fish Pocket moves the Bot, not this one session.
+    private var bot: BotInfo? { app.botTeam.bots.first { $0.sessionId == model.sessionId } }
+    private var place: String { bot == nil ? "session" : "bot" }
 
     var body: some View {
         content
             .task(id: current) { if route == nil { route = current } }
+            // Counted once per card, while it still asks for something.
+            .task(id: isLast ? route : nil) {
+                guard isLast, let route else { return }
+                FishPocketSwitch.shown(model.sessionId + "/" + id, route: route, place: place, card: carded(route))
+            }
     }
 
     @ViewBuilder
@@ -41,7 +49,11 @@ struct QuotaNotice: View {
         } else if route == FishPocketAPI.provider {
             if offer {
                 ConversationCard("Fish Pocket 额度已用完", "购买额度后，把刚才的消息重新发送一次。", icon: "creditcard") {
-                    Button("购买积分") { Haptics.tap(); app.fishPocket.quotaPrompt = true }
+                    Button("购买积分") {
+                        Haptics.tap()
+                        Telemetry.record("quota.fishpocket", ["step": .string("buy"), "place": .string(place)])
+                        app.fishPocket.quotaPrompt = true
+                    }
                         .buttonStyle(.capsule(.primary, height: 36))
                     resendButton
                 }
@@ -54,6 +66,7 @@ struct QuotaNotice: View {
                 : "到 DeepSeek 充值后，把刚才的消息重新发送一次。", icon: "creditcard") {
                 if let url = app.account.topUpURL {
                     Button("去 DeepSeek 充值") {
+                        Telemetry.record("quota.topup", ["place": .string(place)])
                         InAppSafari.open(url) { Task { await app.account.refreshDetails() } }
                     }
                     .buttonStyle(.capsule(.primary, height: 36))
@@ -69,6 +82,15 @@ struct QuotaNotice: View {
             }
         } else {
             line
+        }
+    }
+
+    /// Whether `content` draws a card for `route`, not just the line.
+    private func carded(_ route: String) -> Bool {
+        switch route {
+        case FishPocketAPI.provider: offer
+        case "deepseek-account": app.account.topUpURL != nil || offer
+        default: offer
         }
     }
 
@@ -102,7 +124,7 @@ struct QuotaNotice: View {
         } else {
             Button("用 Fish Pocket 继续") {
                 Haptics.tap()
-                if app.fishPocket.signedIn { app.fishPocket.quotaPrompt = true } else { app.requestCredentials(.fishPocket) }
+                FishPocketSwitch.open(place: place, app: app)
             }
             .buttonStyle(style)
         }
@@ -113,20 +135,71 @@ struct QuotaNotice: View {
         Haptics.tap()
         switching = true
         defer { switching = false }
-        func offered() -> ModelChoice? { catalog.catalog.first { $0.id == FishPocketAPI.provider }?.models.first }
-        // Signing in just now offers its models only once the catalog is read again.
-        if offered() == nil { await catalog.loadCatalog(app: app, force: true) }
-        guard let choice = offered() else {
-            model.toast(String(localized: "没能切换到 Fish Pocket，请稍后再试。"))
-            return
+        if let bot {
+            // The Bot's own model: DS Bot puts it on this session and every later part. This session
+            // alone would go back to the Bot's model on its next part, and the engine would keep the
+            // pick as the default of every new session.
+            guard await FishPocketSwitch.move(bot, app: app) else { return }
+        } else {
+            func offered() -> ModelChoice? { catalog.catalog.first { $0.id == FishPocketAPI.provider }?.models.first }
+            // Signing in just now offers its models only once the catalog is read again.
+            if offered() == nil { await catalog.loadCatalog(app: app, force: true) }
+            guard let choice = offered() else {
+                model.toast(String(localized: "没能切换到 Fish Pocket，请稍后再试。"))
+                return
+            }
+            do {
+                try await model.applyModel(provider: choice.provider, model: choice.model, effort: nil)
+            } catch {
+                model.toast(String(localized: "没能切换到 Fish Pocket，请稍后再试。"))
+                return
+            }
         }
-        do {
-            try await model.applyModel(provider: choice.provider, model: choice.model, effort: nil)
-        } catch {
-            model.toast(String(localized: "没能切换到 Fish Pocket，请稍后再试。"))
-            return
-        }
+        Telemetry.record("quota.switch", ["place": .string(place)])
         await model.send(text: text)
+    }
+}
+
+/// Moving to Fish Pocket credits once a turn ran out of balance: a conversation's card
+/// (`QuotaNotice`) and a group member's line (`RoomQuotaAction`).
+@MainActor
+enum FishPocketSwitch {
+    /// A Bot moves as a whole: its own model, which DS Bot puts on every part of its chat and on its
+    /// seat in each group. False when it could not (the reason already said).
+    static func move(_ bot: BotInfo, app: AppModel) async -> Bool {
+        let catalog = ModelCatalog.shared
+        func offered() -> ModelChoice? { catalog.groups.first { $0.id == FishPocketAPI.provider }?.models.first }
+        // Signing in just now offers its models only once the catalog is read again.
+        if offered() == nil { await catalog.load(app: app, force: true) }
+        guard let choice = offered() else {
+            app.showToast(String(localized: "没能切换到 Fish Pocket，请稍后再试。"), tone: .warning)
+            return false
+        }
+        return await app.botTeam.update(bot, ["model": .string(choice.provider + "/" + choice.model), "effort": .null])
+    }
+
+    /// Before there are credits to move with: signing in, or buying.
+    static func open(place: String, app: AppModel) {
+        Telemetry.record("quota.fishpocket", ["step": .string(app.fishPocket.signedIn ? "buy" : "signin"), "place": .string(place)])
+        if app.fishPocket.signedIn { app.fishPocket.quotaPrompt = true } else { app.requestCredentials(.fishPocket) }
+    }
+
+    /// The lines as the daily `config` names them; any other service only as `other`.
+    static func routeName(_ provider: String?) -> String {
+        switch provider {
+        case nil: "none"
+        case FishPocketAPI.provider, "deepseek-account", "deepseek-official": provider ?? "none"
+        default: "other"
+        }
+    }
+
+    /// The cards counted this run: a card drawn again (scrolled back, the page opened again) is the same one.
+    private static var counted: Set<String> = []
+
+    /// `card`: whether it offered a way on, or was only the line saying so.
+    static func shown(_ key: String, route: String?, place: String, card: Bool) {
+        guard counted.insert(key).inserted else { return }
+        Telemetry.record("quota.shown", ["route": .string(routeName(route)), "place": .string(place), "card": .bool(card)])
     }
 }
 

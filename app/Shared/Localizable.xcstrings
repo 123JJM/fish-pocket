@@ -11081,6 +11081,40 @@
         }
       }
     },
+    "%@改用 Fish Pocket 了。在群里再说一句，它就会接着回复。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ now uses Fish Pocket. Say something in the group and it will reply."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ ahora usa Fish Pocket. Escribe algo en el grupo y responderá."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ は Fish Pocket を使うようになりました。グループでもう一度話しかけると返信します。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@이(가) 이제 Fish Pocket을 사용해요. 그룹에서 한 번 더 말하면 이어서 답할 거예요."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@改用 Fish Pocket 了。在群組裡再說一句，它就會接著回覆。"
+          }
+        }
+      }
+    },
     "%@是主 Bot，不能设为私有" : {
       "localizations" : {
         "en" : {
@@ -32001,6 +32035,40 @@
         }
       }
     },
+    "用 Fish Pocket 积分" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Use Fish Pocket Credits"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Usar créditos de Fish Pocket"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fish Pocket のクレジットを使う"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fish Pocket 크레딧 사용"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "用 Fish Pocket 積分"
+          }
+        }
+      }
+    },
     "用 Fish Pocket 积分对话、生图和语音，要登录 Fish Pocket 账号并绑定手机号。这些内容经 Fish Pocket 服务器交给模型服务方处理，按法律要求，服务器保存你发出的消息文字、生图提示词和访问日志 6 个月。" : {
       "extractionState" : "stale",
       "localizations" : {
@@ -38451,6 +38519,74 @@
     "DeepSeek API Key" : {
       "shouldTranslate" : false
     },
+    "DeepSeek 不认这个 Key" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DeepSeek Doesn’t Recognize This Key"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DeepSeek no reconoce esta clave"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DeepSeek がこのキーを認識しません"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DeepSeek이 이 키를 인식하지 못해요"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DeepSeek 不認得這個 Key"
+          }
+        }
+      }
+    },
+    "DeepSeek 不认这个 Key。可能没有复制完整，或者这个 Key 已经删掉了。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DeepSeek doesn’t recognize this key. It may not have been copied in full, or it has been deleted."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DeepSeek no reconoce esta clave. Puede que no se haya copiado completa o que se haya eliminado."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DeepSeek がこのキーを認識しません。コピーが途中で切れているか、キーが削除されている可能性があります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DeepSeek이 이 키를 인식하지 못해요. 전부 복사되지 않았거나 이미 삭제된 키일 수 있어요."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DeepSeek 不認得這個 Key。可能沒有完整複製，或者這個 Key 已經刪除了。"
+          }
+        }
+      }
+    },
     "DeepSeek 会话导入插件没有启动，请到插件页查看" : {
       "localizations" : {
         "en" : {
@@ -44279,6 +44415,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "之前問過的"
+          }
+        }
+      }
+    },
+    "也可以用 Fish Pocket 积分：在 App 里直接购买，按用量扣费。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Or use Fish Pocket credits: buy them right in the app and pay only for what you use."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "O usa créditos de Fish Pocket: cómpralos en la app y paga solo lo que uses."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fish Pocket のクレジットも使えます。App 内で直接購入でき、使った分だけ消費されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fish Pocket 크레딧을 써도 돼요. 앱에서 바로 구매하고, 사용한 만큼만 차감돼요."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "也可以用 Fish Pocket 積分：在 App 裡直接購買，依用量扣費。"
           }
         }
       }
@@ -119460,6 +119630,40 @@
         }
       }
     },
+    "让它改用 Fish Pocket" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Switch It to Fish Pocket"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cambiarlo a Fish Pocket"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fish Pocket に切り替える"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Fish Pocket으로 바꾸기"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "讓它改用 Fish Pocket"
+          }
+        }
+      }
+    },
     "让它继续，或者给它换个模型。" : {
       "localizations" : {
         "en" : {
@@ -127680,6 +127884,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這個 Bot 還沒開始對話，先正常傳一則訊息"
+          }
+        }
+      }
+    },
+    "这个 Key 里还没有余额" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This Key Has No Balance Yet"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Esta clave aún no tiene saldo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このキーにはまだ残高がありません"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 키에는 아직 잔액이 없어요"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "這個 Key 裡還沒有餘額"
           }
         }
       }
@@ -157548,6 +157786,40 @@
         }
       }
     },
+    "DeepSeek 开放平台的账号要先充值，这个 Key 才能用来对话。现在发消息，会提示额度已用尽。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Top up your DeepSeek Platform account before using this key to chat. Messages sent now will say the quota is exhausted."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Recarga tu cuenta de DeepSeek Platform antes de usar esta clave para chatear. Si envías un mensaje ahora, te dirá que se agotó la cuota."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このキーで会話するには、先に DeepSeek Platform アカウントにチャージする必要があります。今メッセージを送ると、クォータを使い切ったと表示されます。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 키로 대화하려면 먼저 DeepSeek Platform 계정을 충전해야 해요. 지금 메시지를 보내면 한도를 모두 사용했다고 나와요."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "DeepSeek 開放平台的帳號要先儲值，這個 Key 才能用來對話。現在傳送訊息，會提示額度已用盡。"
+          }
+        }
+      }
+    },
     "背景" : {
       "localizations" : {
         "en" : {
@@ -161976,6 +162248,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "可能是「螢幕使用時間」或管理描述檔設的限制，解除後才能使用。"
+          }
+        }
+      }
+    },
+    "可能没有复制完整，或者这个 Key 已经删掉了。可以到 DeepSeek 开放平台重新复制一个。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It may not have been copied in full, or it has been deleted. You can copy it again from the DeepSeek Platform."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Puede que no se haya copiado completa o que se haya eliminado. Puedes volver a copiarla en DeepSeek Platform."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "コピーが途中で切れているか、キーが削除されている可能性があります。DeepSeek Platform でもう一度コピーしてください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "전부 복사되지 않았거나 이미 삭제된 키일 수 있어요. DeepSeek Platform에서 다시 복사해 오세요."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "可能沒有完整複製，或者這個 Key 已經刪除了。可以到 DeepSeek 開放平台重新複製一個。"
           }
         }
       }

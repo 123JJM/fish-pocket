@@ -43,6 +43,12 @@ extension AppModel {
         return profile["apiKeyEnv"].string.flatMap { $0.isEmpty ? nil : $0 }
     }
 
+    /// The address the official route sends to when the user changed it; nil for its default, DeepSeek's.
+    func officialBaseURL() async -> String? {
+        guard let settings = try? await client.call("settings/describe") else { return nil }
+        return settings["namespaces"].array.first { $0["ns"].string == "llm-deepseek" }?["value"]["baseURL"].string
+    }
+
     /// The official provider join, reduced to the question the step asks: any
     /// active provider with its credential stored (or owing none, or the signed-in
     /// account with models) ends it; otherwise only the official route can prompt.

@@ -5,6 +5,8 @@ import SwiftUI
 struct OnboardingKeySheet: View {
     /// The credential reference the official route's profile names.
     let ref: String
+    /// Fish Pocket's page once this sheet is gone, when the build has the service (as `SignInSheet`'s).
+    var useFishPocket: (() -> Void)?
     let finish: () -> Void
     @Environment(AppModel.self) private var app
     @State private var key = ""
@@ -87,7 +89,26 @@ struct OnboardingKeySheet: View {
         do {
             try await app.client.call("credentials/set", ["ref": .string(ref), "value": .string(trimmed)])
             Haptics.success()
-            finish()
+            // Saved; whether DeepSeek answers with it is said now, not on the first message.
+            switch await KeyBalanceNotice.check(trimmed, baseURL: await app.officialBaseURL(), from: .onboarding, app: app, showInvalid: false) {
+            case .invalid:
+                // Kept open to paste another; 稍后配置 leaves it as saved.
+                failure = KeyBalanceNotice.invalidLine
+                Haptics.error()
+                return
+            case .empty(.fishPocket?):
+                useFishPocket?()
+                finish()
+            case .empty(.topUp?):
+                finish()
+                // Over what is under this sheet, once it is on its way down.
+                Task {
+                    try? await Task.sleep(for: .milliseconds(450))
+                    KeyBalanceNotice.follow(.topUp, app: app)
+                }
+            case .fine, .empty(nil):
+                finish()
+            }
         } catch {
             Haptics.error()
             failure = error.localizedDescription
