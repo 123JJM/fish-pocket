@@ -23105,36 +23105,36 @@
         }
       }
     },
-    "连续使用 2 小时，或和 Bot 聊得很久、很晚时，App 会提醒你休息。" : {
+    "和 Bot 连续聊 2 小时，或一天里聊得很久、聊到很晚时，App 会提醒你休息。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "After 2 hours of continuous use, or long or late-night chats with Bots, the app reminds you to take a break."
+            "value" : "After 2 hours of chatting with Bots without a break, or when you chat a lot in one day or late at night, the app reminds you to rest."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tras 2 horas seguidas de uso, o en charlas muy largas o de madrugada con los Bots, la app te recordará que descanses."
+            "value" : "Tras 2 horas seguidas hablando con los Bots, o si hablas mucho en un mismo día o hasta muy tarde, la app te recordará que descanses."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "2時間続けて使ったときや、Bot との長時間・深夜の会話では、アプリが休憩をすすめます。"
+            "value" : "Bot と2時間続けて話したときや、1日に長く話したとき、深夜まで話しているときは、アプリが休憩をすすめます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "2시간 연속으로 사용하거나 Bot과 오래, 늦게까지 대화하면 앱이 휴식을 알려 줍니다."
+            "value" : "Bot과 2시간 연속으로 대화하거나, 하루에 오래 또는 밤늦게까지 대화하면 앱이 휴식을 알려 줍니다."
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "連續使用 2 小時，或和 Bot 聊得很久、很晚時，App 會提醒你休息。"
+            "value" : "和 Bot 連續聊 2 小時，或一天裡聊得很久、聊到很晚時，App 會提醒你休息。"
           }
         }
       }
@@ -74309,36 +74309,36 @@
         }
       }
     },
-    "已经连续使用 %lld 小时了" : {
+    "已经和 Bot 连续聊了 %lld 小时" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "You've Been On for %lld Hours"
+            "value" : "You've Been Chatting with Bots for %lld Hours"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Llevas %lld horas seguidas"
+            "value" : "Llevas %lld horas seguidas hablando con los Bots"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld時間続けて使っています"
+            "value" : "Bot と%lld時間続けて話しています"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld시간째 계속 사용 중이에요"
+            "value" : "Bot과 %lld시간째 대화 중이에요"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已經連續使用 %lld 小時了"
+            "value" : "已經和 Bot 連續聊了 %lld 小時"
           }
         }
       }

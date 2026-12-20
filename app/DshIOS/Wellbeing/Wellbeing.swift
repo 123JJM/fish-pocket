@@ -7,7 +7,7 @@ import UIKit
 import UIKit.UIGestureRecognizerSubclass
 
 /// Looking after the people who talk with Bots, in the mainland edition: the notice before the
-/// first Bot chat, a reminder to rest after two hours in the app, a word when Bot chats run long or
+/// first Bot chat, a reminder to rest after two hours with the Bots, a word when Bot chats run long or
 /// late, the help lines when someone says they are in danger or being scammed, and minor mode, which
 /// limits the whole app. The user's age is asked before the app opens (`PrivacyConsentView`).
 /// Fish Pocket Global leaves all of it out (`applies`); what the Bots themselves are told is in the
@@ -15,14 +15,17 @@ import UIKit.UIGestureRecognizerSubclass
 ///
 /// Three clocks, all counted here and kept in a file of their own (writing UserDefaults redraws
 /// every view that reads it):
-/// - Continuous use: someone using the app in front, or on a voice call (in the background too).
-///   Fifteen minutes without either is a rest and starts it again; every two hours brings a
-///   reminder.
-/// - App time, per day: the same use, added up. It is what minor mode limits: once the day's time
-///   is used up, conversations, Bots, Mini Apps and calls all close until the next day. Minor mode
-///   closes them the same way from 22:00 to 6:00, unless the guardian opened the nights.
-/// - Bot time, per day: someone using a Bot's chat or a group on screen, or on a voice call. It
-///   brings the word about long days and late nights.
+/// - Bot time without a rest (`BotStreak`): someone using a Bot's chat or a group on screen, or on a
+///   voice call with a Bot, with the app in front. Every two hours of it bring a reminder; five
+///   minutes without it are a rest and start it again. Other conversations are not in it, and
+///   neither is anything while the app is in the background: that is rest, whatever the Agent is
+///   doing meanwhile.
+/// - App time, per day: someone using the app in front, or on any voice call (in the background
+///   too). It is what minor mode limits: once the day's time is used up, conversations, Bots, Mini
+///   Apps and calls all close until the next day. Minor mode closes them the same way from 22:00 to
+///   6:00, unless the guardian opened the nights.
+/// - Bot time, per day: the same Bot time, added up over the day. It brings the word about long days
+///   and late nights.
 ///
 /// The app stays alive all day as an agent, so being alive, or even in front, is not use: the
 /// screen has to have been touched, or text typed, in the last few minutes (`idle`). A call is use
@@ -89,9 +92,8 @@ final class Wellbeing {
     }
 
     private struct Usage: Codable {
-        var streakStart: Date?
-        var lastSeen: Date?
-        var streakReminders = 0
+        /// Optional, as `appTime`: what earlier builds kept has none.
+        var streak: BotStreak?
         /// Bot seconds by day (`dayKey`), the last eight days.
         var days: [String: Double] = [:]
         /// Seconds of use of the whole app by day, the same days: minor mode's limit. Optional, as
@@ -131,7 +133,7 @@ final class Wellbeing {
 
         var title: String {
             switch self {
-            case .streak(let hours): String(localized: "已经连续使用 \(hours) 小时了")
+            case .streak(let hours): String(localized: "已经和 Bot 连续聊了 \(hours) 小时")
             case .longDay: String(localized: "今天和 Bot 聊了很久")
             case .lateNight: String(localized: "已经很晚了")
             case .minorTime(let minutes, _): String(localized: "今天已经用了 \(minutes) 分钟")
@@ -210,11 +212,9 @@ final class Wellbeing {
     private static let guardianWhile: TimeInterval = 10 * 60
     /// A longer gap between two marks means the app was not running: not counted.
     private static let tickCap: TimeInterval = 90
-    private static let rest: TimeInterval = 15 * 60
     /// How long after the last touch the app counts as in use: reading a reply, thinking what to
     /// write. Real seconds, not sped up by `scale`.
     private static let idle: TimeInterval = 3 * 60
-    private static let streak: TimeInterval = 2 * 60 * 60
     private static let longDay: TimeInterval = 4 * 60 * 60
     private static let halfHour: TimeInterval = 30 * 60
     /// Bot use from midnight until this hour is late at night.
@@ -520,32 +520,29 @@ final class Wellbeing {
     // MARK: The clocks
 
     private var calling: Bool { CallCenter.shared.active }
+    /// On a call with a Bot, not with an ordinary conversation.
+    private var callingBot: Bool { calling && CallCenter.shared.call?.botId != nil }
 
     private func update(now: Date = .now) {
         if appActive { watchWindows() }
-        let wasUsing = using
         // Touched lately, or on a call; until when, if it has stopped since the last mark.
         let touchedUntil = lastTouch.map { min(now, $0.addingTimeInterval(Self.idle)) } ?? .distantPast
         let operated = appActive && touchedUntil >= now
-        let end = calling ? now : touchedUntil
         using = operated || calling
-        let gap = usage.lastSeen.map { now.timeIntervalSince($0) * Self.scale } ?? .infinity
-        // In use until now, unless the app was not running in between.
-        let continuous = wasUsing && gap <= Self.tickCap
-        if using, !continuous, gap >= Self.rest {
-            usage.streakStart = now
-            usage.streakReminders = 0
-        }
-        if using || continuous { usage.lastSeen = max(usage.lastSeen ?? end, end) }
-
-        for (since, days) in [(botSince, \Usage.days), (appSince, \Usage.appDays)] {
-            guard let since else { continue }
-            let elapsed = end.timeIntervalSince(since) * Self.scale
-            if elapsed > 0, elapsed <= Self.tickCap { usage[keyPath: days][Self.dayKey(now), default: 0] += elapsed }
+        if let seconds = elapsed(since: appSince, until: calling ? now : touchedUntil) {
+            usage.appDays[Self.dayKey(now), default: 0] += seconds
         }
         // A Bot's page locked for the day or the night is not time with a Bot, nor is looking at
         // the locked app time used.
-        let onBot = (operated && !botScreens.isEmpty && !locked) || calling
+        let onBot = appActive && (callingBot || (operated && !botScreens.isEmpty && !locked))
+        let botUntil = callingBot ? now : touchedUntil
+        var streak = usage.streak ?? BotStreak()
+        if let seconds = elapsed(since: botSince, until: botUntil) {
+            usage.days[Self.dayKey(now), default: 0] += seconds
+            streak.add(seconds, until: botUntil)
+        }
+        if onBot { streak.use(at: now, scale: Self.scale) }
+        usage.streak = streak
         botSince = onBot ? now : nil
         appSince = using && !locked ? now : nil
 
@@ -565,18 +562,19 @@ final class Wellbeing {
         present()
     }
 
+    /// The time counted since the last mark; nil for none, or when the app was not running in between.
+    private func elapsed(since: Date?, until end: Date) -> TimeInterval? {
+        guard let since else { return nil }
+        let seconds = end.timeIntervalSince(since) * Self.scale
+        return seconds > 0 && seconds <= Self.tickCap ? seconds : nil
+    }
+
     private func check(now: Date, onBot: Bool) {
-        if let start = usage.streakStart {
-            let due = Int(now.timeIntervalSince(start) * Self.scale / Self.streak)
-            if due > usage.streakReminders {
-                usage.streakReminders = due
-                post(.streak(hours: due * 2))
-            }
-        }
         let today = Self.dayKey(now)
         let seconds = usage.days[today] ?? 0
         let appSeconds = usage.appDays[today] ?? 0
         if onBot {
+            if let hours = usage.streak?.reminderDue() { post(.streak(hours: hours)) }
             if seconds >= Self.longDay, usage.longDayShown != today {
                 usage.longDayShown = today
                 post(.longDay)

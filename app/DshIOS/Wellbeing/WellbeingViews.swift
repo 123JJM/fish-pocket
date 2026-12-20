@@ -175,7 +175,7 @@ struct WellbeingPage: View {
                     }
                 }
             } footer: {
-                Text("连续使用 2 小时，或和 Bot 聊得很久、很晚时，App 会提醒你休息。")
+                Text("和 Bot 连续聊 2 小时，或一天里聊得很久、聊到很晚时，App 会提醒你休息。")
             }
 
             Section {
