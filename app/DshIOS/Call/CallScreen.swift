@@ -63,6 +63,14 @@ final class CallWindow {
         }
     }
 
+    /// The page the call screen has put up over itself (its settings), or what that page presents.
+    var presentedPage: UIViewController? {
+        guard let window, !window.isHidden,
+              var top = window.rootViewController?.presentedViewController, !top.isBeingDismissed else { return nil }
+        while let presented = top.presentedViewController, !presented.isBeingDismissed { top = presented }
+        return top
+    }
+
     static var activeScene: UIWindowScene? {
         let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
         return scenes.first { $0.activationState == .foregroundActive } ?? scenes.first

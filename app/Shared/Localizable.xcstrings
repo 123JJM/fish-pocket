@@ -1,42 +1,42 @@
 {
   "sourceLanguage" : "zh-Hans",
   "strings" : {
-    "Mini App 的桌面小组件" : {
+    "创建桌面小组件" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Home Screen widgets for Mini Apps"
+            "value" : "Create Home Screen widgets"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Widgets de pantalla de inicio para Miniapps"
+            "value" : "Crea widgets para la pantalla de inicio"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ミニアプリのホーム画面ウィジェット"
+            "value" : "ホーム画面のウィジェットを作成"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "미니 앱의 홈 화면 위젯"
+            "value" : "홈 화면 위젯 만들기"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mini App 的桌面小组件"
+            "value" : "创建桌面小组件"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Mini App 的主畫面小工具"
+            "value" : "建立主畫面小工具"
           }
         }
       }
@@ -109,46 +109,6 @@
         }
       }
     },
-    "做好的小组件直接显示在回复里，能点、能换尺寸，满意了再点「添加到主屏幕」" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "A finished widget shows right in the reply: tap it, switch sizes, and tap Add to Home Screen once you like it"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "El widget terminado aparece en la respuesta: tócalo, cambia de tamaño y, cuando te guste, toca «Añadir a pantalla de inicio»"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "できあがったウィジェットは返信の中にそのまま表示されます。タップしたりサイズを切り替えたりして、気に入ったら「ホーム画面に追加」をタップ"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "완성된 위젯이 답변 안에 바로 표시됩니다. 눌러 보고 크기를 바꿔 본 뒤, 마음에 들면 ‘홈 화면에 추가’를 누르세요"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "做好的小组件直接显示在回复里，能点、能换尺寸，满意了再点「添加到主屏幕」"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "做好的小工具直接顯示在回覆裡，能點、能換尺寸，滿意了再點「加入主畫面」"
-          }
-        }
-      }
-    },
     "只放一个打开它的图标" : {
       "localizations" : {
         "en" : {
@@ -179,126 +139,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "只放一個打開它的圖示"
-          }
-        }
-      }
-    },
-    "四种尺寸" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Four sizes"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cuatro tamaños"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "4 つのサイズ"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "네 가지 크기"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "四种尺寸"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "四種尺寸"
-          }
-        }
-      }
-    },
-    "在对话里先试再放" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Try it in the chat first"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pruébalo antes en el chat"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "置く前に会話で試せる"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "대화에서 먼저 써 보기"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在对话里先试再放"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "在對話裡先試再放"
-          }
-        }
-      }
-    },
-    "小号、中号、大号，iOS 27 起还有超大号，iPhone、iPhone Duo 和 iPad 都能放" : {
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Small, Medium and Large, plus Extra Large from iOS 27, on iPhone, iPhone Duo and iPad"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Pequeño, mediano y grande, y extragrande a partir de iOS 27, en el iPhone, el iPhone Duo y el iPad"
-          }
-        },
-        "ja" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "小、中、大に加え、iOS 27 からは特大も。iPhone、iPhone Duo、iPad のどれにも置けます"
-          }
-        },
-        "ko" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "작은 크기, 중간 크기, 큰 크기에 iOS 27부터는 아주 큰 크기까지. iPhone, iPhone Duo, iPad 모두에 둘 수 있습니다"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "小号、中号、大号，iOS 27 起还有超大号，iPhone、iPhone Duo 和 iPad 都能放"
-          }
-        },
-        "zh-Hant" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "小尺寸、中尺寸、大尺寸，iOS 27 起還有特大尺寸，iPhone、iPhone Duo 和 iPad 都能放"
           }
         }
       }
@@ -473,104 +313,104 @@
         }
       }
     },
-    "搜「Fish Pocket」，加「DeepSeek 官方网页」" : {
+    "搜「%@」，加「DeepSeek 官方网页」" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Search for Fish Pocket and add DeepSeek Official Web UI"
+            "value" : "Search for %@ and add DeepSeek Official Web UI"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Busca Fish Pocket y añade «Web oficial de DeepSeek»"
+            "value" : "Busca %@ y añade «Web oficial de DeepSeek»"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "「Fish Pocket」を検索し、「DeepSeek 公式 Web」を追加"
+            "value" : "「%@」を検索し、「DeepSeek 公式 Web」を追加"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "‘Fish Pocket’을 검색해 ‘DeepSeek 공식 웹’ 추가하기"
+            "value" : "‘%@’을 검색해 ‘DeepSeek 공식 웹’ 추가하기"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "搜尋「Fish Pocket」，加入「DeepSeek 官方網頁」"
+            "value" : "搜尋「%@」，加入「DeepSeek 官方網頁」"
           }
         }
       }
     },
-    "搜「Fish Pocket」，加「我的小组件」" : {
+    "搜「%@」，加「我的小组件」" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Search for Fish Pocket and add My Widgets"
+            "value" : "Search for %@ and add My Widgets"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Busca Fish Pocket y añade «Mis widgets»"
+            "value" : "Busca %@ y añade «Mis widgets»"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "「Fish Pocket」を検索し、「マイウィジェット」を追加"
+            "value" : "「%@」を検索し、「マイウィジェット」を追加"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "‘Fish Pocket’을 검색해 ‘내 위젯’ 추가하기"
+            "value" : "‘%@’을 검색해 ‘내 위젯’ 추가하기"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "搜尋「Fish Pocket」，加入「我的小工具」"
+            "value" : "搜尋「%@」，加入「我的小工具」"
           }
         }
       }
     },
-    "搜「Fish Pocket」，加小号的「Mini Apps」" : {
+    "搜「%@」，加小号的「Mini Apps」" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Search for Fish Pocket and add the small Mini Apps widget"
+            "value" : "Search for %@ and add the small Mini Apps widget"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Busca Fish Pocket y añade «Miniapps» en tamaño pequeño"
+            "value" : "Busca %@ y añade «Miniapps» en tamaño pequeño"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "「Fish Pocket」を検索し、小サイズの「ミニアプリ」を追加"
+            "value" : "「%@」を検索し、小サイズの「ミニアプリ」を追加"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "‘Fish Pocket’을 검색해 작은 크기의 ‘미니 앱’ 추가하기"
+            "value" : "‘%@’을 검색해 작은 크기의 ‘미니 앱’ 추가하기"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "搜尋「Fish Pocket」，加入小尺寸的「Mini Apps」"
+            "value" : "搜尋「%@」，加入小尺寸的「Mini Apps」"
           }
         }
       }
@@ -779,42 +619,42 @@
         }
       }
     },
-    "让 AI 给 Mini App 做个小组件，放到主屏幕上：打卡、喝水、倒数日、天气，不用打开 App 就能看，按钮也能直接点" : {
+    "让 AI 帮你做一个，放到主屏幕上，不用打开 App 就能看、能点" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Have the AI make a widget for a Mini App and put it on your Home Screen: check-ins, water, countdowns, weather. You see it without opening the app, and its buttons work right there"
+            "value" : "Ask the AI to make one and put it on your Home Screen. You see it and tap it without opening the app"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pide a la IA que haga un widget para una miniapp y ponlo en la pantalla de inicio: hábitos, agua, cuentas atrás, el tiempo. Lo ves sin abrir la app, y sus botones funcionan ahí mismo"
+            "value" : "Pide a la IA que haga uno y ponlo en la pantalla de inicio. Lo ves y lo tocas sin abrir la app"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "AI にミニアプリのウィジェットを作ってもらい、ホーム画面に置けます。習慣チェック、水分補給、カウントダウン、天気など。App を開かなくても見られ、ボタンもその場で押せます"
+            "value" : "AI に作ってもらい、ホーム画面に置けます。App を開かなくても見られ、そのままタップできます"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "AI에게 미니 앱의 위젯을 만들어 달라고 해서 홈 화면에 둘 수 있습니다. 습관 체크, 물 마시기, 디데이, 날씨 등. 앱을 열지 않아도 보이고 버튼도 바로 누를 수 있습니다"
+            "value" : "AI에게 만들어 달라고 해서 홈 화면에 둘 수 있습니다. 앱을 열지 않아도 보고 바로 누를 수 있습니다"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "让 AI 给 Mini App 做个小组件，放到主屏幕上：打卡、喝水、倒数日、天气，不用打开 App 就能看，按钮也能直接点"
+            "value" : "让 AI 帮你做一个，放到主屏幕上，不用打开 App 就能看、能点"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "讓 AI 幫 Mini App 做個小工具，放到主畫面上：打卡、喝水、倒數日、天氣，不用打開 App 就能看，按鈕也能直接點"
+            "value" : "請 AI 幫你做一個，放到主畫面上，不用打開 App 就能看、能點"
           }
         }
       }
@@ -23299,36 +23139,36 @@
         }
       }
     },
-    "连续使用 2 小时，或和 Bot 聊得很久、很晚时，App 会提醒你休息。" : {
+    "和 Bot 连续聊 2 小时，或一天里聊得很久、聊到很晚时，App 会提醒你休息。" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "After 2 hours of continuous use, or long or late-night chats with Bots, the app reminds you to take a break."
+            "value" : "After 2 hours of chatting with Bots without a break, or when you chat a lot in one day or late at night, the app reminds you to rest."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tras 2 horas seguidas de uso, o en charlas muy largas o de madrugada con los Bots, la app te recordará que descanses."
+            "value" : "Tras 2 horas seguidas hablando con los Bots, o si hablas mucho en un mismo día o hasta muy tarde, la app te recordará que descanses."
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "2時間続けて使ったときや、Bot との長時間・深夜の会話では、アプリが休憩をすすめます。"
+            "value" : "Bot と2時間続けて話したときや、1日に長く話したとき、深夜まで話しているときは、アプリが休憩をすすめます。"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "2시간 연속으로 사용하거나 Bot과 오래, 늦게까지 대화하면 앱이 휴식을 알려 줍니다."
+            "value" : "Bot과 2시간 연속으로 대화하거나, 하루에 오래 또는 밤늦게까지 대화하면 앱이 휴식을 알려 줍니다."
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "連續使用 2 小時，或和 Bot 聊得很久、很晚時，App 會提醒你休息。"
+            "value" : "和 Bot 連續聊 2 小時，或一天裡聊得很久、聊到很晚時，App 會提醒你休息。"
           }
         }
       }
@@ -36936,7 +36776,7 @@
         }
       }
     },
-    "语音通话还没设置好，请在探索 → 模型设置 → 语音通话里选择连接方式" : {
+    "语音通话还没设置好，请在探索 → 模型设置 → 语音通话里选择接入方式" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
@@ -36959,13 +36799,13 @@
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "음성 통화가 아직 설정되지 않았어요. 탐색 → 모델 설정 → 음성 통화에서 연결 방식을 선택하세요"
+            "value" : "음성 통화가 아직 설정되지 않았어요. 탐색 → 모델 설정 → 음성 통화에서 연결 수단을 선택하세요"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "語音通話還沒設定好，請在探索 → 模型設定 → 語音通話裡選擇連線方式"
+            "value" : "語音通話還沒設定好，請在探索 → 模型設定 → 語音通話裡選擇接入方式"
           }
         }
       }
@@ -74639,36 +74479,36 @@
         }
       }
     },
-    "已经连续使用 %lld 小时了" : {
+    "已经和 Bot 连续聊了 %lld 小时" : {
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "You've Been On for %lld Hours"
+            "value" : "You've Been Chatting with Bots for %lld Hours"
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Llevas %lld horas seguidas"
+            "value" : "Llevas %lld horas seguidas hablando con los Bots"
           }
         },
         "ja" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld時間続けて使っています"
+            "value" : "Bot と%lld時間続けて話しています"
           }
         },
         "ko" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld시간째 계속 사용 중이에요"
+            "value" : "Bot과 %lld시간째 대화 중이에요"
           }
         },
         "zh-Hant" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已經連續使用 %lld 小時了"
+            "value" : "已經和 Bot 連續聊了 %lld 小時"
           }
         }
       }
@@ -86060,7 +85900,8 @@
             "value" : "搜尋 Bot、群組和私訊紀錄"
           }
         }
-      }
+      },
+      "extractionState" : "stale"
     },
     "搜索 UTC 偏移、IANA 标识或城市" : {
       "localizations" : {
@@ -146090,6 +145931,74 @@
         }
       }
     },
+    "相机暂时用不了" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Camera unavailable for now"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La cámara no está disponible por ahora"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "カメラを一時的に使用できません"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "지금은 카메라를 사용할 수 없어요"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "相機暫時無法使用"
+          }
+        }
+      }
+    },
+    "系统认为还有别的 App 在前台，没有把相机交给 Fish Pocket。退出分屏、关掉其他 App 再试；还是不行，重启设备通常就能恢复。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The system thinks another app is also in the foreground, so it isn’t giving Fish Pocket the camera. Leave split view, close other apps, and try again. If that doesn’t help, restarting your device usually fixes it."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "El sistema cree que hay otra app en primer plano y no le da acceso a la cámara a Fish Pocket. Sal de la pantalla dividida, cierra las demás apps e inténtalo de nuevo. Si sigue sin funcionar, reiniciar el dispositivo suele solucionarlo."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ほかの App も前面で開いているとシステムが判断し、Fish Pocket がカメラを使えない状態です。画面分割を終了し、ほかの App を閉じてからもう一度お試しください。それでも使えない場合は、デバイスを再起動すると通常は直ります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "시스템이 다른 앱도 화면에 열려 있다고 판단해 Fish Pocket에서 카메라를 쓸 수 없어요. 화면 분할을 끝내고 다른 앱을 닫은 뒤 다시 시도해 주세요. 그래도 안 되면 기기를 재시동하면 대부분 해결돼요."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "系統認為還有別的 App 在前景，沒有把相機交給 Fish Pocket。請結束分割畫面、關閉其他 App 後再試一次；如果還是不行，重新啟動裝置通常就能恢復。"
+          }
+        }
+      }
+    },
     "项目" : {
       "localizations" : {
         "en" : {
@@ -168605,6 +168514,380 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "這一輪沒有回覆，可以再傳一次"
+          }
+        }
+      }
+    },
+    "搜索群消息" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search Group Messages"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buscar mensajes del grupo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループのメッセージを検索"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그룹 메시지 검색"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜尋群組訊息"
+          }
+        }
+      }
+    },
+    "搜索群里的消息" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search messages in this group"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buscar mensajes en este grupo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "このグループのメッセージを検索"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이 그룹의 메시지 검색"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜尋群組裡的訊息"
+          }
+        }
+      }
+    },
+    "输入至少两个字，搜索这个群里说过的话" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Type at least two characters to search what was said in this group"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Escribe al menos dos caracteres para buscar lo que se dijo en este grupo"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "2 文字以上入力して、このグループで話された内容を検索"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "두 글자 이상 입력해 이 그룹에서 나눈 대화를 검색하세요"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "輸入至少兩個字，搜尋這個群組裡說過的話"
+          }
+        }
+      }
+    },
+    "没能搜索，稍后再试" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t search. Try again later."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudo buscar. Inténtalo más tarde."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "検索できませんでした。しばらくしてからもう一度お試しください。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "검색하지 못했습니다. 잠시 후 다시 시도하세요."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法搜尋，請稍後再試"
+          }
+        }
+      }
+    },
+    "已找到 %lld 条，还有更早的" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld found, more earlier"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld encontrados, hay más anteriores"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 件見つかりました。さらに以前のものがあります"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld개 찾음, 이전 항목 더 있음"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已找到 %lld 則，還有更早的"
+          }
+        }
+      }
+    },
+    "找到 %lld 条" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld found"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld encontrados"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld 件見つかりました"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld개 찾음"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "找到 %lld 則"
+          }
+        }
+      }
+    },
+    "没能加载更早的结果" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn’t load earlier results"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No se pudieron cargar resultados anteriores"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "以前の結果を読み込めませんでした"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "이전 결과를 불러오지 못했습니다"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "無法載入更早的結果"
+          }
+        }
+      }
+    },
+    "前后的消息" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Around This Message"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Alrededor de este mensaje"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "前後のメッセージ"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "앞뒤 메시지"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "前後的訊息"
+          }
+        }
+      }
+    },
+    "一个 Bot" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A Bot"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Un Bot"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bot"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bot"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一個 Bot"
+          }
+        }
+      }
+    },
+    "群聊里说过的" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Said in groups"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dicho en grupos"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "グループチャットで話したこと"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "그룹에서 한 말"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "群組裡說過的"
+          }
+        }
+      }
+    },
+    "搜索 Bot、群聊和聊天记录" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search Bots, groups, and chats"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Buscar Bots, grupos y chats"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bot、グループチャット、チャット履歴を検索"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bot, 그룹, 채팅 검색"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜尋 Bot、群組和聊天紀錄"
           }
         }
       }
