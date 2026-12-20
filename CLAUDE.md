@@ -389,6 +389,7 @@ Fish Pocket 账号除了积分包，还卖自动续期订阅（`Models/FishPocke
 - **已有订阅时不再列出订阅商品**，只显示当前档位、每月额度、下次续费或到期时间和「管理订阅」（系统的 `manageSubscriptionsSheet`），换档、取消都在 App Store 的页面里做。
 - **「积分能用来」里对话那一行跟着服务端的模型走**（`FishPocketUses`，数据是 `/v1/products` 的 `rates`，服务端按版本给）：一个模型写它的名字和 1 积分约多少 Token；几个模型时只写个数和前两个名字，突出能随时切换，不逐个列模型和换算。购买页要简洁，以后加模型也不要在这里展开。
 - **积分明细按类型显示**：`/v1/usage` 每天和月合计带 `breakdown`（对话、生图、语音识别、语音合成）时，多出「对话 · 语音 · 生图 积分」和张数、分钟、字数两行，只有对话的日子和老服务端照旧只显示 Token 那行。解析在 `Models/FishPocketBilling.swift`，`scripts/test-swift-units.sh` 会测。
+- **退款处理中写在积分明细里**：用户向 Apple 申请退款、还没有结果时，那笔购买剩下的积分暂停使用，也不算进余额。`/v1/credit-history` 里那一笔带 `refundPending`，第一页的 `held` 是暂停的积分数：页面顶部（「用量」「充值」两个标签都有）出一张说明，「充值」里那一笔的「已到账」换成「退款处理中」。没有这两个字段时和以前一样。所以打开页面时不管停在哪个标签，都读一次充值记录。
 - **一键全部使用 Fish Pocket**（`Models/FishPocketEverywhere.swift`）：把新会话的默认模型（`agent-default-model`）、新 Bot 的默认模型（改回跟随会话）、语音输入、朗读和语音消息、语音通话的接入方式、生图一次改成 Fish Pocket。只改全局默认，会话和 Bot 自己选过的模型、声音不动；要用户点了、确认了才改，不在登录、购买后自动改，也不弹窗问。入口留在登录、购买会经过的页面上，登录后、还没全部切换时才出现：模型设置「Fish Pocket 账号」那一行下面；Fish Pocket 账号页余额下面（各处的登录最后都落在这一页）；积分用完时打开的购买页（`FishPocketPage(topUp:)`）在积分包下面，先买再切。以后新加能用 Fish Pocket 积分的功能，把它的全局默认也加进 `apply` 和 `applied`。
 - **本地试购买**：`app/StoreKit/FishPocket.storekit` 有积分包和 Go、Plus 两个占位订阅，Xcode 里选 `DshIOS StoreKit` scheme 运行就用它，不用沙盒账号。这样买到的交易不是 App Store 签的，服务端会拒（App 照常 finish），所以只用来看界面和流程；正式价格、商品以 App Store Connect 和服务端为准，占位价改了不用同步到这里。
 

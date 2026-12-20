@@ -17,6 +17,7 @@ struct FishPocketRecordsPage: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
+                if let held = records?.heldForRefund { refundNotice(held).padding(.bottom, 16) }
                 tabs.padding(.bottom, 14)
                 if let records {
                     switch tab {
@@ -29,26 +30,29 @@ struct FishPocketRecordsPage: View {
             .padding(.horizontal, 20)
             .padding(.bottom, 24)
             .frame(maxWidth: .infinity)
+            .animation(.snappy, value: records?.heldForRefund)
         }
         .background(systemLists ? Color(.systemGroupedBackground) : Palette.grouped)
         .navigationTitle("积分明细")
         .navigationBarTitleDisplayMode(.inline)
         .task {
-            if records == nil { records = FishPocketRecords(account: app.fishPocket) }
+            let records = records ?? FishPocketRecords(account: app.fishPocket)
+            self.records = records
+            // Whichever tab is open: the history also says whether a refund is pending, shown above both.
+            await records.loadHistory()
         }
         .task(id: Load(records: records != nil, tab: tab, month: month)) {
             guard let records else { return }
             switch tab {
             case .usage: await records.load(month)
-            case .history: if case .loaded = records.history {} else { await records.loadHistory() }
+            case .history: if case .failed = records.history { await records.loadHistory() }
             }
         }
         .refreshable {
             guard let records else { return }
-            switch tab {
-            case .usage: await records.load(month, force: true)
-            case .history: await records.loadHistory()
-            }
+            async let history: Void = records.loadHistory()
+            if tab == .usage { await records.load(month, force: true) }
+            await history
         }
     }
 
@@ -56,6 +60,32 @@ struct FishPocketRecordsPage: View {
         let records: Bool
         let tab: Tab
         let month: FishPocketMonth
+    }
+
+    // MARK: Refund pending
+
+    /// The customer asked Apple for a refund: why those credits are missing from the balance, and
+    /// what becomes of them.
+    private func refundNotice(_ credits: Int) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Image(systemName: "clock")
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(Palette.spot)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 4) {
+                Text("退款处理中")
+                    .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(Palette.ink)
+                Text("你向 Apple 申请了退款，处理期间 \(credits) 积分暂停使用。退款通过后收回，没有通过则恢复。")
+                    .font(.footnote)
+                    .foregroundStyle(Palette.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .cardSurface()
+        .accessibilityElement(children: .combine)
     }
 
     // MARK: Tabs
@@ -355,9 +385,9 @@ struct FishPocketRecordsPage: View {
                 Text(signed(entry.credits))
                     .font(.system(.callout, design: .rounded).weight(.semibold).monospacedDigit())
                     .foregroundStyle(entry.credits < 0 ? Palette.secondary : Palette.ink)
-                Text(entry.credits < 0 ? "已扣回" : "已到账")
+                Text(entry.credits < 0 ? "已扣回" : entry.refundPending ? "退款处理中" : "已到账")
                     .font(.caption2)
-                    .foregroundStyle(Palette.secondary)
+                    .foregroundStyle(entry.refundPending ? Palette.spot : Palette.secondary)
             }
         }
         .padding(.horizontal, 16)
