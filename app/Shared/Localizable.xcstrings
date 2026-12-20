@@ -148938,6 +148938,74 @@
         }
       }
     },
+    "退款处理中" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Refund Pending"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reembolso en trámite"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返金の処理中"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "환불 처리 중"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "退款處理中"
+          }
+        }
+      }
+    },
+    "你向 Apple 申请了退款，处理期间 %lld 积分暂停使用。退款通过后收回，没有通过则恢复。" : {
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You asked Apple for a refund. %lld credits are on hold while Apple decides: they’re taken back if it’s approved and returned to you if not."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Has solicitado un reembolso a Apple. %lld créditos quedan en pausa mientras Apple decide: se retiran si lo aprueba y vuelven a estar disponibles si no."
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple に返金を申請しました。処理中は %lld クレジットを使えません。返金が認められると差し引かれ、認められなければまた使えるようになります。"
+          }
+        },
+        "ko" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Apple에 환불을 요청했어요. 처리되는 동안 %lld 크레딧을 사용할 수 없어요. 승인되면 차감되고, 승인되지 않으면 다시 사용할 수 있어요."
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你已向 Apple 申請退款，處理期間 %lld 積分暫停使用。退款通過後收回，未通過則恢復。"
+          }
+        }
+      }
+    },
     "已到账 %lld 积分" : {
       "localizations" : {
         "en" : {
