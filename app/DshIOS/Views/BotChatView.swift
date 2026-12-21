@@ -242,7 +242,7 @@ private struct BotFailureCard: View {
             }
             .disabled(busy)
         }
-        .sheet(isPresented: $choosingModel) { CatalogModelSheet(target: .bot(bot.id)) }
+        .sheet(isPresented: $choosingModel) { CatalogModelSheet(target: .bot(bot.id)).sheetNotices() }
     }
 
     private func retryButton(primary: Bool) -> some View {
@@ -659,7 +659,7 @@ struct BotChatMenu: View {
         }
         .accessibilityLabel("更多操作")
         .sheet(isPresented: $choosingModel) {
-            if case .bot(let id) = target { CatalogModelSheet(target: .bot(id)) }
+            if case .bot(let id) = target { CatalogModelSheet(target: .bot(id)).sheetNotices() }
         }
         .sheet(item: Binding(get: { earlierOf.map(EarlierSheet.init) }, set: { earlierOf = $0?.id })) { sheet in
             BotEarlierPartsSheet(sessionId: sheet.id)

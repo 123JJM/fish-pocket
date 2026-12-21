@@ -4,8 +4,8 @@ import UniformTypeIdentifiers
 
 /// The model picker in a blank conversation's top bar (a started one shows its
 /// title there: `SessionTitleMenu`): the model, with the line and the reasoning level under it.
-/// A tap opens the model list (`ModelSearchSheet`); a model's levels open right under it there,
-/// so a model and its level are picked in one go, as in the old menu.
+/// A tap opens the model list (`ModelSearchSheet`); a model tapped there is in use at once, with its
+/// levels right under it.
 struct ModelPicker: View {
     let model: SessionModel
     let context: ComposerContext
@@ -19,7 +19,7 @@ struct ModelPicker: View {
         } label: { title }
         .buttonStyle(.plain)
         .accessibilityLabel(Text("模型：\(context.modelName(model))") + Text(verbatim: detail.map { ", \($0)" } ?? ""))
-        .sheet(isPresented: $choosing) { ModelSearchSheet(model: model, context: context) }
+        .sheet(isPresented: $choosing) { ModelSearchSheet(model: model, context: context).sheetNotices() }
         // MS-03: a provider's key or adapter changed; the catalog the list shows follows.
         .onChange(of: app.modelCatalogRevision) {
             Task { await context.loadCatalog(app: app) }
@@ -231,7 +231,7 @@ struct ComposerView: View {
             if !folders.isEmpty { app.showToast(String(localized: "只有桌面端支持添加文件夹，请添加单个文件")) }
             composer.addFiles(urls.filter { !folders.contains($0) }, origin: .file)
         }
-        .sheet(isPresented: $showModels) { ModelSearchSheet(model: model, context: context) }
+        .sheet(isPresented: $showModels) { ModelSearchSheet(model: model, context: context).sheetNotices() }
         .sheet(isPresented: $voiceSetup) {
             NavigationStack {
                 VoiceInputSettingsPage { voiceSetup = false }

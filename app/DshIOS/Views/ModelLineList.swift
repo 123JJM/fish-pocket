@@ -2,9 +2,12 @@ import SwiftUI
 
 /// The model list, one card per line (the provider a model is reached through), so the same
 /// model on two lines stays two choices that can be told apart. The search ranks models by the
-/// fuzzy subsequence match and keeps a line whose name matches whole. A model and its reasoning
-/// level are picked in one go, as in the old menu: tapping a model with levels opens them under
-/// it (the current model's are open from the start), and a level closes the list.
+/// fuzzy subsequence match and keeps a line whose name matches whole.
+///
+/// A tap on a model switches to it there and then, at its default level: the check moves to it and
+/// its reasoning levels open under it. Only the model in use shows levels, so a level marked is
+/// always one in force. The list closes itself only once a level is picked; any other tap leaves it
+/// open, to be closed by hand.
 ///
 /// Fish Pocket's line comes first and is drawn like every other line; only its check takes the
 /// spot colour, and its models say what a million tokens cost in credits and, where the service
@@ -29,8 +32,10 @@ struct ModelSearchList: View {
     @Environment(\.dismiss) private var dismiss
     @State private var query = ""
     @State private var unfolded: Set<String> = []
-    /// The model whose levels are open; nil for the current one.
-    @State private var opened: String?
+    /// What was tapped here, shown as in use while it is being saved.
+    @State private var picks = ModelPicks()
+    /// The card about another line (`LineNotice`) is up: a tap meanwhile would ask a second time.
+    @State private var asking = false
 
     /// A line with more models than this shows that many until 显示全部 is tapped.
     private static let folded = 3
@@ -54,6 +59,27 @@ struct ModelSearchList: View {
     }
 
     var body: some View {
+        ScrollViewReader { scroller in
+            list
+                // Levels that open past the bottom edge are brought into view.
+                .onChange(of: picks.latest) { _, id in
+                    guard let id else { return }
+                    withAnimation(.snappy(duration: 0.2)) { scroller.scrollTo(Self.levelsID(id)) }
+                }
+        }
+        .background(Palette.background)
+        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索模型或连接方式")
+        .navigationTitle(isDefault ? String(localized: "新会话的默认模型") : String(localized: "选择模型"))
+        .navigationBarTitleDisplayMode(.inline)
+        // Signing in from the page pushed here comes back to the new list.
+        .onChange(of: app.modelCatalogRevision) {
+            Task { await context.loadCatalog(app: app) }
+        }
+        // What Fish Pocket's models cost, under their names.
+        .task(id: app.fishPocket.signedIn) { await app.fishPocket.loadRates() }
+    }
+
+    private var list: some View {
         ScrollView {
             VStack(spacing: 12) {
                 let shown = visible
@@ -72,16 +98,6 @@ struct ModelSearchList: View {
             .padding(.top, 8)
             .padding(.bottom, 24)
         }
-        .background(Palette.background)
-        .searchable(text: $query, placement: .navigationBarDrawer(displayMode: .always), prompt: "搜索模型或连接方式")
-        .navigationTitle(isDefault ? String(localized: "新会话的默认模型") : String(localized: "选择模型"))
-        .navigationBarTitleDisplayMode(.inline)
-        // Signing in from the page pushed here comes back to the new list.
-        .onChange(of: app.modelCatalogRevision) {
-            Task { await context.loadCatalog(app: app) }
-        }
-        // What Fish Pocket's models cost, under their names.
-        .task(id: app.fishPocket.signedIn) { await app.fishPocket.loadRates() }
     }
 
     // MARK: Lines
@@ -116,10 +132,15 @@ struct ModelSearchList: View {
 
     // MARK: A line's card
 
+    /// The model in use is among those a folded line would leave out, so the line shows them all.
+    private func reachesPastFold(_ line: Line) -> Bool {
+        line.models.firstIndex(where: isCurrent).map { $0 >= Self.folded } == true
+    }
+
     private func card(_ line: Line) -> some View {
         let open = unfolded.contains(line.id) || !query.isEmpty
             || line.models.count <= Self.folded + 1
-            || line.models.firstIndex(where: isCurrent).map { $0 >= Self.folded } == true
+            || reachesPastFold(line)
         let models = open ? line.models : Array(line.models.prefix(Self.folded))
         return VStack(alignment: .leading, spacing: 0) {
             header(line)
@@ -209,7 +230,7 @@ struct ModelSearchList: View {
         }
         .buttonStyle(.plain)
         .accessibilityAddTraits(current ? .isSelected : [])
-        if isOpen(choice) { levels(choice) }
+        if current, !choice.reasoningEfforts.isEmpty { levels(choice) }
     }
 
     /// What a Fish Pocket model costs, once the service has said.
@@ -221,17 +242,21 @@ struct ModelSearchList: View {
         FishPocketChatRate.CreditsPerMillion.text(value)
     }
 
-    /// A model's levels, as capsules under its row. The one marked is what a second tap on the
-    /// row would pick: the level in force for the current model, the default for another. With
+    private static func levelsID(_ choice: String) -> String { "levels:" + choice }
+
+    /// The levels of the model in use, as capsules under its row, the one in force marked. With
     /// no level picked or reported, that is the off level (`ThinkingLevel.implicit`).
     private func levels(_ choice: ModelChoice) -> some View {
-        let marked = isCurrent(choice) ? (selection?.effort ?? choice.implicitEffort) : choice.implicitEffort
+        let marked = selection?.effort ?? choice.implicitEffort
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 Text("推理").font(.caption).foregroundStyle(Palette.secondary)
                 ForEach(choice.reasoningEfforts, id: \.id) { effort in
                     let on = effort.id == marked
-                    Button { pick(choice, effort: effort.id) } label: {
+                    Button {
+                        if effort.id != selection?.effort { pick(choice, effort: effort.id) } else { Haptics.select() }
+                        dismiss()
+                    } label: {
                         Text(effort.name).font(.footnote.weight(on ? .semibold : .regular))
                             .foregroundStyle(on ? Palette.onInk : Palette.ink)
                             .padding(.horizontal, 12).frame(height: 28)
@@ -245,6 +270,7 @@ struct ModelSearchList: View {
             .padding(.horizontal, 14)
         }
         .padding(.bottom, 8)
+        .id(Self.levelsID(choice.id))
         .transition(.opacity)
     }
 
@@ -264,42 +290,34 @@ struct ModelSearchList: View {
         .buttonStyle(.plain)
     }
 
-    /// A model with no levels is picked at once; one with levels opens them, and a second tap on
-    /// it picks it at the level marked there.
+    /// A tap on a model switches to it at its default level and leaves the list open.
     private func tap(_ choice: ModelChoice) {
-        if choice.reasoningEfforts.isEmpty {
-            pick(choice, effort: nil)
-        } else if isOpen(choice) {
-            // The same model keeps its level; another starts at its default.
-            pick(choice, effort: isCurrent(choice) ? selection?.effort : choice.defaultEffort)
-        } else {
-            Haptics.select()
-            withAnimation(.snappy(duration: 0.2)) { opened = choice.id }
+        guard !asking, !isCurrent(choice) else { return }
+        let from = selection?.provider
+        guard LineNotice.asks(from: from, to: choice.provider) else {
+            return pick(choice, effort: choice.defaultEffort)
+        }
+        // Onto a line that is not Fish Pocket (mainland edition): what that means, first, over
+        // the list; 取消 leaves the model as it was.
+        let name = lines.first { $0.id == choice.provider }?.name ?? ComposerContext.providerName(choice.provider, nil)
+        asking = true
+        Task {
+            let agreed = await LineNotice.confirmSwitch(from: from, to: choice.provider, name: name)
+            asking = false
+            guard agreed else { return }
+            pick(choice, effort: choice.defaultEffort)
         }
     }
 
-    private func isOpen(_ choice: ModelChoice) -> Bool {
-        guard !choice.reasoningEfforts.isEmpty else { return false }
-        if let opened { return opened == choice.id }
-        return isCurrent(choice)
-    }
-
+    /// Shows the choice as in use and saves it; a save that fails says so and the list goes back.
     private func pick(_ choice: ModelChoice, effort: String?) {
         Haptics.select()
+        // A line open only because the model in use was far down stays as it is when that moves.
+        let kept = lines.filter(reachesPastFold).map(\.id)
         let app = app
-        let from = selection?.provider
-        let name = lines.first { $0.id == choice.provider }?.name ?? ComposerContext.providerName(choice.provider, nil)
-        // Onto a line that is not Fish Pocket (mainland edition): what that means, first, over
-        // the list, which stays open until it is answered; 取消 leaves the model as it was.
-        let asks = LineNotice.asks(from: from, to: choice.provider)
-        let dismiss = dismiss
-        if !asks { dismiss() }
-        Task {
-            if asks {
-                guard await LineNotice.confirmSwitch(from: from, to: choice.provider, name: name) else { return }
-                dismiss()
-            }
-            await apply(choice, effort: effort, app: app)
+        withAnimation(.snappy(duration: 0.2)) {
+            unfolded.formUnion(kept)
+            picks.take((choice.provider, choice.model, effort)) { await apply(choice, effort: effort, app: app) }
         }
     }
 
@@ -313,7 +331,11 @@ struct ModelSearchList: View {
         if case .newSessions = target { true } else { false }
     }
 
-    private var selection: (provider: String, model: String, effort: String?)? {
+    private var selection: ModelPicks.Selection? {
+        picks.pending ?? saved
+    }
+
+    private var saved: ModelPicks.Selection? {
         switch target {
         case .session(let model): context.selection(model)
         case .newSessions: context.catalogDefault
@@ -328,7 +350,9 @@ struct ModelSearchList: View {
     private func apply(_ choice: ModelChoice, effort: String?, app: AppModel) async {
         switch target {
         case .session(let model):
-            await model.selectModel(choice, effort: effort)
+            // Said as a notice: the conversation's own alert cannot show under this list.
+            do { try await model.applyModel(provider: choice.provider, model: choice.model, effort: effort) }
+            catch { app.showToast(error.localizedDescription, tone: .warning) }
         case .newSessions:
             // What a pick in a conversation saves (`session/selectModel`), written directly.
             let ns = FishPocketEverywhere.modelNamespace, mirror = app.settings
@@ -345,6 +369,35 @@ struct ModelSearchList: View {
         case .bot(let id):
             guard let bot = app.botTeam.bot(id) else { return }
             await app.botTeam.update(bot, ["model": .string(choice.provider + "/" + choice.model), "effort": effort.map(JSON.string) ?? .null])
+        }
+    }
+}
+
+/// The picks of one model list: the last one shows as in use from the tap on, and they are saved
+/// one after another, so that a model and the level tapped right after it arrive in that order. One
+/// replaced before its turn came is not saved at all. It outlives the list, which may have closed.
+@MainActor
+@Observable
+private final class ModelPicks {
+    typealias Selection = (provider: String, model: String, effort: String?)
+
+    /// The last pick while it is being saved; nil once the saved selection says it.
+    private(set) var pending: Selection?
+    /// The model picked last (`ModelChoice.id`).
+    private(set) var latest: String?
+    @ObservationIgnored private var saving: Task<Void, Never>?
+    @ObservationIgnored private var count = 0
+
+    func take(_ selection: Selection, save: @escaping @MainActor () async -> Void) {
+        pending = selection
+        latest = selection.provider + "/" + selection.model
+        count += 1
+        let turn = count, before = saving
+        saving = Task {
+            await before?.value
+            guard turn == count else { return }
+            await save()
+            if turn == count { pending = nil }
         }
     }
 }
