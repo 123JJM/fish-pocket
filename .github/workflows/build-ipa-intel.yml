@@ -42,7 +42,13 @@ jobs:
           assert c in s, 'anchor 3 missing'
           s = s.replace(c, '            VStack(alignment: .leading, spacing: 8) {\n                if botThinking {\n                    VStack(alignment: .leading, spacing: 0) {\n                        ForEach(liveReasoning, id: \\.id) { block in BlockView(block: block, live: true).equatable() }\n                    }\n                }\n                if botReply {\n', 1)
           p.write_text(s)
-          print('patched ConversationView.swift')
+          q = Path('app/MiniAppWidgets/MiniAppWidgetsBundle.swift')
+          w = q.read_text()
+          old = '        if #available(iOS 27.0, *) { families.append(.systemExtraLargePortrait) }\n'
+          assert old in w, 'widget anchor missing'
+          w = w.replace(old, '#if compiler(>=6.4)\n' + old + '#endif\n', 1)
+          q.write_text(w)
+          print('patched ConversationView.swift and MiniAppWidgetsBundle.swift')
           PY
 
       - name: Cache nodejs-mobile
