@@ -122,7 +122,7 @@ jobs:
       - name: Compile (iOS device, unsigned)
         working-directory: app
         run: |
-          xcodebuild -project DshIOS.xcodeproj -scheme DshIOS -configuration Release \
+          xcodebuild -project DshIOS.xcodeproj -scheme DshIOS -configuration Debug \
             -destination 'generic/platform=iOS' \
             -derivedDataPath build/DerivedData -skipPackagePluginValidation \
             ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
@@ -131,7 +131,7 @@ jobs:
 
       - name: Package IPA
         run: |
-          APP="app/build/DerivedData/Build/Products/Release-iphoneos/DshIOS.app"
+          APP="app/build/DerivedData/Build/Products/Debug-iphoneos/DshIOS.app"
           ls -la "$(dirname "$APP")"
           rm -rf /tmp/ipa && mkdir -p /tmp/ipa/Payload
           cp -R "$APP" /tmp/ipa/Payload/
