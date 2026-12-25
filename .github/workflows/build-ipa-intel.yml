@@ -48,7 +48,14 @@ jobs:
           assert old in w, 'widget anchor missing'
           w = w.replace(old, '#if compiler(>=6.4)\n' + old + '#endif\n', 1)
           q.write_text(w)
-          print('patched ConversationView.swift and MiniAppWidgetsBundle.swift')
+          r = Path('app/MiniAppWidgetKit/MiniAppWidgetPicture.swift')
+          t = r.read_text()
+          old_line = '        border = borderless ? nil : MiniAppWidgetColor(props["border"]["color"]).map { ($0, props["border"]["width"].double ?? 1) }\n'
+          assert old_line in t, 'picture anchor missing'
+          new_line = '        if borderless {\n            border = nil\n        } else if let borderColor = MiniAppWidgetColor(props["border"]["color"]) {\n            border = (borderColor, props["border"]["width"].double ?? 1)\n        } else {\n            border = nil\n        }\n'
+          t = t.replace(old_line, new_line, 1)
+          r.write_text(t)
+          print('patched ConversationView.swift, MiniAppWidgetsBundle.swift and MiniAppWidgetPicture.swift')
           PY
 
       - name: Cache nodejs-mobile
